@@ -1402,7 +1402,7 @@ $("#catq").oninput = () => { catFilter.q = $("#catq").value; drawCatalog(); };
 $("#onlyowned").onchange = drawCatalog;
 $("#hmsquiet").onchange = async () => { await saveSettings({ hms_quiet: $("#hmsquiet").checked }); };
 $("#jobdoneh").onchange = async () => { await saveSettings({ job_done_h: +$("#jobdoneh").value }); };
-$("#amsview").onchange = async () => { await saveSettings({ ams_view: $("#amsview").value }); drawAms(); };
+document.querySelectorAll("[data-amsview]").forEach((b) => (b.onclick = async () => { await saveSettings({ ams_view: b.dataset.amsview }); drawAms(); }));
 $("#fitwarn").onchange = async () => { await saveSettings({ fit_warn: $("#fitwarn").checked }); };
 $("#askempty").onchange = async () => { await saveSettings({ ask_empty: $("#askempty").checked }); };
 $("#spacewarn").onchange = async () => { await saveSettings({ space_warn: $("#spacewarn").checked }); };
@@ -5622,7 +5622,7 @@ function fillSettings() {
   if (!cabDraft && !$("#cabeditor").contains(document.activeElement)) drawCabEditor();
   document.querySelectorAll("[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === (st.camera || "off")));
   drawTodayOpts();
-  $("#hmsquiet").checked = !!st.hms_quiet; set("#jobdoneh", String(st.job_done_h ?? 12)); set("#amsview", st.ams_view === "card" ? "card" : "printer"); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
+  $("#hmsquiet").checked = !!st.hms_quiet; set("#jobdoneh", String(st.job_done_h ?? 12)); document.querySelectorAll("[data-amsview]").forEach((b) => b.classList.toggle("on", b.dataset.amsview === (st.ams_view === "card" ? "card" : "printer"))); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
   $("#calmset").checked = pref("calm", "0") === "1";
   drawStoreOpts();
   drawRegion($("#regionbox"), () => { render(); drawPrinter?.(); toast(L("Saved")); });

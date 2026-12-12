@@ -250,12 +250,6 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
       <div id="bbOut"></div>
       <div class="optgroups nowiz">
         <section>
-          <h4>AMS</h4>
-          <div class="optcard">
-            <div class="optrow"><span>Show the AMS</span><select id="amsview"><option value="printer">At the printer</option><option value="card">Own card</option></select></div>
-          </div>
-        </section>
-        <section>
           <h4>Prints</h4>
           <div class="optcard">
             <div class="optrow"><span>Warn when a filament does not suit<small class="ohint">When a print starts with Bambu Lab filament that needs another nozzle, an enclosure or a spool holder.</small></span><label class="tgl"><input type="checkbox" role="switch" id="fitwarn" aria-label="Warn when a filament does not suit"><span class="tglui" aria-hidden="true"></span></label></div>
@@ -269,6 +263,12 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
             <div class="optrow camrow"><span>Camera image<small class="ohint">Only runs while someone is looking at the printer card.</small></span><div class="seg on-always" id="camseg"><button data-cam="off">Off</button><button data-cam="eco">1 fps</button><button data-cam="smooth">5 fps</button><button data-cam="max">Max</button></div></div>
           </div>
           <p class="sub">1 fps: hardly any load. 5 fps: about one CPU core. Max: up to 30 frames per second, much more load. The A1 and P1 series always send about one per second.</p>
+        </section>
+        <section>
+          <h4>AMS</h4>
+          <div class="optcard">
+            <div class="optrow camrow"><span>Show the AMS</span><div class="seg on-always" id="amsseg"><button data-amsview="printer">At the printer</button><button data-amsview="card">Own card</button></div></div>
+          </div>
         </section>
       </div>
     </div>
