@@ -2688,7 +2688,8 @@ def printer_reread(payload: dict = Body(...)):
         raise logic.InventoryError(str(e))
     if not r["ok"]:
         logging.getLogger("bambu").info("Printer refused to read %s again: %s", ent, r["reason"])
-        raise logic.InventoryError("The printer refused the command")
+        raise logic.InventoryError("The printer allows this only in LAN-only mode with developer mode" if r.get("locked")
+                                   else "The printer refused the command")
     return {"ok": True}
 
 
@@ -2743,6 +2744,7 @@ def _printer_card(pid: str, t) -> dict:
             "image": bambu.image_version(pid)}
     if t.state.get("status") != "connected":
         return {**head, "connected": False}
+    head["locked"] = bool(t.state.get("locked"))      # refuses commands of others (Bambu's authorization control)
     snap = t.snapshot()
     pv = bambu.printer_view(snap, bambu.model_name(t._serial))
     pr = snap.get("print") or {}

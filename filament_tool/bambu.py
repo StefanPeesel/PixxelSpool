@@ -894,7 +894,8 @@ class BambuThread(threading.Thread):
         """Read the tag of an AMS slot again, as "re-read" in Bambu Studio. Printers with the newer protocol (their report
         has cfg/fun/aux/stat, or bit 9 of flag3; H2 series, newer A1/P1/X1 firmware) take "ams_get_rfid" with unit and
         slot, older ones the G-code M620 R<global slot>. Waits a few seconds for the answer: {"ok", "reason"}; without
-        an answer ok (the printer does not always answer)."""
+        an answer ok (the printer does not always answer). A printer with Bambu's authorization control (not in LAN-only mode
+        with developer mode) answers "failed" / "mqtt message verify failed": noted in state["locked"], the button then hides."""
         uid, tid = (gid, 0) if gid >= HT_BASE else (gid // 4, gid % 4)
         with self._lock:
             p = self.raw.get("print") or {}
@@ -907,7 +908,11 @@ class BambuThread(threading.Thread):
         while time.time() < end:
             r = self._reply
             if r and r[0] == seq:
-                return {"ok": r[1] != "FAIL", "reason": r[2]}
+                if not r[1].startswith("FAIL"):
+                    return {"ok": True, "reason": ""}
+                if "verify" in r[2].lower():
+                    self.state["locked"] = True
+                return {"ok": False, "reason": r[2], "locked": "verify" in r[2].lower()}
             time.sleep(0.2)
         return {"ok": True, "reason": ""}
 
