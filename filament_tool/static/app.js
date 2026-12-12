@@ -4136,9 +4136,9 @@ async function spoolAction(s, act, sure = false) {
             : lk.product ? L("Its slot {0} stays kept for this color: the next spool of it goes there again.", s.slot_id)
             : L("Its slot {0} stays kept for {1}: only spools of this line go there.", s.slot_id, lk.line || s.line);
         })())}</li>` : ""}
-        <li>${esc(L("It no longer counts as stock. If it was your last spool of this color or you keep a minimum for it, the color appears in what to buy."))}</li>
-        <li>${esc(L("It stays in the statistics and the history."))}</li></ul>${emptyHint()}
-        <span class="dlgnote">${esc(L("Right after, you can still undo it."))}</span>`,
+        <li>${esc(L("It no longer counts as stock."))}</li>
+        <li>${esc(L("Last spool of this color or below the minimum stock? Then it is on the shopping list."))}</li>
+        <li>${esc(L("It stays in the statistics and the history."))}</li></ul>${emptyHint()}`,
       { title: L("Mark {0} as empty?", `${s.line} ${cname(s)}`), ok: L("Empty"), danger: true, html: true })) return;
     if (act.startsWith("swapwith:")) {
       const [, oid, force] = act.split(":");
