@@ -5,7 +5,7 @@
     python3 tools/i18n.py --keys     # print all source texts
 
 Source texts come from
-  - static/app.js, static/intro.js and static/film.js: strings in L("…"), Lp(n, "…", "…") and in the I18N.en table, TOUR, LIST_SORTS/LIST_FLAGS, TODAY_HINTS/TODAY_GROUPS and btn("…", "…")
+  - static/app.js and static/intro.js: strings in L("…"), Lp(n, "…", "…") and in the I18N.en table, TOUR, LIST_SORTS/LIST_FLAGS, TODAY_HINTS/TODAY_GROUPS and btn("…", "…")
   - static/index.html: static text and placeholder/title/aria-label
   - Python code: error and status messages (f-strings become {0}, {1} …)
   - EXTRA below: texts that only occur as data (history, printer state …)
@@ -134,8 +134,8 @@ def _balanced(src: str, i: int) -> str:
 def js_keys() -> set:
     src = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
     keys = set()
-    # the wizard's animated tour and the design film
-    intro = "\n".join((ROOT / "static" / f).read_text(encoding="utf-8") for f in ("intro.js", "film.js"))
+    # the wizard's animated tour
+    intro = (ROOT / "static" / "intro.js").read_text(encoding="utf-8")
     for m in re.finditer(r"\b(?:L|Lp)\(", intro):
         for sm in re.finditer(r'(===|!==)?\s*' + STR, _balanced(intro, m.end())):
             if not sm.group(1):

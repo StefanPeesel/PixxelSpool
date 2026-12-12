@@ -1722,11 +1722,9 @@ async function whatsNew() {
   try { r = await api(`api/whatsnew?since=${encodeURIComponent(seen)}`); } catch (e) { return; }
   if (seen === r.version) return;
   setPref("seenVersion", r.version);
-  if (!seen) { if (typeof FILM_ID === "string") setPref("filmSeen", FILM_ID); return; }   // new here: knows only this design, no film about it
+  if (!seen) return;   // new here: nothing to tell about earlier versions
   if (r.notes) await ask(`<div class="upnotesbody whatsnew">${mdNotes(r.notes)}</div>`,
     { block: true, title: L("New in PixxelSpool {0}", r.version), ok: L("Got it"), noCancel: true });
-  // once: the short film about the new design (a poster first, the film only on "Watch")
-  if (typeof openDesignFilm === "function" && filmDue()) await openDesignFilm({ version: r.version, poster: true });
 }
 // ------------------------------------------------------------ welcome to 1.2, once per installation that was used before
 // 1 what was taken over (and that this is an early version), 2 Home Assistant and the new storage, 3 what to check and the
@@ -5768,7 +5766,6 @@ applyRail();
 $("#phoneopen") && ($("#phoneopen").onclick = () => phoneTip(true));
 $("#hamovebtn").onclick = haMove;
 $("#upopen") && ($("#upopen").onclick = () => welcome12(true));
-$("#filmbtn") && ($("#filmbtn").onclick = () => openDesignFilm({ version: pref("seenVersion", ""), poster: false }));
 function fillSettings() {
   const st = SET(), set = (id, v) => { const e = $(id); if (e && document.activeElement !== e) e.value = v; };
   if (!cabDraft && !$("#cabeditor").contains(document.activeElement)) drawCabEditor();
