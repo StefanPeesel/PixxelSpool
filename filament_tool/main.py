@@ -1656,7 +1656,7 @@ def reorg(mode: str = "zones"):
 
 @app.get("/api/tidy")
 def tidy(cab: str = "", keep: int = 0, reserve: int = 0, by: str = "", groups: str = "", gap: int = 0,
-         rows: str = "", hue: str = "", pin: str = "", hold: str = ""):
+         rows: str = "", hue: str = "", pin: str = "", hold: str = "", orders: int = 0):
     """by: "line" or "color"; groups: looks as blocks of their own (comma list); rows/hue: "" = the storage's settings;
     pin: JSON {spool id: slot} moved by hand in the preview; hold: spool ids that stay (comma list)."""
     try:
@@ -1665,7 +1665,7 @@ def tidy(cab: str = "", keep: int = 0, reserve: int = 0, by: str = "", groups: s
         raise HTTPException(400, "Invalid pin")
     how = {"by": by or "line", "groups": [g for g in groups.split(",") if g in logic.TIDY_GROUPS], "gap": bool(gap),
            "rows": None if rows == "" else rows == "1", "hue": None if hue == "" else hue == "1", "pin": pins,
-           "hold": [int(x) for x in hold.split(",") if x.strip().isdigit()]}
+           "hold": [int(x) for x in hold.split(",") if x.strip().isdigit()], "orders": bool(orders)}
     with db.session() as conn:
         return logic.tidy_plan(conn, cab, bool(keep), bool(reserve), how)
 

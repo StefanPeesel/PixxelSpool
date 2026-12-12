@@ -2672,9 +2672,8 @@ function drawSortBar() {
       <button class="small" data-thset>${L("Settings")}</button>
       <button class="small" data-sortx>${n ? L("Discard") : L("Done")}</button>${n ? `<button class="small primary" data-tidygo>${L("Move the spools")}</button>` : ""}`
     : `<span class="grow">${n ? esc(Lp(n, "{0} change planned", "{0} changes planned"))
-        : esc(DRAG.matches ? L("Let PixxelSpool suggest an order, or drag a spool onto a free slot to move it, or onto another spool to swap.")
-          : L("PixxelSpool suggests an order: the lines together, in each line the colors, with as few moves as possible."))}</span>
-      ${n ? "" : `<button class="small primary" data-tidy>${L("Suggest order")}</button>`}
+        : selSp ? `<b>${esc(cname(selSp))}</b> ${esc(L("selected: tap the slot where it should go."))}`
+        : esc(L("Tap a spool, then the slot where it should go. A spool there swaps.") + (DRAG.matches ? " " + L("With a mouse you can also drag.") : ""))}</span>
       <button class="small" data-sortx>${n ? L("Discard") : L("Done")}</button>${n ? `<button class="small primary" data-sortok>${esc(Lp(n, "Apply {0} change", "Apply {0} changes"))}</button>` : ""}`;
 }
 async function sortEnd(apply) {
@@ -2700,7 +2699,7 @@ document.addEventListener("click", (e) => {
   }
   if (e.target.closest("[data-sortx]")) sortEnd(false);
   if (e.target.closest("[data-sortok]")) sortEnd(true);
-  if (e.target.closest("[data-tidy]")) tidyStart();
+  if (e.target.closest("[data-tidy], #tidymode")) { if (SORT.on && !SORT.target && sortMoved().length) return toast(L("Apply or discard your changes first.")); tidyStart(); }
   if (e.target.closest("[data-tidygo]")) tidyGo();
   if (e.target.closest("[data-thset]")) tidyStart(SORT.cab || "");
   if (e.target.closest("[data-thhold]")) tidyHoldSel();
@@ -2742,16 +2741,16 @@ function lookOf(sp) {      // the same as _look in logic.py
 }
 const tidyQuery = (cab, h) => `api/tidy?cab=${encodeURIComponent(cab || "")}${h.keep ? "&keep=1" : ""}${h.res ? "&reserve=1" : ""}&by=${h.by || "line"}`
   + `&groups=${(h.groups || []).join(",")}&gap=${h.gap ? 1 : 0}&rows=${h.rows == null ? "" : h.rows ? 1 : 0}&hue=${h.hue == null ? "" : h.hue ? 1 : 0}`
-  + `&pin=${encodeURIComponent(JSON.stringify(SORT.pin || {}))}&hold=${(SORT.hold || []).join(",")}`;
+  + `${h.orders ? "&orders=1" : ""}&pin=${encodeURIComponent(JSON.stringify(SORT.pin || {}))}&hold=${(SORT.hold || []).join(",")}`;
 async function tidySuggest(cab, h = SORT.how) {
   try {
     if (!h) {       // without step 1 (new spools from the reserve): the remembered way, the storage's settings
-      h = { by: TIDY_HOW.by || "line", groups: TIDY_HOW.groups || [], gap: !!TIDY_HOW.gap, rows: null, hue: null, keep: false, res: !SORT.noRes };
+      h = { by: TIDY_HOW.by || "line", groups: TIDY_HOW.groups || [], gap: !!TIDY_HOW.gap, rows: null, hue: null, keep: false, res: !SORT.noRes, orders: TIDY_HOW.orders !== false };
       SORT.pin = {}; SORT.hold = [];
     }
     const r = await api(tidyQuery(cab, h));
     SORT.how = h; SORT.ops = []; SORT.target = r.target; SORT.plan = r.steps; SORT.cab = cab; SORT.tight = r.tight || []; SORT.waiting = r.waiting || 0; SORT.res = r.reserve || 0; SORT.left = r.left || 0;
-    SORT.before = false;
+    SORT.ordered = r.ordered || {}; SORT.before = false;
     await refresh(); drawSortBar();
   } catch (err) { toast(tr(err.message)); }
 }
@@ -2759,10 +2758,10 @@ async function tidySuggest(cab, h = SORT.how) {
 async function tidyStart(cab = SORT.cab || "") {
   const cabs = CABS().filter((c) => overview.slots.some((x) => x.kind === "cabinet" && x.cabinet === c.key && x.spools.length));
   const inCab = (k) => overview.slots.filter((x) => x.kind === "cabinet" && (!k || x.cabinet === k)).flatMap((x) => x.spools);
-  let waiting = 0; try { waiting = (await api(tidyQuery(cab, { by: "line" }))).waiting || 0; } catch (e) {}
+  let waiting = 0, onOrder = 0; try { const r0 = await api(tidyQuery(cab, { by: "line" })); waiting = r0.waiting || 0; onOrder = r0.on_order || 0; } catch (e) {}
   const rowsOf = (k) => (k ? cabs.filter((c) => c.key === k) : cabs).some((c) => c.line_rows);
   const st = { cab, by: TIDY_HOW.by || "line", groups: new Set(TIDY_HOW.groups || []), gap: !!TIDY_HOW.gap, rows: rowsOf(cab),
-    hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes };
+    hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
   const tgl = (k, on, label, sub = "") => `<label class="tgl"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}><span class="tglui" aria-hidden="true"></span><span>${esc(label)}${sub ? `<br><span class="sub">${esc(sub)}</span>` : ""}</span></label>`;
   const dots = (cols) => `<span class="thdots" aria-hidden="true">${cols.map((c) => c ? `<i style="background:${c}"></i>` : "<b></b>").join("")}</span>`;
   const draw = () => {
@@ -2786,6 +2785,7 @@ async function tidyStart(cab = SORT.cab || "") {
       ${tgl("rows", st.rows, st.by === "color" ? L("Each block starts on a new level") : L("Each line starts on a new level"), L("Set in the storage, here only for this time."))}
       ${tgl("gap", st.gap, st.by === "color" ? L("A free slot after each block") : L("A free slot after each line"), L("Room for the next new color."))}
       ${waiting ? tgl("res", st.res, Lp(waiting, "Sort in {0} spool from the reserve", "Sort in {0} spools from the reserve"), L("Colors that have no place in the storage yet.")) : ""}
+      ${onOrder ? tgl("orders", st.orders, Lp(onOrder, "Keep a slot for {0} ordered color", "Keep slots for {0} ordered colors"), L("Colors on the way that have no place yet: their slot stays free.")) : ""}
       ${manual ? tgl("keep", !st.keep, Lp(manual, "{0} spool you placed yourself may move", "{0} spools you placed yourself may move")) : ""}
     </div>`;
   };
@@ -2804,11 +2804,11 @@ async function tidyStart(cab = SORT.cab || "") {
   const ok = await ask(draw(), { block: true, cls: "tidydlg", title: L("Suggest order"), ok: L("Show preview") });
   document.removeEventListener("click", on); document.removeEventListener("change", on);
   if (!ok) return false;
-  TIDY_HOW = { by: st.by, groups: [...st.groups], gap: st.gap }; setPref("tidyHow", JSON.stringify(TIDY_HOW));
+  TIDY_HOW = { by: st.by, groups: [...st.groups], gap: st.gap, orders: st.orders }; setPref("tidyHow", JSON.stringify(TIDY_HOW));
   SORT.noRes = !st.res; SORT.pin = {}; SORT.hold = []; SORT.sel = null;
   if (!SORT.on) { SORT.on = true; SORT.start = new Map(overview.slots.flatMap((sl) => sl.spools.map((x) => [x.id, sl.id]))); }
   if (view !== "storage") showView("storage");
-  await tidySuggest(st.cab, { by: st.by, groups: [...st.groups], gap: st.gap, rows: st.rowsSet ? st.rows : null, hue: st.hue, keep: st.keep, res: st.res });
+  await tidySuggest(st.cab, { by: st.by, groups: [...st.groups], gap: st.gap, rows: st.rowsSet ? st.rows : null, hue: st.hue, keep: st.keep, res: st.res, orders: st.orders && onOrder > 0 });
   $("#sortbar")?.scrollIntoView({ block: "nearest", behavior: CALM.matches ? "auto" : "smooth" });
   return true;
 }
@@ -2816,8 +2816,12 @@ async function tidyStart(cab = SORT.cab || "") {
 async function tidyPinTo(id, slot) {
   const here = overview.slots.find((x) => x.spools.some((s) => s.id === id)), to = overview.slots.find((x) => x.id === slot);
   if (!here || !to || here === to || to.kind !== "cabinet") return;
-  const other = to.spools[0];
-  SORT.pin = { ...(SORT.pin || {}), [id]: slot };
+  const other = to.spools[0], o = slotOpt(CABS().find((c) => c.key === to.cabinet) || {}, to.row, to.pos) || {};
+  if (to.lock || o.dry || o.mats?.length || other?.status === "in_use" || other?.ams_slot || (other && (SORT.hold || []).includes(other.id))) {
+    toast(L("{0} stays as it is: a spool in the AMS, a dry box or a kept slot.", slot)); SORT.sel = null; drawStorage(); drawSortBar(); return;
+  }
+  SORT.pin = Object.fromEntries(Object.entries(SORT.pin || {}).filter(([k, v]) => v !== slot && v !== here.id && +k !== id && +k !== other?.id));
+  SORT.pin[id] = slot;
   if (other) SORT.pin[other.id] = here.kind === "cabinet" ? here.id : SORT.start.get(other.id);
   SORT.hold = (SORT.hold || []).filter((x) => x !== id && x !== other?.id);
   SORT.sel = null; await tidySuggest(SORT.cab || "");
@@ -2830,11 +2834,17 @@ async function tidyHoldSel() {
   SORT.sel = null; await tidySuggest(SORT.cab || "");
 }
 document.addEventListener("click", (e) => {
-  if (!SORT.on || !SORT.target || SORT.before) return;
-  const t = e.target.closest("#storage .slot[data-slot]"); if (!t) return;
-  e.stopPropagation(); e.preventDefault();
+  if (!SORT.on || SORT.before) return;
+  const t = e.target.closest(SORT.target ? "#storage .slot[data-slot]" : "#storage .slot[data-slot], #storage .shelf .chip[data-spool], #storage .shelf[data-slot]"); if (!t) return;
   const id = t.dataset.spool ? +t.dataset.spool : null;
-  if (SORT.sel != null && SORT.sel !== id) { tidyPinTo(SORT.sel, t.dataset.slot); return; }
+  if (!SORT.target && SORT.sel == null && id == null) return;
+  e.stopPropagation(); e.preventDefault();
+  if (SORT.sel != null && SORT.sel !== id) {
+    const sel = SORT.sel; SORT.sel = null;
+    if (SORT.target) tidyPinTo(sel, t.dataset.slot);
+    else sortDropOn(t.classList.contains("chip") ? t.closest(".shelf[data-slot]") : t, sel);
+    return;
+  }
   SORT.sel = SORT.sel === id ? null : id; drawStorage(); drawSortBar();
 }, true);
 async function tidyGo() {
@@ -2939,10 +2949,13 @@ document.addEventListener("dragover", (e) => {
   if (t.classList.contains("shelf") && overview.slots.find((x) => x.id === t.dataset.slot)?.spools.some((s) => s.id === dragId)) return;
   e.preventDefault(); e.dataTransfer.dropEffect = "move"; t.classList.add("dropok");
 });
-document.addEventListener("drop", async (e) => {
+document.addEventListener("drop", (e) => {
   const t = e.target.closest?.(".slot[data-slot], .shelf[data-slot]"); if (dragId == null || !t || !SORT.on) return;
-  e.preventDefault();
-  const id = dragId, other = t.dataset.spool ? +t.dataset.spool : null, slot = t.dataset.slot;
+  e.preventDefault(); sortDropOn(t, dragId);
+});
+// "Move": a spool dragged (mouse) or tapped and then its new slot tapped (touch) goes there; a spool there swaps
+async function sortDropOn(t, id) {
+  const other = t.dataset.spool ? +t.dataset.spool : null, slot = t.dataset.slot;
   if (other === id) return;
   const fromSl = overview.slots.find((x) => x.spools.some((s) => s.id === id)), from = fromSl?.id;
   const ops = [{ kind: other ? "swap" : "move", id, other, slot, from }];
@@ -2973,7 +2986,7 @@ document.addEventListener("drop", async (e) => {
   ops.forEach((op) => { SORT.ops.push(op); sortApplyOp(op); });
   if (!sortMoved().length) SORT.ops = [];   // everything is back where it was
   drawStorage(); drawSortBar();
-});
+}
 function slotHtml(sl) {
   const sp = sl.spools[0];
   const k = sl.lock, locked = k && !(k.auto && sp && lockFits(k, sp));      // a storage with fixed slots: the lock only shows on empty ones
@@ -2982,6 +2995,8 @@ function slotHtml(sl) {
     return `<div class="slot free locked${SORT.on && sortTouched().has(sl.id) ? " sorted" : ""}" data-slot="${sl.id}" data-locked${hex ? ` style="--lk:${esc(hex.slice(0, 7))}"` : ""} role="button" tabindex="0"
       title="${esc(L("{0} is locked for {1}.", sl.id, lockName(k)))}">${LOCK_ICO}<span class="id">${sl.id}</span><span class="nm">${esc(k.product ? cname(k.product) : k.line || "")}</span></div>`;
   }
+  const ord = !sp && SORT.on && SORT.target && !SORT.before && SORT.ordered?.[sl.id];
+  if (!sp && SORT.on && SORT.target && !SORT.before && SORT.ordered?.[sl.id]) return `<div class="slot free ordered" data-slot="${sl.id}"${ord?.hex ? ` style="--oc:${esc(ord.hex.slice(0, 7))}"` : ""} title="${esc(L("Kept free for a color on the way") + ": " + ord.line + " " + cname(ord))}"><span class="id">${sl.id}</span><span class="no">${esc(ord.bambu_no ?? "")}</span><span class="nm">${esc(cname(ord))} · ${esc(L("ordered"))}</span></div>`;
   if (!sp) return `<div class="slot free${SORT.on && sortTouched().has(sl.id) ? " sorted" : ""}" data-slot="${sl.id}"><span class="id">${sl.id}</span><span class="nm"></span></div>`;
   const cls = ["slot", SORT.on && sortTouched().has(sl.id) ? "sorted" : "", SORT.sel === sp.id ? "picked" : "",
     SORT.target && ((SORT.hold || []).includes(sp.id) || SORT.pin?.[sp.id]) ? "pinned" : "", sp.status === "in_use" ? "inuse" : "", sp.tray_uid ? "" : "unscanned",
@@ -3092,7 +3107,7 @@ function drawStorage() {
   }).join("");
   $("#overflow").innerHTML = overview.slots.filter((s) => s.kind === "overflow").map((sl) =>
     `<div class="shelf" data-slot="${sl.id}"><b><span>${T("shelf", sl.cabinet, sl.row)}</span><span class="sub">${T("spools", sl.spools.length)}</span></b>` +
-    sl.spools.map((sp) => `<div class="chip${SORT.on && SORT.start.has(sp.id) && SORT.start.get(sp.id) !== sl.id ? " sorted" : ""}" data-spool="${sp.id}"${SORT.on && DRAG.matches ? ' draggable="true"' : ""}>${sw(sp)}${title(sp)}
+    sl.spools.map((sp) => `<div class="chip${SORT.on && SORT.start.has(sp.id) && SORT.start.get(sp.id) !== sl.id ? " sorted" : ""}${SORT.sel === sp.id ? " picked" : ""}" data-spool="${sp.id}"${SORT.on && DRAG.matches ? ' draggable="true"' : ""}>${sw(sp)}${title(sp)}
       <span class="sub">${esc(sp.bambu_no ?? "")}${sp.is_refill ? " · " + T("refill") : ""}</span></div>`).join("") +
     `</div>`).join("");
   const ovN = overview.slots.filter((s) => s.kind === "overflow").reduce((n, s) => n + s.spools.length, 0);

@@ -229,28 +229,37 @@ def propose_slot(conn: sqlite3.Connection, product_id: int) -> tuple:
 _METAL = re.compile(r"\b(gold|golden|silver|bronze|copper|brass|titan|titanium|chrome|aluminium|aluminum|steel)\b", re.I)
 
 
+# pale tones that belong with white, whatever their hue (beige, ivory, bone white, cream)
+_PALE = re.compile(r"\b(beige|ivory|bone|cream|elfenbein|knochen)", re.I)
+
+
 def _hue_key(hex_: str, name: str = "") -> tuple:
-    """Colors in a line as on a color strip: white and the pale tones first, then the colors around the wheel from
-    yellow over orange, red, pink, purple, blue to green, then the browns, the metals (by name: gold, bronze, copper,
-    silver ...), grey and black. No color known: at the end."""
+    """Colors in a line as on a color strip: first the neutral tones (white and the pale tones such as beige,
+    then black and anthracite, then grey from dark to light), then the colors around the wheel from yellow over
+    orange, red, pink, purple, blue to green, then the browns and the metals (by name: gold, bronze, copper,
+    silver ...). No color known: at the end."""
     h = str(hex_ or "").lstrip("#")[:6]
     try:
         r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)) if len(h) == 6 else (None,) * 3
     except ValueError:
         r = None
     if r is None:
-        return (6, 0, 0)
+        return (7, 0, 0)
     import colorsys
     hue, sat, val = colorsys.rgb_to_hsv(r, g, b)
     deg, light = hue * 360, colorsys.rgb_to_hls(r, g, b)[1]
     if name and _METAL.search(name):
-        return (4, 0 if sat >= 0.15 else 1, round(((60 - deg) % 360) / 15) if sat >= 0.15 else 0, -light)
-    if sat < 0.15:          # white, grey, black; a slightly warm pale tone (beige, ivory, bone white) counts as white
+        return (6, 0 if sat >= 0.15 else 1, round(((60 - deg) % 360) / 15) if sat >= 0.15 else 0, -light)
+    if name and _PALE.search(name):
+        return (0, 0, -light)
+    if sat < 0.15:          # white, black, grey; a slightly warm pale tone counts as white
         warm = sat >= 0.04 and 15 <= deg <= 70
-        return (0, 0, -light) if val > 0.93 or (warm and val > 0.75) else (5, 0, -light)
+        if val > 0.93 or (warm and val > 0.75):
+            return (0, 0, -light)
+        return (1, 0, light) if light < 0.3 else (2, 0, light)     # black and anthracite, then grey from dark to light
     if 10 <= deg <= 60 and (val < 0.65 or (sat < 0.3 and val < 0.88)):
-        return (3, round(((60 - deg) % 360) / 15), -light)      # brown: cocoa, chocolate, latte ...
-    return (1, round(((60 - deg) % 360) / 15), -light)      # yellow first, in steps of 15°
+        return (5, round(((60 - deg) % 360) / 15), -light)      # brown: cocoa, chocolate, latte ...
+    return (3, round(((60 - deg) % 360) / 15), -light)      # yellow first, in steps of 15°
 
 
 def _spool_key(line: str, bambu_no, product_id, hex_=None, by_hue=None, name: str = "") -> tuple:
@@ -361,6 +370,25 @@ def _waiting(conn: sqlite3.Connection, keep_manual: bool = False) -> list:
     return list(out.values())
 
 
+def _on_order(conn: sqlite3.Connection) -> list:
+    """Colors on the way (shopping list: ordered) that have no place in the storage and are not waiting in the
+    reserve: one stand-in each (id = -product id), so tidying up keeps a slot free for it."""
+    from . import settings
+    pids = [int(e["id"]) for e in settings.load().get("shop_list") or [] if e.get("state") == "ordered" and str(e.get("id", "")).isdigit()]
+    if not pids:
+        return []
+    has = {r[0] for r in conn.execute("SELECT product_id FROM spools WHERE in_cabinet = 1 OR status = 'in_use' OR slot_id IS NOT NULL")}
+    out = []
+    for pid in dict.fromkeys(pids):
+        if pid in has:
+            continue
+        p = conn.execute("SELECT p.id AS product_id, p.bambu_no, p.hex, p.name_en, p.name_de, p.color_name, p.kind, p.colors, "
+                         "l.name AS line FROM products p JOIN lines l ON l.id = p.line_id WHERE p.id = ?", (pid,)).fetchone()
+        if p:
+            out.append({**dict(p), "id": -pid, "slot_id": None, "status": "ordered", "in_cabinet": 0, "manual_place": 0})
+    return out
+
+
 def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] = None, keep_manual: bool = False,
                 reserve: bool = False, left: Optional[list] = None, how: Optional[dict] = None) -> dict:
     """Storage in order: in every storage (or only this one) the lines one after another, in a line the colors,
@@ -376,7 +404,21 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
         how["hue"] = settings.load().get("color_order", "hue") != "number"
     pin = {int(k): v for k, v in (how.get("pin") or {}).items()}
     hold = {int(x) for x in how.get("hold") or ()}
+    # a slot put by hand only counts on a storage slot that may change (not a dry box, a locked slot or one kept for
+    # materials, not where a spool in use or one kept stays), and only once per slot
+    _o, _l = db.slot_opts_by_id(), db.slot_locks(conn)
+    _cab = {r["id"] for r in conn.execute("SELECT id FROM slots WHERE kind = 'cabinet'")}
+    _stay = {r["slot_id"] for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1") if r["status"] == "in_use"
+             or r["id"] in hold or (keep_manual and r["manual_place"])}
+    ok_pin: dict = {}
+    for sid, x in pin.items():
+        if x in _cab and x not in _stay and x not in _l and not (_o.get(x) or {}).get("dry") and not (_o.get(x) or {}).get("mats") \
+                and x not in ok_pin.values() and sid not in hold:
+            ok_pin[sid] = x
+    pin = ok_pin
     wait = [s for s in (_waiting(conn, keep_manual) if reserve else []) if s["id"] not in pin]
+    if how.get("orders"):
+        wait += _on_order(conn)
     opts, locks = db.slot_opts_by_id(), db.slot_locks(conn)
     target: dict = {}
     for c in db.cabinets():
@@ -467,6 +509,10 @@ def tidy_plan(conn: sqlite3.Connection, cab: str = "", keep_manual: bool = False
     tight: list = []
     left: list = []
     target = tidy_layout(conn, cab, tight, keep_manual, reserve, left, how)
+    ordered = {slot: dict(conn.execute("SELECT p.id, p.hex, p.bambu_no, p.name_en, p.name_de, p.color_name, l.name AS line FROM products p "
+                                       "JOIN lines l ON l.id = p.line_id WHERE p.id = ?", (-sid,)).fetchone())
+               for sid, slot in target.items() if sid < 0}       # slots kept free for colors on the way
+    target = {sid: slot for sid, slot in target.items() if sid > 0}
     spools = {r["id"]: dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 OR s.slot_id IS NOT NULL")}
     cur = {sid: s["slot_id"] for sid, s in spools.items()}
     order = {x: i for i, x in enumerate(free_slots_ordered(conn))}
@@ -484,7 +530,11 @@ def tidy_plan(conn: sqlite3.Connection, cab: str = "", keep_manual: bool = False
         if moved:
             continue
         # only rings are left (each spool waits for the next one's slot): one spool comes out and is held in the hand
-        sid = min((x for x in pending if cur[x] in order), key=lambda x: order[cur[x]])
+        ring = [x for x in pending if cur[x] in order]
+        if not ring:        # nothing left that can move (should not happen): the rest are plain moves
+            steps += [{"spool": spools[x], "from": cur[x], "to": t, "hold": False} for x, t in pending.items()]
+            break
+        sid = min(ring, key=lambda x: order[cur[x]])
         try:
             park = reserve_slot(conn, db.home_cabinet(spools[sid]["line"]))
         except InventoryError:
@@ -494,6 +544,7 @@ def tidy_plan(conn: sqlite3.Connection, cab: str = "", keep_manual: bool = False
     # spools put on their slot by hand that would move: the page asks whether they move along
     manual = sum(1 for sid, t in target.items() if spools.get(sid, {}).get("manual_place") and spools[sid]["slot_id"] != t)
     return {"steps": steps, "target": {str(k): v for k, v in target.items()}, "tight": tight, "manual": manual,
+            "ordered": ordered, "on_order": len(_on_order(conn)),
             "reserve": sum(1 for sid in target if not spools[sid]["in_cabinet"]), "left": len(left),
             "waiting": len(_waiting(conn))}
 

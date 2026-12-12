@@ -3622,3 +3622,7 @@ body.sorting .slot.pinned::after { content: "📌"; position: absolute; right: 4
 .tidyfocus .tfto b { font-size: 26px; letter-spacing: .02em; }
 @media (max-width: 520px) { .tidyfocus { grid-template-columns: auto 1fr; } .tidyfocus .tfto { align-items: flex-start; } }
 #tidybox { scroll-margin-top: calc(var(--headh, 64px) + 12px); }
+/* tidy up: a slot kept free for a color on the way */
+.slot.ordered { border: 2px dashed var(--oc, var(--accent)); background: color-mix(in srgb, var(--oc, var(--accent)) 22%, transparent); }
+.slot.ordered .nm { font-style: italic; }
+body.sorting .shelf .chip.picked { outline: 3px solid var(--accent); outline-offset: 1px; }
