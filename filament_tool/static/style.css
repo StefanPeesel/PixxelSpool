@@ -3901,4 +3901,4 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
   .thcard.wide { grid-column: auto; display: flex; }
 }
 /* country, store and date format: label and list in one line (the list only as wide as it needs) */
-#regionbox .optrow > select { width: auto; max-width: 60%; min-width: 0; margin-top: 0; flex: 0 1 auto; }
+#regionbox .optrow > select, .wizregion .optrow > select { width: auto; max-width: 60%; min-width: 0; margin-top: 0; flex: 0 1 auto; }
