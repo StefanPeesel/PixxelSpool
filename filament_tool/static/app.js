@@ -1732,6 +1732,21 @@ async function manyNext() {
   if (!info.ids.length) return manyDone(info);
   manyPutAway(info);
 }
+// the preview survives a reload: what was scanned, the way, the settings and the spools placed by hand
+const manySave = () => setPref("manyprev", SORT.batch ? JSON.stringify({ ...SORT.batch, how: SORT.how, pin: SORT.pin || {}, hold: SORT.hold || [] }) : "");
+const manyForget = () => setPref("manyprev", "");
+async function manyResume() {
+  let m; try { m = JSON.parse(pref("manyprev", "") || "null"); } catch (e) { m = null; }
+  if (!m?.ids) return;
+  // over: put away another way meanwhile, or something else runs now
+  const waiting = new Set(overview.slots.filter((x) => x.kind !== "cabinet").flatMap((x) => x.spools).map((x) => x.id)), ids = m.ids.filter((id) => waiting.has(id));
+  if (!ids.length || TIDY || batch.active || SORT.on) return manyForget();
+  Object.assign(SORT, { on: true, ops: [], noRes: false, cab: "", target: {}, plan: null, batch: { items: m.items, ids, from: m.from, mode: m.mode === "all" ? "all" : "gaps" },
+    start: new Map(overview.slots.flatMap((sl) => sl.spools.map((x) => [x.id, sl.id]))), pin: m.pin || {}, hold: m.hold || [], sel: null, before: false });
+  if (view !== "storage") showView("storage");
+  await tidySuggest("", SORT.batch.mode === "gaps" ? { gaps: true, only: ids } : m.how || null);
+  if (!SORT.plan) await manyPlan(SORT.batch.mode);     // a hand-placed slot is no longer free: start the way anew
+}
 // step 2: only into free slots (the storage stays as it is) or the whole storage in a new order, as in Reorder
 async function manyPlan(mode) {
   if (!SORT.batch) return;
@@ -1776,7 +1791,7 @@ document.addEventListener("click", async (e) => {
   const rm = e.target.closest("[data-bremove]");
   if (rm) { try { batch = await api("api/batch/remove", { method: "POST", body: { uid: rm.dataset.bremove } }); } catch (err) { return toast(tr(err.message)); } return drawBatch(); }
   const md = e.target.closest("[data-bmode]"); if (md && SORT.batch && SORT.batch.mode !== md.dataset.bmode) return manyPlan(md.dataset.bmode);
-  if (e.target.closest("[data-bdone]")) { const b = SORT.batch; SORT.batch = null; await sortEnd(false); return manyDone(b); }
+  if (e.target.closest("[data-bdone]")) { const b = SORT.batch; SORT.batch = null; manyForget(); await sortEnd(false); return manyDone(b); }
 });
 $("#resetword").addEventListener("input", (e) => ($("#resetbtn").disabled = e.target.value.trim() !== "RESET"));
 $("#factorybtn").onclick = async () => {
@@ -3153,7 +3168,7 @@ function drawSortBar() {
     ${gapsMode ? "" : `<button type="button" class="small iconbtn" data-thset title="${esc(L("Settings"))}" aria-label="${esc(L("Settings"))}">${GEAR_SVG}</button>`}`);
 }
 async function sortEnd(apply) {
-  if (SORT.batch) { SORT.batch = null; toast(L("The new spools wait in the reserve. Arrange › Reorder puts them in their slots.")); }
+  if (SORT.batch) { SORT.batch = null; manyForget(); toast(L("The new spools wait in the reserve. Arrange › Reorder puts them in their slots.")); }
   const ops = sortMoved().length ? SORT.ops : [], n = sortMoved().length, said = sortSummary(); SORT.on = false; SORT.ops = []; SORT.target = null;
   SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.before = false; SORT.step1 = false;
   if (apply && ops.length) {
@@ -3325,6 +3340,7 @@ async function tidySuggest(cab, h = SORT.how) {
     const r = await api(tidyQuery(cab, h));
     SORT.how = h; SORT.ops = []; SORT.target = r.target; SORT.plan = r.steps; SORT.cab = cab; SORT.tight = r.tight || []; SORT.waiting = r.waiting || 0; SORT.res = r.reserve || 0; SORT.left = r.left || 0;
     SORT.ordered = r.ordered || {}; SORT.before = false;
+    if (SORT.batch) manySave();
     await refresh(); drawSortBar();
   } catch (err) { toast(tr(err.message)); }
 }
@@ -3664,6 +3680,7 @@ async function tidyGo() {
   if (TIDY && TIDY.mode !== "empty") steps.forEach((st, i) => { if (st.ams && st.hold) { TIDY.done.push(i); TIDY.held = [...(TIDY.held || []), st.id]; } });
   tidySave();
   SORT.on = false; SORT.ops = []; SORT.target = null; SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.batch = null; drawSortBar();
+  if (bulk) manyForget();
   if (!TIDY && bulk) return manyDone(bulk);
   TIDY_OPEN = !!TIDY; TIDY_LIST = false; await refresh(); if (TIDY) { drawStorage(); drawSortBar(); tidyShow(); }
   if (TIDY?.mode === "empty" && !TIDY.fin.some((x) => x.out)) await tidyOut();      // nothing to take out (from the reserve, the AMS)
@@ -10812,8 +10829,8 @@ $("#touropen").onclick = () => startTour();
 
 document.body.dataset.view = view;
 applyLang();
-refresh().then(render);
-api("api/batch").then((b) => { batch = b; drawBatch(); });
+const booted = refresh().then(render);
+api("api/batch").then(async (b) => { batch = b; drawBatch(); await booted; manyResume(); });
 connectLive();
 // logo and name in the header lead back to the storage
 document.querySelectorAll("header img.logo, header h1").forEach((el) => (el.onclick = () => {
