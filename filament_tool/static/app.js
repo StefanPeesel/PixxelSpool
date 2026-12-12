@@ -7778,9 +7778,10 @@ const MOVE_ICO = { up: "M6 15l6-6 6 6", up2: "M6 13l6-6 6 6M6 19l6-6 6 6", dn: "
 function pctl(p) {
   if (!lanCtl(p.id)) return "";
   const b = (step, ico, n) => `<button type="button" data-pmove="${step}" data-printer="${esc(p.id)}" ${p.home_z ? "" : "disabled"} aria-label="${esc(L(step < 0 ? "Up {0} mm" : "Down {0} mm", n))}" title="${esc(L(step < 0 ? "Up {0} mm" : "Down {0} mm", n))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOVE_ICO[ico]}"/></svg><small>${n}</small></button>`;
-  return `<div class="pctl"><span class="pctlab">${esc(L(p.slinger ? "Z axis" : "Bed"))}${p.home_z ? "" : `<small>${esc(L("Press Home first so the printer knows where its axes are."))}</small>`}</span>
+  // the hint goes on its own line below: next to the buttons it would be squeezed into a narrow column
+  return `<div class="pctl"><span class="pctlab">${esc(L(p.slinger ? "Z axis" : "Bed"))}</span>
     <span class="pctlbtns">${b(-10, "up2", 10)}${b(-1, "up", 1)}${b(1, "dn", 1)}${b(10, "dn2", 10)}</span>
-    <button type="button" class="pctlhome${p.home_z ? "" : " need"}" data-phome="${esc(p.id)}" title="${esc(L("Home all axes"))}" aria-label="${esc(L("Home all axes"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/></svg></button></div>`;
+    <button type="button" class="pctlhome${p.home_z ? "" : " need"}" data-phome="${esc(p.id)}" title="${esc(L("Home all axes"))}" aria-label="${esc(L("Home all axes"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/></svg></button>${p.home_z ? "" : `<small class="pctlhint">${esc(L("Press Home first so the printer knows where its axes are."))}</small>`}</div>`;
 }
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-pmove], [data-phome]"); if (!b || b.disabled) return;
