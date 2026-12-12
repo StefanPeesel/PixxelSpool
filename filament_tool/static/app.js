@@ -4650,13 +4650,15 @@ function renderSpool(el, p) {
   const canEmpty = !empty && !used && !(s.is_refill && !s.ams_slot && !s.opened_at);
   const markEmpty = canEmpty ? `<button class="danger" data-act="empty">${L("Mark as empty")}</button>` : "";
   const markEmptyShort = canEmpty ? `<button class="danger" data-act="empty" title="${esc(L("Mark as empty"))}">${T("markEmpty")}</button>` : "";   // next to the main button: just "Empty"
-  const move = `<button data-act="move">${T("move")}</button>`;
+  const move = `<button data-act="move" title="${esc(L("Choose a new slot for the spool."))}">${T("move")}</button>`;
+  // what "Put back" does, shown when the pointer rests on it
+  const retTip = esc(s.slot_id && s.in_cabinet ? L("Out of the AMS: the spool goes back to its slot {0}.", s.slot_id) : L("Out of the AMS: the spool gets a free slot in the storage."));
   let moveMain = false;
   const main = [], more = [];
   // #85: the AMS says it is empty -> checking it out is the main step, putting it back stays possible
-  if (used) { main.push(`<button class="primary danger" data-act="empty">${L("Empty – remove")}</button>`, `<button data-act="return">${T("ret")}</button>`); more.push(move); }
-  else if (s.status === "in_use") { main.push(`<button class="primary" data-act="return">${T("ret")}</button>`, markEmptyShort); more.push(move, live); }
-  else if (empty) main.push(`<button class="primary" data-act="return">${T("restore")}</button>`);
+  if (used) { main.push(`<button class="primary danger" data-act="empty" title="${esc(L("Marks the spool as used up; it no longer counts in the stock."))}">${L("Empty – remove")}</button>`, `<button data-act="return" title="${retTip}">${T("ret")}</button>`); more.push(move); }
+  else if (s.status === "in_use") { main.push(`<button class="primary" data-act="return" title="${retTip}">${T("ret")}</button>`, markEmptyShort); more.push(move, live); }
+  else if (empty) main.push(`<button class="primary" data-act="return" title="${esc(L("Marked as empty by mistake: the spool comes back into the storage and gets a free slot."))}">${T("restore")}</button>`);
   else { main.push(move.replace("<button", '<button class="primary"'), live); more.push(markEmpty); moveMain = true; }
   const lock = !empty && s.in_cabinet ? slotById(s.slot_id)?.lock : null;
   if (!empty && s.in_cabinet) more.push(`<button data-act="lock" title="${esc(L("Keeps the slot for this color, even when the spool is empty"))}">${L(lock ? "Change slot lock" : "Lock slot")}</button>`);
