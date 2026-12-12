@@ -233,11 +233,15 @@ _METAL = re.compile(r"\b(gold|golden|silver|bronze|copper|brass|titan|titanium|c
 _PALE = re.compile(r"\b(beige|ivory|bone|cream|elfenbein|knochen)", re.I)
 
 
+_PINK = re.compile(r"(pink|rosa|rose|magenta|fuchsia|plum|pflaume)", re.I)
+_METALS = ["gold", "silver", "bronze", "copper"]       # this order, then the other metals (titan, iron grey ...)
+
+
 def _hue_key(hex_: str, name: str = "") -> tuple:
     """Colors in a line as on a color strip: first the neutral tones (white and the pale tones such as beige,
-    then black and anthracite, then grey from dark to light), then the colors around the wheel from yellow over
-    orange, red, pink, purple, blue to green, then the browns and the metals (by name: gold, bronze, copper,
-    silver ...). No color known: at the end."""
+    then black and anthracite, then grey from dark to light, greyish blue included), then the colors as in a
+    rainbow: red, orange, yellow, green, cyan, blue, purple, magenta and pink; then the browns and the metals
+    (by name: gold, silver, bronze, copper, then the others). No color known: at the end."""
     h = str(hex_ or "").lstrip("#")[:6]
     try:
         r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)) if len(h) == 6 else (None,) * 3
@@ -248,18 +252,25 @@ def _hue_key(hex_: str, name: str = "") -> tuple:
     import colorsys
     hue, sat, val = colorsys.rgb_to_hsv(r, g, b)
     deg, light = hue * 360, colorsys.rgb_to_hls(r, g, b)[1]
-    if name and _METAL.search(name):
-        return (6, 0 if sat >= 0.15 else 1, round(((60 - deg) % 360) / 15) if sat >= 0.15 else 0, -light)
+    m = name and _METAL.search(name)
+    if m:
+        w = next((i for i, x in enumerate(_METALS) if m.group(1).lower().startswith(x[:4])), len(_METALS))
+        return (6, w, -light)
     if name and _PALE.search(name):
         return (0, 0, -light)
-    if sat < 0.15:          # white, black, grey; a slightly warm pale tone counts as white
+    if sat < 0.15 or (sat < 0.3 and val < 0.7 and not 10 <= deg <= 60):
+        # white, black, grey; a slightly warm pale tone counts as white, a greyish blue as grey
         warm = sat >= 0.04 and 15 <= deg <= 70
-        if val > 0.93 or (warm and val > 0.75):
+        if sat < 0.15 and (val > 0.93 or (warm and val > 0.75)):
             return (0, 0, -light)
         return (1, 0, light) if light < 0.3 else (2, 0, light)     # black and anthracite, then grey from dark to light
-    if 10 <= deg <= 60 and (val < 0.65 or (sat < 0.3 and val < 0.88)):
-        return (5, round(((60 - deg) % 360) / 15), -light)      # brown: cocoa, chocolate, latte ...
-    return (3, round(((60 - deg) % 360) / 15), -light)      # yellow first, in steps of 15°
+    if 10 <= deg <= 50 and (val < 0.72 or (sat < 0.35 and val < 0.9)):
+        return (5, 0, -light)      # brown from light to dark: latte, caramel, cocoa, chocolate ...
+    # the rainbow from red: a hue just below red (crimson, maroon) counts as red, pinks go to the end
+    pos = deg - 360 if deg >= 335 else deg
+    if name and _PINK.search(name) or (deg >= 285 and pos > 0):
+        pos = 360 + (deg if deg < 335 else deg - 335 + 300) / 10
+    return (3, round(pos / 10), -light)
 
 
 def _spool_key(line: str, bambu_no, product_id, hex_=None, by_hue=None, name: str = "") -> tuple:
@@ -408,8 +419,7 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
     # materials, not where a spool in use or one kept stays), and only once per slot
     _o, _l = db.slot_opts_by_id(), db.slot_locks(conn)
     _cab = {r["id"] for r in conn.execute("SELECT id FROM slots WHERE kind = 'cabinet'")}
-    _stay = {r["slot_id"] for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1") if r["status"] == "in_use"
-             or r["id"] in hold or (keep_manual and r["manual_place"])}
+    _stay = {r["slot_id"] for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1") if r["id"] in hold or (keep_manual and r["manual_place"])}
     ok_pin: dict = {}
     for sid, x in pin.items():
         if x in _cab and x not in _stay and x not in _l and not (_o.get(x) or {}).get("dry") and not (_o.get(x) or {}).get("mats") \
@@ -428,7 +438,7 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
                                                + db.SLOT_ORDER, (c["key"],))]
         here = [dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 AND sl.cabinet = ?", (c["key"],))]
         special = {x for x in slots if (opts.get(x) or {}).get("dry") or (opts.get(x) or {}).get("mats") or x in locks}
-        fixed = {s["slot_id"] for s in here if s["status"] == "in_use" or s["slot_id"] in special
+        fixed = {s["slot_id"] for s in here if s["slot_id"] in special
                  or (keep_manual and s.get("manual_place")) or s["id"] in hold}     # spools put there by hand stay, if wanted
         pinned = {sid: x for sid, x in pin.items() if x in slots and x not in fixed and x not in special}
         target.update(pinned)
@@ -519,13 +529,22 @@ def tidy_plan(conn: sqlite3.Connection, cab: str = "", keep_manual: bool = False
     pending = {sid: t for sid, t in target.items() if cur.get(sid) != t}
     occ = {slot: sid for sid, slot in cur.items() if slot in order}
     steps = []
+    # spools in the AMS that get another slot: their slot is free in the storage already; in the data they leave it
+    # first (into the reserve, like a spool held in the hand) and get their new slot when it is free
+    for sid in sorted((x for x in pending if spools[x]["status"] == "in_use" and cur[x] in order), key=lambda x: order[cur[x]]):
+        try:
+            park = reserve_slot(conn, db.home_cabinet(spools[sid]["line"]))
+        except InventoryError:
+            park = None
+        steps.append({"spool": spools[sid], "from": cur[sid], "to": "hand", "hold": True, "park": park, "ams": True})
+        occ.pop(cur[sid], None); cur[sid] = "hand"
     while pending:
         moved = False
         for sid, t in sorted(pending.items(), key=lambda x: order.get(x[1], 0)):
             if t in occ:
                 continue
             occ.pop(cur[sid], None); occ[t] = sid
-            steps.append({"spool": spools[sid], "from": cur[sid], "to": t, "hold": False})
+            steps.append({"spool": spools[sid], "from": cur[sid], "to": t, "hold": False, "ams": spools[sid]["status"] == "in_use"})
             cur[sid] = t; del pending[sid]; moved = True
         if moved:
             continue

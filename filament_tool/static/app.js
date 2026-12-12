@@ -2817,8 +2817,8 @@ async function tidyPinTo(id, slot) {
   const here = overview.slots.find((x) => x.spools.some((s) => s.id === id)), to = overview.slots.find((x) => x.id === slot);
   if (!here || !to || here === to || to.kind !== "cabinet") return;
   const other = to.spools[0], o = slotOpt(CABS().find((c) => c.key === to.cabinet) || {}, to.row, to.pos) || {};
-  if (to.lock || o.dry || o.mats?.length || other?.status === "in_use" || other?.ams_slot || (other && (SORT.hold || []).includes(other.id))) {
-    toast(L("{0} stays as it is: a spool in the AMS, a dry box or a kept slot.", slot)); SORT.sel = null; drawStorage(); drawSortBar(); return;
+  if (to.lock || o.dry || o.mats?.length || (other && (SORT.hold || []).includes(other.id))) {
+    toast(L("{0} stays as it is: a dry box or a kept slot.", slot)); SORT.sel = null; drawStorage(); drawSortBar(); return;
   }
   SORT.pin = Object.fromEntries(Object.entries(SORT.pin || {}).filter(([k, v]) => v !== slot && v !== here.id && +k !== id && +k !== other?.id));
   SORT.pin[id] = slot;
@@ -2848,10 +2848,13 @@ document.addEventListener("click", (e) => {
   SORT.sel = SORT.sel === id ? null : id; drawStorage(); drawSortBar();
 }, true);
 async function tidyGo() {
-  const steps = (SORT.plan || []).map((st) => ({ id: st.spool.id, from: st.from, to: st.to, hold: !!st.hold, park: st.park || null,
+  const steps = (SORT.plan || []).map((st) => ({ id: st.spool.id, from: st.from, to: st.to, hold: !!st.hold, park: st.park || null, ams: !!st.ams,
     sp: { id: st.spool.id, line: st.spool.line, color_name: st.spool.color_name, name_en: st.spool.name_en, name_de: st.spool.name_de,
       hex: st.spool.hex, colors: st.spool.colors, swatch: st.spool.swatch, kind: st.spool.kind, bambu_no: st.spool.bambu_no } }));
-  TIDY = steps.length ? { steps, done: [] } : null; tidySave();
+  TIDY = steps.length ? { steps, done: [] } : null;
+  // spools in the AMS are out of the storage already: their first step ("take it out") is done by itself
+  if (TIDY) steps.forEach((st, i) => { if (st.ams && st.hold) { TIDY.done.push(i); TIDY.held = [...(TIDY.held || []), st.id]; } });
+  tidySave();
   SORT.on = false; SORT.ops = []; SORT.target = null; SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.sel = null; drawSortBar();
   await refresh(); if (TIDY) showView("reorg");
 }
@@ -2871,7 +2874,7 @@ function tidyReady(i) {
   const here = st.from === "hand" ? tidyHeld().includes(st.id) : slotOf(st.id)?.id === st.from;
   return here && (!to || to.kind !== "cabinet" || to.spools.every((x) => tidyHeld().includes(x.id)));
 }
-const tidyPlace = (x) => (x === "hand" ? L("in the hand") : x);
+const tidyPlace = (x, st) => (x === "hand" ? (st?.ams ? L("in the AMS") : L("in the hand")) : x);
 async function tidyDo(i) {
   const st = TIDY?.steps[i]; if (!st) return;
   if (st.hold) {
@@ -2931,7 +2934,7 @@ function tidyHtml() {
       <div class="actions"><button class="small" data-tidyall>${L("All done")}</button><button class="small" data-tidyend>${L("Stop tidying")}</button><button class="small${lost ? " primary" : ""}" data-tidyredo>${L("Work out again")}</button></div></div>
     <ol class="reorg tidylist">${open.map(([st, i]) => `<li class="${tidyReady(i) ? "" : "wait"}">
       ${sw(st.sp)}<span>${title(st.sp)}<br><span class="sub">${esc(st.sp.bambu_no ?? "")}${st.hold ? " · " + esc(L("take it out and hold it for a moment")) : ""}</span></span>
-      <span class="path">${esc(tidyPlace(st.from))} → ${esc(tidyPlace(st.to))}</span>
+      <span class="path">${esc(tidyPlace(st.from, st))} → ${esc(tidyPlace(st.to, st))}</span>
       ${tidyReady(i) ? `<button class="primary" data-tidystep="${i}">${T("done")}</button>` : ""}</li>`).join("")}</ol>`;
 }
 document.addEventListener("dragstart", (e) => {
