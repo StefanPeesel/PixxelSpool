@@ -2325,7 +2325,7 @@ ul.shop .qty button { min-width: 30px; padding-left: 0; padding-right: 0; }
 .color.below.missing { opacity: 1; border-style: solid; }
 /* catalog: color card */
 .dlg.catsheet { position: relative; padding-top: 18px; }
-.catsheet .sheetx { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 20px; line-height: 1; }
+.catsheet .sheetx { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 20px; line-height: 1; z-index: 5; }
 .catsheet .cshead { display: flex; gap: 14px; align-items: center; margin: 0 44px 14px 0; }
 .catsheet .cshead .swatch.big { width: 52px; height: 52px; flex: none; }
 .catsheet .cshead b { display: block; font-size: 18px; }
@@ -2911,7 +2911,7 @@ aside#panel details.serial { margin: -4px 0 4px; }
 .dlist .drow > dd > .sub { margin-left: 4px; }
 .dlg.detsheet .dnote { margin: -4px 0 10px; font-size: 13px; }
 .dlg.detsheet { position: relative; padding-top: 18px; }
-.dlg.detsheet .sheetx { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; font-size: 20px; line-height: 1; }
+.dlg.detsheet .sheetx { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; font-size: 20px; line-height: 1; z-index: 5; }   /* above the content: the tool box of a window lay over it and took most taps */
 .dlist .drow.pprojrow button { flex: none; white-space: nowrap; }
 .dhead > .moremenu { flex: none; }
 .dhead > .moremenu > .morebtn { min-height: 34px; height: 34px; padding: 0 10px; }
