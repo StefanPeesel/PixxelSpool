@@ -3259,6 +3259,25 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 .reprint .rsec { margin: 12px 0 4px; }
 .reprint .check { margin-top: 12px; }
 #print #printbtns { margin-top: 0; }
+#printbtns .peek { display: none; }
+/* wide screens: the four buttons of the print page become tall tiles (icon on top, a glimpse of their content below),
+   two or four in a row, instead of a thin strip above empty space */
+#print { container: printpage / inline-size; }
+@container printpage (min-width: 500px) { #printbtns { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 14px; } }
+@container printpage (min-width: 900px) { #printbtns { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container printpage (min-width: 500px) {
+  #printbtns button.catbtn { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto 1fr; align-items: start;
+    gap: 14px 8px; min-height: 180px; padding: 20px; border-radius: 22px; }
+  #printbtns button.catbtn .icon { grid-area: 1 / 1; width: 26px; height: 26px; padding: 12px; box-sizing: content-box; border-radius: 16px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  #printbtns button.catbtn .chev { grid-area: 1 / 2; align-self: center; }
+  #printbtns button.catbtn .grow { grid-area: 2 / 1 / 3 / 3; gap: 4px; }
+  #printbtns button.catbtn b { font-size: 18px; }
+  #printbtns button.catbtn .sub { font-size: 14px; line-height: 1.35; }
+  #printbtns .peek { grid-area: 3 / 1 / 4 / 3; align-self: end; display: flex; flex-wrap: wrap; gap: 6px; }
+  #printbtns .peek i { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(127 127 127 / .35); }
+  #printbtns .peek img { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; background: var(--empty); }
+}
 #jobprint.idle { display: flex; align-items: center; gap: 12px; padding: 10px 16px; text-align: left; border-radius: 16px; margin-bottom: 10px; }
 #jobprint.idle > .icon { width: 24px; height: 24px; color: var(--quiet); stroke-width: 1.7; }
 #jobprint.idle .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -4176,7 +4195,7 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 /* a spool is chosen: the other tiles step back a little */
 #storage:has(.slot.hl) .slot:not(.hl) { filter: brightness(.55) saturate(.8); }
 /* modes come and go softly: dimming, "show locked slots" fade, the bars of the modes fade in (and out: fadeHide) */
-#storage .slot { transition: filter .3s ease, opacity .3s ease; }
+#storage .slot { transition: filter .5s cubic-bezier(.4, 0, .2, 1), opacity .3s ease; }
 @keyframes barIn { from { opacity: 0; translate: 0 -6px; } }
 .modebar, .sortbar, .selbar, .pickhint { animation: barIn .25s ease; }
 .pickhint.fadeout, .selbar.fadeout { opacity: 0; translate: 0 -6px; transition: opacity .28s ease, translate .28s ease; pointer-events: none; }

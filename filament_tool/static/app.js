@@ -7044,12 +7044,19 @@ const fitHint = (issues) => issues?.length ? `<div class="fithint">⚠︎ ${issu
 function drawPrintBtns() {
   const box = $("#printbtns"); if (!box) return;
   const n = project.length, pts = imgPts.length, f = $("#tmfname")?.textContent.trim();
-  const pbtn = (k, ico, t, sub) => `<button type="button" class="catbtn" data-listdlg="${k}">${icon(ico)}<span class="grow"><b>${esc(t)}</b><span class="sub">${esc(sub)}</span></span>${CHEV}</button>`;
-  setHtml(box, pbtn("project", "layers", L("Plan a project"), n && $("#projsum").textContent || L("Put together the colors for a print"))
+  // on a wide screen the buttons are tall tiles; below the text a glimpse of what is inside (shown there only)
+  const pbtn = (k, ico, t, sub, peek = "") => `<button type="button" class="catbtn" data-listdlg="${k}">${icon(ico)}<span class="grow"><b>${esc(t)}</b><span class="sub">${esc(sub)}</span></span>${CHEV}${peek ? `<span class="peek" aria-hidden="true">${peek}</span>` : ""}</button>`;
+  const dot = (c) => `<i style="background:${c}"></i>`;
+  const projDots = project.map((id) => products?.find((p) => p.id === id)).filter((p) => p?.hex).slice(0, 12).map((p) => dot(esc(p.hex))).join("");
+  const imgDots = imgPts.slice(0, 12).map((p) => dot(`rgb(${p.rgb.map((v) => +v || 0).join(",")})`)).join("");
+  if (!arcData && !drawPrintBtns.arc) { drawPrintBtns.arc = true; loadArchive(); }      // for the count and the pictures on the tile
+  const arcThumbs = (arcData?.files || []).slice(0, 4).map((x) => `<img src="api/archive/${esc(x.sha)}/thumb" loading="lazy" alt="">`).join("");
+  setHtml(box, pbtn("project", "layers", L("Plan a project"), n && $("#projsum").textContent || L("Put together the colors for a print"), projDots)
     + pbtn("tmf", "file", L("Check 3MF"), tmf && f ? f : L("File from Bambu Studio"))
-    + pbtn("imgpick", "drop", L("Color from picture"), pts ? Lp(pts, "{0} point", "{0} points") : L("Find a color in a photo"))
-    + pbtn("arctool", "save", L("Print archive"), arcData?.files?.length ? Lp(arcData.files.length, "{0} file", "{0} files") : L("Print again, download")));
+    + pbtn("imgpick", "drop", L("Color from picture"), pts ? Lp(pts, "{0} point", "{0} points") : L("Find a color in a photo"), imgDots)
+    + pbtn("arctool", "save", L("Print archive"), arcData?.files?.length ? Lp(arcData.files.length, "{0} file", "{0} files") : L("Print again, download"), arcThumbs));
   box.querySelectorAll("[data-listdlg]").forEach((b) => (b.onclick = () => openListDlg(b.dataset.listdlg)));
+  box.querySelectorAll(".peek img").forEach((i) => (i.onerror = () => i.remove()));
 }
 function drawProject() {
   $("#projclear").closest(".actions").hidden = !project.length;   // nothing to clear
