@@ -2927,19 +2927,26 @@ function tidySteps(cur) {
     return `<li class="${k === cur ? "on" : k < cur ? "done" : ""}"${k === cur ? ' aria-current="step"' : ""}>${k === 1 && cur === 2 ? `<button type="button" data-thset title="${esc(L("Settings"))}">${inner}</button>` : inner}</li>`;
   }).join("")}</ol>`;
 }
+// a bar that is no longer needed fades out instead of vanishing at once (then: when it is gone)
+function fadeHide(el, then) {
+  if (el.hidden || el.classList.contains("fadeout")) return;
+  el.classList.add("fadeout");
+  clearTimeout(el._fade); el._fade = setTimeout(() => { el.hidden = true; el.classList.remove("fadeout"); then?.(); }, 280);
+}
+function fadeShow(el) { clearTimeout(el._fade); el.classList.remove("fadeout"); el.hidden = false; }
 function drawModeBar() {
   const m = tidyMode();
   document.body.classList.toggle("arranging", !!m);
   let bar = $("#modebar");
   if (!bar) { bar = document.createElement("div"); bar.id = "modebar"; bar.className = "modebar"; document.body.append(bar); }
-  bar.hidden = !m;
   const n = sortMoved().length;
   const btn = ([k, t, cls = ""]) => `<button type="button" class="${cls}" ${k}>${esc(t)}</button>`;
-  bar.innerHTML = !m ? "" : `<span class="ml">${btn(m === 3 ? ["data-tidyend", L("Stop tidying"), "link"] : ["data-sortx", L("Cancel"), "link"])}</span>
+  if (!m) fadeHide(bar, () => (bar.innerHTML = ""));
+  else { fadeShow(bar); bar.innerHTML = `<span class="ml">${btn(m === 3 ? ["data-tidyend", L("Stop tidying"), "link"] : ["data-sortx", L("Cancel"), "link"])}</span>
     <span class="mm">${m === "move" ? `<b>${esc(L("Move"))}</b>` : tidySteps(m)}</span>
     <span class="mr">${btn(m === 3 ? ["data-tidyclose", L("Later"), "link"]
       : m === 2 ? (n ? ["data-tidygo", L("Move the spools"), "primary"] : ["data-sortx", L("Done"), "link strong"])
-      : n ? ["data-sortok", L("Apply"), "primary"] : ["data-sortx", L("Done"), "link strong"])}</span>`;
+      : n ? ["data-sortok", L("Apply"), "primary"] : ["data-sortx", L("Done"), "link strong"])}</span>`; }
   // tidying up was left for later: a small pill brings you back
   let pill = $("#tidypill");
   if (!pill) { pill = document.createElement("button"); pill.type = "button"; pill.id = "tidypill"; pill.className = "tidypill"; pill.dataset.tidyopen = ""; document.body.append(pill); }
@@ -2951,10 +2958,10 @@ function drawSortBar() {
   drawModeBar();
   const m = tidyMode();
   const bar = $("#sortbar"); if (!bar) return;
-  bar.hidden = !m;
-  bar.classList.toggle("preview", m === 2); bar.classList.toggle("work", m === 3);
   document.body.classList.toggle("tidyprev", m === 2 && !SORT.before);
-  if (!m) { bar.innerHTML = ""; return; }
+  if (!m) { fadeHide(bar, () => { bar.innerHTML = ""; bar.classList.remove("preview", "work"); }); return; }
+  fadeShow(bar);
+  bar.classList.toggle("preview", m === 2); bar.classList.toggle("work", m === 3);
   if (m === 3) { bar.innerHTML = tidyCard(); return; }
   const n = sortMoved().length;
   const selSp = SORT.sel != null && overview.slots.flatMap((x) => x.spools).find((x) => x.id === SORT.sel);
