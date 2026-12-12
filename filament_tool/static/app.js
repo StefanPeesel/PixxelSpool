@@ -3112,13 +3112,15 @@ async function sortDropOn(t, id) {
   // #128: only one spool per color in the storage: a second one from the reserve asks what to do instead of failing later
   const toSl = overview.slots.find((x) => x.id === slot), sp = fromSl?.spools.find((s) => s.id === id);
   const otherSp = other ? toSl?.spools.find((s) => s.id === other) : null;
-  // a spool on a slot locked for its color stays there unless the user says otherwise (with it the lock moves along)
+  // a spool on a slot locked for its color stays there; the way out is to unlock the slot (locked means locked)
   const kept = [[fromSl, sp], [toSl, otherSp]].filter(([sl, x]) => x && sl?.kind === "cabinet" && sl.lock?.product?.id === x.product_id);
   if (kept.length) {
-    const v = await ask(kept.map(([sl, x]) => L("{0} is locked for {1}.", sl.id, `${x.line} ${cname(x)}`)).join(" ") + " " + L("Move anyway? The lock goes along to the new slot."),
-      { title: L("Slot is locked"), ok: L("Move with the lock"), cls: "stack", extra: [{ label: L("Unlock and move"), value: "unlock" }] });
+    const nm = ([, x]) => `${x.line} ${cname(x)}`, two = kept.length === 2;
+    const v = await ask(two ? L("{0} and {1} are locked: for {2} and {3}. The spools stay where they are.", kept[0][0].id, kept[1][0].id, nm(kept[0]), nm(kept[1]))
+        : L("{0} is locked for {1}. The spool stays where it is.", kept[0][0].id, nm(kept[0])),
+      { title: L(two ? "Slots are locked" : "Slot is locked"), ok: L(two ? "Unlock both and swap" : "Unlock and move"), cls: "stack" });
     if (!v) return;
-    if (v === "unlock") { await api("api/slots/lock", { method: "POST", body: { slots: kept.map(([sl]) => sl.id), for: null } }); kept.forEach(([sl]) => delete sl.lock); }
+    await api("api/slots/lock", { method: "POST", body: { slots: kept.map(([sl]) => sl.id), for: null } }); kept.forEach(([sl]) => delete sl.lock);
   }
   // swapped: the other spool lands on the slot this one leaves, which may be locked for something else
   if (otherSp && fromSl?.kind === "cabinet" && fromSl.lock && !kept.some(([sl]) => sl === fromSl) && !lockFits(fromSl.lock, otherSp)) {
