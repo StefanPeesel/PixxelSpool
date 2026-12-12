@@ -611,12 +611,30 @@ def printer_view(state: dict, printer: str = "") -> dict:
         "lights": [l.get("node") for l in p.get("lights_report") or [] if l.get("node")],
         "speed": {1: "Silent", 2: "Standard", 3: "Sport", 4: "Turbo"}.get(int(_f(p.get("spd_lvl"), 0) or 0), ""),
         "mounted": mounted, "rack": rack, "air": air, "switch": track_switch(p),
+        # bed control (advanced): homed Z axis (home_flag bit 2; 0 = not reported, counts as homed, as in Bambu Studio);
+        # on an A1 the bed does not move up and down, the Z axis is the gantry
+        "home_z": _home_z(p), "slinger": printer in BED_SLINGER,
     }
 
 
 # printers without an enclosure, and the ones whose AMS is an AMS lite
 NO_ENCLOSURE = ("A1", "A1 mini", "P1P")
 AMS_LITE = ("A1", "A1 mini")
+# not CoreXY: the bed moves along Y, the gantry along Z (Bambu Studio turns Y and Z round for them)
+BED_SLINGER = ("A1", "A1 mini")
+
+
+def _home_z(p: dict) -> bool:
+    hf = int(_f(p.get("home_flag"), 0) or 0)
+    return hf == 0 or bool(hf >> 2 & 1)
+
+
+def _fun_bit(p: dict, bit: int) -> bool:
+    """A capability bit of the printer's "fun" (hex) field, as Bambu Studio reads it."""
+    try:
+        return bool(int(str(p.get("fun")), 16) >> bit & 1) if p.get("fun") else False
+    except ValueError:
+        return False
 # no temperature sensor in the chamber: they send a fixed 5 °C
 NO_CHAMBER_SENSOR = ("A1", "A1 mini", "P1P", "P1S")
 
@@ -902,6 +920,29 @@ class BambuThread(threading.Thread):
             np = all(k in p for k in ("cfg", "fun", "aux", "stat")) or bool(int(_f(p.get("flag3"), 0) or 0) >> 9 & 1)
         return self.request({"print": {"command": "ams_get_rfid", "ams_id": uid, "slot_id": tid}} if np else
                             {"print": {"command": "gcode_line", "param": f"M620 R{gid}\n"}})
+
+    def move_axis(self, axis: str, step: float, speed: int = 900) -> dict:
+        """Move an axis as the device tab of Bambu Studio does (DevAxis::Ctrl_Axis). The bed: Z, -10/-1 up, 1/10 down.
+        Printers with "fun" bit 38 take the JSON command "xyz_ctrl" (direction, mode 1 = 10 mm, 0 = 1 mm), the others
+        relative G-code with the soft limits on. Y and Z are turned round on printers that are not CoreXY (A1)."""
+        if axis not in ("X", "Y", "Z"):
+            raise ValueError("Unknown axis")
+        with self._lock:
+            p = dict(self.raw.get("print") or {})
+        flip = model_name(self._serial) in BED_SLINGER and axis in ("Y", "Z")
+        if _fun_bit(p, 38):
+            d = (1 if step > 0 else -1) * (-1 if flip else 1)
+            return self.request({"print": {"command": "xyz_ctrl", "axis": axis, "dir": d, "mode": 1 if abs(step) >= 10 else 0}})
+        v = -step if flip else step
+        return self.request({"print": {"command": "gcode_line", "param":
+                             f"M211 S \nM211 X1 Y1 Z1\nM1002 push_ref_mode\nG91 \nG1 {axis}{v:.1f} F{speed}\nM1002 pop_ref_mode\nM211 R\n"}})
+
+    def go_home(self) -> dict:
+        """Home all axes (Bambu Studio: "back_to_center" with "fun" bit 32, else G28)."""
+        with self._lock:
+            p = dict(self.raw.get("print") or {})
+        return self.request({"print": {"command": "back_to_center"}} if _fun_bit(p, 32) else
+                            {"print": {"command": "gcode_line", "param": "G28 \n"}})
 
     def request(self, payload: dict, wait: float = 4) -> dict:
         """Send a control command and wait for the printer's answer to it (matched by sequence_id): {"ok", "reason",

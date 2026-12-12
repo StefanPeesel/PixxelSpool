@@ -7659,7 +7659,7 @@ function pfull(p) {
   const tiles = [...(p.temps || []).filter((t) => t.cur != null).map((t) => detTile(esc(tr(t.label)), tv(t), { foot: nozFoot(nozOf(t)), tip: nozTip(nozOf(t)) })), p.air ? detTile(L("Air"), esc(tr(p.air))) : "", addonTile(p)].filter(Boolean);
   return `${showJob ? `<div class="pjob pjobnew"><div class="pjobhead"><b class="grow jobname" role="button" tabindex="0" data-file="${esc(p.file || "")}" data-project="${esc(p.project || "")}" title="${esc(L("Tap to rename"))}">${esc(p.name || L("Print job"))}${p.project ? ` <span class="pprojtag">${esc(p.project)}</span>` : ""}</b>${meta ? `<span class="sub">${esc(meta)}</span>` : ""}</div>
     ${active ? jobTiles(p) : ""}</div>` : ""}
-    ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${rack.replace('<details class="rack"', '<details class="rack dfold"')}${pext(p)}${pams(p, true)}`;
+    ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${active ? "" : pctl(p)}${rack.replace('<details class="rack"', '<details class="rack dfold"')}${pext(p)}${pams(p, true)}`;
 }
 // add-ons as small icons in a tile: an AMS on its own power supply, the Filament Track Switch; a short note on hover or tap
 const ADDON_ICO = {
@@ -7674,6 +7674,26 @@ function addonTile(p) {
     p.switch ? ico("switch", ["Track Switch", ...p.switch.lanes.map((l, i) => `${i + 1}: ${l.slot ? tr(l.slot) + (l.nozzle ? " → " + side[l.nozzle] : "") : L("empty")}`)].join(" · ")) : ""].filter(Boolean);
   return icons.length ? detTile(L("Add-ons"), `<span class="addons">${icons.join("")}</span>`, { cls: "addontile" }) : "";
 }
+// advanced control (LAN-only mode with developer mode): the bed up and down by 10 and 1 mm and Home, as in Bambu Studio;
+// an A1 moves its gantry instead (Z axis). Moving needs homed axes first.
+const MOVE_ICO = { up: "M6 15l6-6 6 6", up2: "M6 13l6-6 6 6M6 19l6-6 6 6", dn: "M6 9l6 6 6-6", dn2: "M6 5l6 6 6-6M6 11l6 6 6-6" };
+function pctl(p) {
+  if (!lanCtl(p.id)) return "";
+  const b = (step, ico, n) => `<button type="button" data-pmove="${step}" data-printer="${esc(p.id)}" ${p.home_z ? "" : "disabled"} aria-label="${esc(L(step < 0 ? "Up {0} mm" : "Down {0} mm", n))}" title="${esc(L(step < 0 ? "Up {0} mm" : "Down {0} mm", n))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOVE_ICO[ico]}"/></svg><small>${n}</small></button>`;
+  return `<div class="pctl"><span class="pctlab">${esc(L(p.slinger ? "Z axis" : "Bed"))}${p.home_z ? "" : `<small>${esc(L("Press Home first so the printer knows where its axes are."))}</small>`}</span>
+    <span class="pctlbtns">${b(-10, "up2", 10)}${b(-1, "up", 1)}${b(1, "dn", 1)}${b(10, "dn2", 10)}</span>
+    <button type="button" class="pctlhome${p.home_z ? "" : " need"}" data-phome="${esc(p.id)}" title="${esc(L("Home all axes"))}" aria-label="${esc(L("Home all axes"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/></svg></button></div>`;
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-pmove], [data-phome]"); if (!b || b.disabled) return;
+  e.stopPropagation();
+  b.disabled = true;
+  try {
+    if (b.dataset.phome) { await api("api/printer/home", { method: "POST", body: { printer: b.dataset.phome } }); toast(L("The printer homes its axes.")); }
+    else await api("api/printer/move", { method: "POST", body: { printer: b.dataset.printer, step: Number(b.dataset.pmove) } });
+  } catch (err) { toast(tr(err.message)); await loadPrinter(); }
+  b.disabled = false;
+}, true);
 function pext(p) {
   const ext = (overview?.ams || []).filter((t) => isExt(t) && t.printer === p.id && extShown(t));
   // #119: folds like the hotend rack; most with an AMS never use the external holder (open by default only when a spool is assigned)

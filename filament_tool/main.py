@@ -2699,6 +2699,49 @@ def printer_reread(payload: dict = Body(...)):
     return {"ok": True}
 
 
+def _ctl_printer(payload: dict):
+    """The printer for an advanced control command: the option on, connected, not printing."""
+    if not settings.load().get("lan_control"):
+        raise logic.InventoryError("Turn on advanced control in the options first")
+    t = _printers.get(_pid(payload.get("printer") or ""))
+    if not t:
+        raise logic.InventoryError("Printer is not connected")
+    if bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):
+        raise logic.InventoryError("Not while the printer is printing")
+    return t
+
+
+def _ctl_answer(r: dict) -> dict:
+    if not r["ok"]:
+        logging.getLogger("bambu").info("Printer refused a command: %s", r["reason"])
+        raise logic.InventoryError("The printer allows this only in LAN-only mode with developer mode" if r.get("locked")
+                                   else "The printer refused the command")
+    return {"ok": True}
+
+
+@app.post("/api/printer/move")
+def printer_move(payload: dict = Body(...)):
+    """Move the bed (advanced control): {"printer": id, "step": -10 | -1 | 1 | 10} (minus: up, as in Bambu Studio)."""
+    t = _ctl_printer(payload)
+    step = payload.get("step")
+    if step not in (-10, -1, 1, 10):
+        raise logic.InventoryError("Invalid request")
+    try:
+        return _ctl_answer(t.move_axis("Z", float(step)))
+    except ValueError as e:
+        raise logic.InventoryError(str(e))
+
+
+@app.post("/api/printer/home")
+def printer_home(payload: dict = Body(...)):
+    """Home all axes (advanced control): {"printer": id}."""
+    t = _ctl_printer(payload)
+    try:
+        return _ctl_answer(t.go_home())
+    except ValueError as e:
+        raise logic.InventoryError(str(e))
+
+
 # ------------------------------------------------------------ #169: own picture per printer
 # The browser scales the picture down to card size (about 160 px) before upload, so only small files arrive here.
 PIMG_DIR = bambu.IMAGE_DIR

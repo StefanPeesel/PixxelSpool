@@ -3814,6 +3814,18 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 .amsunit .slotname { width: auto; min-width: 52px; }
 .amshum { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .amshum svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+/* advanced control: bed up/down as in Bambu Studio (double chevron 10 mm, single 1 mm) and Home */
+.pctl { display: flex; align-items: center; gap: 10px; padding: 8px 0 12px; }
+.pctlab { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; display: flex; flex-direction: column; gap: 2px; }
+.pctlab small { font-weight: 400; font-size: 12px; color: var(--quiet); }
+.pctlbtns { display: inline-flex; gap: 4px; padding: 3px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.pctl button { min-height: 0; border: 0; border-radius: 99px; background: transparent; color: var(--ink); display: inline-flex; align-items: center; gap: 1px; padding: 6px 9px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pctl button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.pctl button:disabled { opacity: .35; cursor: default; }
+.pctl button small { font-size: 11px; color: var(--quiet); }
+.pctl svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.pctl .pctlhome { width: 34px; height: 34px; padding: 0; justify-content: center; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.pctl .pctlhome.need { background: var(--accent, #0a84ff); color: #fff; }
 /* read a slot again: a small round arrow at the end of the row (spins while the AMS reads) */
 button.reread { flex: none; width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--quiet); display: inline-grid; place-items: center; }
 button.reread:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
