@@ -4028,3 +4028,5 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 /* Options › Appearance: the chosen spool without pulsing, the others not dimmed */
 :root.nopulse .slot.hl { animation: none; }
 :root.nodim #storage:has(.slot.hl) .slot:not(.hl) { filter: none; }
+/* an option that does not apply right now (e.g. "pulses" with "Reduce motion") */
+.optrow.off > span { opacity: .45; }

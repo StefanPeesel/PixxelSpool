@@ -149,6 +149,9 @@ function applyCalm() {
   try { pulse = localStorage.getItem("hlPulse") !== "0"; dim = localStorage.getItem("hlDim") !== "0"; } catch (e) {}
   document.documentElement.classList.toggle("nopulse", !pulse);
   document.documentElement.classList.toggle("nodim", !dim);
+  // with "Reduce motion" nothing pulses: that switch is greyed out and cannot be switched
+  const p = document.getElementById("hlpulse");
+  if (p) { p.disabled = on; p.closest(".optrow")?.classList.toggle("off", on); p.closest(".tgl")?.classList.toggle("off", on); }
 }
 SYS_CALM.addEventListener?.("change", applyCalm);
 // element.animate() (sheets, lens, notes, intro …) ends at once while calm; whoever waits for .finished goes on
