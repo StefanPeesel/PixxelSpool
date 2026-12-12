@@ -3276,7 +3276,8 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
   #printbtns button.catbtn .sub { font-size: 14px; line-height: 1.35; }
   #printbtns .peek { grid-area: 3 / 1 / 4 / 3; align-self: end; display: flex; flex-wrap: wrap; gap: 6px; }
   #printbtns .peek i { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(127 127 127 / .35); }
-  #printbtns .peek img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; background: var(--empty); }
+  #printbtns .peek:has(img) { display: grid; grid-template-columns: repeat(2, 64px); gap: 8px; }
+  #printbtns .peek img { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; background: var(--empty); }
 }
 #jobprint.idle { display: flex; align-items: center; gap: 12px; padding: 10px 16px; text-align: left; border-radius: 16px; margin-bottom: 10px; }
 #jobprint.idle > .icon { width: 24px; height: 24px; color: var(--quiet); stroke-width: 1.7; }
