@@ -958,6 +958,9 @@ def job_weights(cfg: dict, name: str, plate: int, mapping: list, early: bool = F
 
 # ---------------------------------------------------------------- persistent connection
 
+MOVE_WAIT = 1.0   # seconds to wait for a refusal of a move or of homing (they are not answered otherwise)
+
+
 class BambuThread(threading.Thread):
     """Keeps the connection, merges the state and reports changes (on_change)."""
 
@@ -1097,6 +1100,7 @@ class BambuThread(threading.Thread):
                        duration=h, humidity=0, rotate_tray=False, cooling_temp=num("soft"), close_power_conflict=False)
         raise ValueError("Invalid request")
 
+    # moves are not answered: a refusal comes within a fraction of a second, so the button is free again after this
     def move_axis(self, axis: str, step: float, speed: int = 900) -> dict:
         """Move an axis as the device tab of Bambu Studio does (DevAxis::Ctrl_Axis). The bed: Z, -10/-1 up, 1/10 down.
         Printers with "fun" bit 38 take the JSON command "xyz_ctrl" (direction, mode 1 = 10 mm, 0 = 1 mm), the others
@@ -1108,17 +1112,17 @@ class BambuThread(threading.Thread):
         flip = model_name(self._serial) in BED_SLINGER and axis in ("Y", "Z")
         if _fun_bit(p, 38):
             d = (1 if step > 0 else -1) * (-1 if flip else 1)
-            return self.request({"print": {"command": "xyz_ctrl", "axis": axis, "dir": d, "mode": 1 if abs(step) >= 10 else 0}})
+            return self.request({"print": {"command": "xyz_ctrl", "axis": axis, "dir": d, "mode": 1 if abs(step) >= 10 else 0}}, MOVE_WAIT)
         v = -step if flip else step
         return self.request({"print": {"command": "gcode_line", "param":
-                             f"M211 S \nM211 X1 Y1 Z1\nM1002 push_ref_mode\nG91 \nG1 {axis}{v:.1f} F{speed}\nM1002 pop_ref_mode\nM211 R\n"}})
+                             f"M211 S \nM211 X1 Y1 Z1\nM1002 push_ref_mode\nG91 \nG1 {axis}{v:.1f} F{speed}\nM1002 pop_ref_mode\nM211 R\n"}}, MOVE_WAIT)
 
     def go_home(self) -> dict:
         """Home all axes (Bambu Studio: "back_to_center" with "fun" bit 32, else G28)."""
         with self._lock:
             p = dict(self.raw.get("print") or {})
         return self.request({"print": {"command": "back_to_center"}} if _fun_bit(p, 32) else
-                            {"print": {"command": "gcode_line", "param": "G28 \n"}})
+                            {"print": {"command": "gcode_line", "param": "G28 \n"}}, MOVE_WAIT)
 
     def request(self, payload: dict, wait: float = 4) -> dict:
         """Send a control command and wait for the printer's answer to it (matched by sequence_id): {"ok", "reason",

@@ -7656,7 +7656,7 @@ function camHd() {
 }
 function camToggle() {
   const b = document.createElement("button"); b.id = "pcamtoggle"; b.className = "pcamtoggle fold"; b.hidden = true;
-  b.innerHTML = `<span class="camlab"><svg class="camico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="12" height="8.5" rx="1.8"/><path d="m14.5 5.5 6-2.5v7.5l-6-2.5"/><path d="M8.5 11v3.5"/><path d="M8.5 14.5 4.5 21.5"/><path d="m8.5 14.5 4 7"/></svg>${L("Camera")}</span> <span class="chev">›</span><span class="camx" aria-hidden="true">×</span>`;
+  b.innerHTML = `<span class="camlab"><svg class="camico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="m15.5 10.5 5-3.2v9.4l-5-3.2"/><circle cx="6.5" cy="10" r="1.1" fill="currentColor" stroke="none"/></svg>${L("Camera")}</span> <span class="chev">›</span><span class="camx" aria-hidden="true">×</span>`;
   b.onclick = () => {
     const slot = b.closest(".pcamslot"), box = $("#pcam");
     slot?._foldEnd?.();   // a glide still running ends first (a tap while it shrinks opens it again)
