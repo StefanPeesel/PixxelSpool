@@ -2726,13 +2726,17 @@ async function sortEnd(apply) {
   const ops = sortMoved().length ? SORT.ops : [], n = sortMoved().length, said = sortSummary(); SORT.on = false; SORT.ops = []; SORT.target = null;
   SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.before = false;
   if (apply && ops.length) {
-    let failed = false;
+    // the grid already shows the new order: it stays as it is while the changes are saved one by one, else the
+    // spools would be seen wandering step by step
+    let failed = false; FROZEN = true; drawSortBar();
+    document.querySelectorAll("#storage .slot.sorted, #storage .slot.picked").forEach((t) => t.classList.remove("sorted", "picked"));
     for (const op of ops) {
       try {
         if (op.kind === "swap") await api(`api/spools/${op.id}/swapwith`, { method: "POST", body: { other: op.other, force: !!op.force } });
         else await api(`api/spools/${op.id}/move`, { method: "POST", body: { slot_id: op.slot, manual: true, force: !!op.force } });
       } catch (err) { toast(tr(err.message)); failed = true; break; }
     }
+    FROZEN = false;
     if (!failed && n) toast(said);
   }
   drawSortBar(); await refresh();
@@ -2834,8 +2838,8 @@ async function tidyStart(cab = SORT.cab || "") {
       ${tgl("gap", st.gap, st.by === "color" ? L("A free slot after each block") : L("A free slot after each line"), L("Room for the next new color."))}
       ${waiting ? tgl("res", st.res, Lp(waiting, "Sort in {0} spool from the reserve", "Sort in {0} spools from the reserve"), L("Colors that have no place in the storage yet.")) : ""}
       ${onOrder ? tgl("orders", st.orders, Lp(onOrder, "Keep a slot for {0} ordered color", "Keep slots for {0} ordered colors"), L("Colors on the way that have no place yet: their slot stays free.")) : ""}
-      ${manual ? tgl("keep", st.keep, L("Keep the slots you chose yourself"), st.keep ? Lp(manual, "You put {0} spool on its slot yourself, it stays there.", "You put {0} spools on their slots yourself, they stay there.")
-        : Lp(manual, "You put {0} spool on its slot yourself, it may move too.", "You put {0} spools on their slots yourself, they may move too.")) : ""}
+      ${manual ? tgl("keep", st.keep, L("Keep the slots you chose yourself"), st.keep ? Lp(manual, "You placed {0} spool yourself. It stays where it is.", "You placed {0} spools yourself. They stay where they are.")
+        : Lp(manual, "You placed {0} spool yourself. PixxelSpool may give it a new slot as well.", "You placed {0} spools yourself. PixxelSpool may give them new slots as well.")) : ""}
     </div>`;
   };
   const on = (e) => {
@@ -3142,7 +3146,9 @@ function cabGrid(c, slots, dv, attrs = "") {
       `<div class="${gridCls}" ${gridSt}>${zone(c.lower_from, c.rows)}${rowsHtml(rows.filter((r) => r >= c.lower_from))}</div></div>`
     : `<div ${attrs} class="${gridCls}" ${gridSt}>${rowsHtml(rows)}</div>`;
 }
+var FROZEN = false;     // var: drawStorage can run before this line
 function drawStorage() {
+  if (FROZEN) return;
   document.body.classList.toggle("cabdetail", cabMode === "detail");
   // wide screens have no compact/detail difference: there the switch is just cabinet view / list
   // phones in landscape (iPhone Duo unfolded) also get compact/detail: wide cabinets have small tiles there too
