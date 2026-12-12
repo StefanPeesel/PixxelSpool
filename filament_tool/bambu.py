@@ -902,17 +902,9 @@ def plate_pngs(z, plate) -> tuple:
     return big, png(f"Metadata/plate_{n}_small.png") if big else None
 
 
-def job_weights(cfg: dict, name: str, plate: int, mapping: list, early: bool = False, loaded: Optional[list] = None,
-                used: Optional[set] = None, info: Optional[dict] = None) -> dict:
-    """Grams per AMS slot for the running print, read from the .3mf on the printer (its SD card or USB stick).
-    Raises NotYet while the file or the slot mapping is missing (a cloud print is still downloading at the start).
-    loaded, used: stand in for a mapping the printer doesn't report, see guess_slots().
-    info: takes "minutes", the duration of the print according to the file."""
+def download_print_file(cfg: dict, name: str):
+    """The .3mf of a print from the printer (its SD card or USB stick) as a BytesIO. Raises NotYet if it is not there."""
     import io
-    import zipfile
-    import xml.etree.ElementTree as ET
-    if not name:
-        return {}
     f = _ftp(cfg)
     try:
         cands = []
@@ -941,6 +933,39 @@ def job_weights(cfg: dict, name: str, plate: int, mapping: list, early: bool = F
             f.quit()
         except Exception:
             pass
+    buf.seek(0)
+    return buf
+
+
+def print_file_pngs(cfg: dict, name: str) -> tuple:
+    """The plate picture (big, small) of an earlier print whose file is still on the printer. The plate: the only one
+    sliced in the file, else the first."""
+    import zipfile
+    import xml.etree.ElementTree as ET
+    z = zipfile.ZipFile(download_print_file(cfg, name))
+    plate = 1
+    try:
+        if z.getinfo("Metadata/slice_info.config").file_size <= 5 * 1024 * 1024:
+            ps = ET.fromstring(z.read("Metadata/slice_info.config")).findall("plate")
+            idx = [m.get("value") for p in ps for m in p.findall("metadata") if m.get("key") == "index"]
+            if len(ps) == 1 and idx and str(idx[0]).isdigit():
+                plate = int(idx[0])
+    except (KeyError, ET.ParseError):
+        pass
+    return plate_pngs(z, plate)
+
+
+def job_weights(cfg: dict, name: str, plate: int, mapping: list, early: bool = False, loaded: Optional[list] = None,
+                used: Optional[set] = None, info: Optional[dict] = None) -> dict:
+    """Grams per AMS slot for the running print, read from the .3mf on the printer (its SD card or USB stick).
+    Raises NotYet while the file or the slot mapping is missing (a cloud print is still downloading at the start).
+    loaded, used: stand in for a mapping the printer doesn't report, see guess_slots().
+    info: takes "minutes", the duration of the print according to the file."""
+    import zipfile
+    import xml.etree.ElementTree as ET
+    if not name:
+        return {}
+    buf = download_print_file(cfg, name)
     z = zipfile.ZipFile(buf)
     if z.getinfo("Metadata/slice_info.config").file_size > 5 * 1024 * 1024:     # a few KB normally: no zip bomb
         raise ValueError("Print file not readable")

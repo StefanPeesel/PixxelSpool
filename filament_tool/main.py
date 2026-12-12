@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Body, FastAPI, Query, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -589,6 +589,56 @@ async def startup() -> None:
         threading.Thread(target=_confirm_update, daemon=True, name="update-guard").start()
     from . import power
     power.check_and_start()
+    if not MOCK:
+        threading.Thread(target=_thumbs_backfill, daemon=True, name="print-pictures").start()
+
+
+def _thumbs_backfill() -> None:
+    """Pictures for prints recorded before PixxelSpool kept them (stats.save_thumb): their print files, as long as
+    they are still on the printer, read once, newest first, each file once, and only while that printer is not
+    printing. Done for good once every file was tried (a marker in the picture folder); a printer that was busy or
+    not reachable is asked again later."""
+    done = stats.THUMBS / ".filled"
+    if done.exists():
+        return
+    time.sleep(90)                      # the printers connect first
+    tried: set = set()
+    for _ in range(12):                 # at most a few hours of attempts, then again at the next start
+        later = False
+        with db.session() as conn:
+            rows = [dict(r) for r in conn.execute("SELECT id, task, name, file, printer FROM prints ORDER BY id DESC LIMIT 300")]
+        first = next(iter(_printers), "")
+        for r in rows:
+            name = r.get("file") or ""
+            if not name or name in tried or stats.thumb_file(r):
+                continue
+            pid = next((p for p in list(_printers) if bambu.name_of(p) == r.get("printer")), first if not r.get("printer") else "")
+            cfg, t = bambu.get(pid) if pid else None, _printers.get(pid)
+            if not cfg or not t:
+                tried.add(name)          # that printer is gone: nothing to read
+                continue
+            if bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause") or not t.snapshot():
+                later = True             # printing (or not connected): this printer's files wait
+                continue
+            try:
+                big, small = bambu.print_file_pngs(cfg, name)
+                stats.save_thumb(str(r.get("task") or "").split("|")[0], name, big, small)
+                tried.add(name)
+                logging.getLogger("bambu").info("Print picture of %s: %s", name, "read" if big else "none in the file")
+            except bambu.NotYet:
+                tried.add(name)          # no longer on the printer
+            except Exception as e:
+                later = True
+                logging.getLogger("bambu").info("Print picture of %s: %s", name, e)
+            time.sleep(3)
+        if not later:
+            try:
+                stats.THUMBS.mkdir(parents=True, exist_ok=True)
+                done.write_text("1")
+            except OSError:
+                pass
+            return
+        time.sleep(900)
 
 
 @app.on_event("shutdown")
