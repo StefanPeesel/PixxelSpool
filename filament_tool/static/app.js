@@ -144,9 +144,10 @@ function applyCalm() {
   let on = SYS_CALM.matches;
   try { on = on || localStorage.getItem("calm") === "1"; } catch (e) {}
   document.documentElement.classList.toggle("calm", on);
-  // the chosen spool (only for this device): its tile pulses, the others are dimmed; both on unless switched off
-  let pulse = true, dim = true;
-  try { pulse = localStorage.getItem("hlPulse") !== "0"; dim = localStorage.getItem("hlDim") !== "0"; } catch (e) {}
+  // the chosen spool (only for this device): its tile pulses (on unless switched off), the others are dimmed (off unless
+  // switched on)
+  let pulse = true, dim = false;
+  try { pulse = localStorage.getItem("hlPulse") !== "0"; dim = localStorage.getItem("hlDim") === "1"; } catch (e) {}
   document.documentElement.classList.toggle("nopulse", !pulse);
   document.documentElement.classList.toggle("nodim", !dim);
   // with "Reduce motion" nothing pulses: that switch is greyed out and cannot be switched
@@ -6183,7 +6184,7 @@ function fillSettings() {
   drawTodayOpts();
   $("#hmsquiet").checked = !!st.hms_quiet; $("#exthide").checked = st.show_ext === false; $("#lanctl").checked = st.lan_control === true; set("#jobdoneh", String(st.job_done_h ?? 12)); document.querySelectorAll("[data-amsview]").forEach((b) => b.classList.toggle("on", b.dataset.amsview === (st.ams_view === "card" ? "card" : "printer"))); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
   $("#calmset").checked = pref("calm", "0") === "1";
-  $("#hlpulse").checked = pref("hlPulse", "1") !== "0" && !$("#hlpulse").disabled; $("#hldim").checked = pref("hlDim", "1") !== "0";
+  $("#hlpulse").checked = pref("hlPulse", "1") !== "0" && !$("#hlpulse").disabled; $("#hldim").checked = pref("hlDim", "0") === "1";
   drawStoreOpts();
   drawRegion($("#regionbox"), () => { render(); drawPrinter?.(); toast(L("Saved")); });
   document.querySelectorAll(".cursym").forEach((e) => (e.textContent = CUR()));
