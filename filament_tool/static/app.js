@@ -7645,10 +7645,10 @@ const ADDON_ICO = {
   switch: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 14 4 4-4 4M18 2l4 4-4 4M2 18h2c1.5 0 2.7-.7 3.5-1.9l6-8.2C14.3 6.7 15.5 6 17 6h5M2 6h2c1.5 0 2.7.7 3.5 1.9M22 18h-5c-1.5 0-2.7-.7-3.5-1.9l-.5-.7"/></svg>',
 };
 function addonTile(p) {
-  const pw = [...new Set((overview?.ams || []).filter((t) => t.printer === p.id && t.own_power).map(unitOf))].map((u) => tr(u));
+  const pw = [...new Set((overview?.ams || []).filter((t) => t.printer === p.id && t.own_power).map(unitOf))].map((u) => tr(u)).join(", ");
   const side = { right: L("right"), left: L("left") };
   const ico = (k, tip) => `<span class="addon ${k}" tabindex="0" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${ADDON_ICO[k]}</span>`;
-  const icons = [pw.length ? ico("power", L("{0}: own power supply", pw.join(", "))) : "",
+  const icons = [pw ? ico("power", L("{0}: own power supply", pw)) : "",
     p.switch ? ico("switch", ["Track Switch", ...p.switch.lanes.map((l, i) => `${i + 1}: ${l.slot ? tr(l.slot) + (l.nozzle ? " → " + side[l.nozzle] : "") : L("empty")}`)].join(" · ")) : ""].filter(Boolean);
   return icons.length ? detTile(L("Add-ons"), `<span class="addons">${icons.join("")}</span>`, { cls: "addontile" }) : "";
 }
