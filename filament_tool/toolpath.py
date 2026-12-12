@@ -14,8 +14,11 @@ After the head, each segment is 16 bytes:
 - width and layer height as uint8, in 1/100 mm;
 - filament and feature (index into the head's "features") as uint8.
 
-The result is computed once per plate. It is kept gzip-compressed beside the archived file (<sha>.p<plate>.v<VERSION>.bin)
-and goes with it.
+Nearly straight runs become one segment (TOL). A big print leaves out what is hidden inside, first the sparse infill, then
+the solid infill, then the inner walls, until it fits into MAX_SEG.
+
+The result is computed once per plate (one pass over the G-code). It is kept gzip-compressed beside the archived file
+(<sha>.p<plate>.v<VERSION>.bin) and goes with it.
 """
 from __future__ import annotations
 
@@ -33,19 +36,20 @@ from pathlib import Path
 from typing import Optional
 
 log = logging.getLogger("archive")
-VERSION = 1
-MAX_SEG = 300_000           # segments a phone still turns smoothly; bigger prints are thinned out
+VERSION = 2
+MAX_SEG = 300_000           # segments a phone still turns smoothly
+# mm a point may lie off a straight line and still be left out, by the size of the G-code (MB): a big print is
+# seen from further away
+TOL = ((15, 0.05), (40, 0.1), (None, 0.2))
 _REC = struct.Struct("<6H4B")
-_ARG = re.compile(r"([XYZEIJ])\s*(-?\d*\.?\d*)")
-_INNER = ("Sparse infill", "Internal infill", "FILL")
-_SOLID = ("Internal solid infill", "Solid infill", "SKIN")
-_WALLS = ("Inner wall", "Perimeter", "WALL-INNER")
-# rounds for big prints: how far (mm) a point may lie off a straight line and still be left out, features left out
-_ROUNDS = ((0.02, ()), (0.06, ()), (0.06, _INNER), (0.15, _INNER + _SOLID), (0.4, _INNER + _SOLID + _WALLS))
+# what a big print leaves out first (class 1), then (2), then (3); class 0 always stays
+_HIDDEN = {"Sparse infill": 1, "Internal infill": 1, "FILL": 1,
+           "Internal solid infill": 2, "Solid infill": 2,
+           "Inner wall": 3, "Perimeter": 3, "WALL-INNER": 3}
 _build = threading.Lock()
 
 
-def _num(v, default: float) -> float:
+def _num(v, default):
     try:
         return float(v)
     except (TypeError, ValueError):
@@ -66,19 +70,19 @@ def _bed(area) -> Optional[tuple]:
 
 
 class _Paths:
-    """One pass over the G-code. Every extruding move becomes a segment; nearly straight runs are merged into one.
-    False from run(): more segments than MAX_SEG (the next round thins out more)."""
+    """One pass over the G-code: every extruding move becomes a segment, kept apart by class (_HIDDEN) with a mark
+    at the end of every layer, so a big print can leave a class out afterwards."""
 
-    def __init__(self, tol: float, skip: tuple, bed: Optional[tuple], origin: tuple, cap: Optional[int]):
-        self.tol2, self.skip, self.cap = tol * tol, set(skip) | {"Custom"}, cap
+    def __init__(self, bed: Optional[tuple], origin: tuple, tol: float):
+        self.tol2 = tol * tol
         self.lim = (bed[0] - 2, bed[1] - 2, bed[2] + 2, bed[3] + 2) if bed else None
         self.ox, self.oy = origin
-        self.out = bytearray()
-        self.n = 0
-        self.layers, self.zs, self.features, self._fid = [], [], [], {}
+        self.parts = [bytearray() for _ in range(4)]
+        self.counts = [0, 0, 0, 0]
+        self.marks = []             # per layer: counts per class at its end
+        self.zs, self.features, self._fid, self._fcls = [], [], {}, []
         self.box = [math.inf, math.inf, math.inf, -math.inf, -math.inf, -math.inf]
         self.used = set()
-        self.cut = False
         # the run being merged: its first point, the points left out since, the last point; and its kind
         self.a = self.last = None
         self.mid = []
@@ -86,16 +90,21 @@ class _Paths:
 
     def _emit(self, a, b, kind) -> None:
         z, w, h, fil, feat = kind
-        if self.lim and not (self.lim[0] <= a[0] <= self.lim[2] and self.lim[1] <= a[1] <= self.lim[3]
-                             and self.lim[0] <= b[0] <= self.lim[2] and self.lim[1] <= b[1] <= self.lim[3]):
+        lim = self.lim
+        if lim and not (lim[0] <= a[0] <= lim[2] and lim[1] <= a[1] <= lim[3] and lim[0] <= b[0] <= lim[2] and lim[1] <= b[1] <= lim[3]):
             return
         q = lambda v: min(65535, max(0, int(round(v * 100))))
-        self.out += _REC.pack(q(a[0] - self.ox), q(a[1] - self.oy), q(b[0] - self.ox), q(b[1] - self.oy), q(z),
-                              len(self.layers), min(255, q(w)), min(255, q(h)), min(255, fil), feat)
-        self.n += 1
+        c = self._fcls[feat] if feat < len(self._fcls) else 0
+        self.parts[c] += _REC.pack(q(a[0] - self.ox), q(a[1] - self.oy), q(b[0] - self.ox), q(b[1] - self.oy), q(z),
+                                   len(self.marks), min(255, q(w)), min(255, q(h)), min(255, fil), feat)
+        self.counts[c] += 1
         bx = self.box
-        bx[0], bx[1], bx[2] = min(bx[0], a[0], b[0]), min(bx[1], a[1], b[1]), min(bx[2], z - h)
-        bx[3], bx[4], bx[5] = max(bx[3], a[0], b[0]), max(bx[4], a[1], b[1]), max(bx[5], z)
+        if a[0] < bx[0] or b[0] < bx[0]: bx[0] = min(a[0], b[0])
+        if a[1] < bx[1] or b[1] < bx[1]: bx[1] = min(a[1], b[1])
+        if a[0] > bx[3] or b[0] > bx[3]: bx[3] = max(a[0], b[0])
+        if a[1] > bx[4] or b[1] > bx[4]: bx[4] = max(a[1], b[1])
+        if z - h < bx[2]: bx[2] = z - h
+        if z > bx[5]: bx[5] = z
         self.used.add(fil)
 
     def _flush(self) -> None:
@@ -117,46 +126,48 @@ class _Paths:
 
     def _point(self, p0, p1, kind) -> None:
         """An extruding move from p0 to p1."""
-        if self.kind != kind or self.last is None or abs(self.last[0] - p0[0]) > 1e-3 or abs(self.last[1] - p0[1]) > 1e-3:
+        last = self.last
+        if self.kind != kind or last is None or abs(last[0] - p0[0]) > 1e-3 or abs(last[1] - p0[1]) > 1e-3:
             self._flush()
             self.kind, self.a, self.last = kind, p0, p1
             return
-        cand = self.mid + [self.last]
-        if len(cand) <= 24 and not any(self._off(self.a, p1, p) for p in cand):
-            self.mid.append(self.last)
+        a = self.a
+        if len(self.mid) < 24 and not self._off(a, p1, last) and not any(self._off(a, p1, p) for p in self.mid):
+            self.mid.append(last)
         else:
-            self._emit(self.a, self.last, kind)
-            self.a, self.mid = self.last, []
+            self._emit(a, last, kind)
+            self.a, self.mid = last, []
         self.last = p1
 
-    def _layer(self, z: Optional[float]) -> None:
+    def _layer(self) -> None:
         self._flush()
         if self.zs:
-            self.layers.append(self.n)
-        self.zs.append(z)
+            self.marks.append(tuple(self.counts))
+        self.zs.append(None)    # its height follows (Z_HEIGHT) or comes from its first path
 
-    def run(self, lines) -> bool:
+    def _feature(self, name: str) -> int:
+        if name not in self._fid and len(self.features) < 255:
+            self._fid[name] = len(self.features)
+            self.features.append(name)
+            self._fcls.append(_HIDDEN.get(name, 0))
+        return self._fid.get(name, 0)
+
+    def run(self, lines) -> None:
         x = y = z = e = 0.0
         absxyz, rel_e = True, False
         w, h, fil, feat_name, feat = 0.45, 0.2, 0, "", 0
-        body, ended = False, False
+        body = ended = False
         for raw in lines:
             c0 = raw[:1]
             if c0 == ";":
                 s = raw[1:].strip()
                 if s.startswith(("CHANGE_LAYER", "LAYER_CHANGE", "LAYER:")):
-                    if ended:
-                        continue
-                    body = True
-                    self._layer(None)       # its height follows (Z_HEIGHT) or comes from its first path
-                    if self.cap and self.n > self.cap:
-                        return False
+                    if not ended:
+                        body = True
+                        self._layer()
                 elif s.startswith(("FEATURE:", "TYPE:")):
                     feat_name = s.split(":", 1)[1].strip()
-                    if feat_name not in self._fid and len(self.features) < 255:
-                        self._fid[feat_name] = len(self.features)
-                        self.features.append(feat_name)
-                    feat = self._fid.get(feat_name, 0)
+                    feat = self._feature(feat_name)
                 elif s.startswith(("LINE_WIDTH:", "WIDTH:")):
                     w = _num(s.split(":", 1)[1], w)
                 elif s.startswith(("LAYER_HEIGHT:", "HEIGHT:")):
@@ -173,28 +184,39 @@ class _Paths:
                 if m and int(m.group(1)) < 255:
                     fil = int(m.group(1))
                 continue
-            if c0 not in "GM":
+            if c0 != "G" and c0 != "M":
                 continue
-            code = raw.split(";", 1)[0].split()
-            if not code:
+            words = raw.split(";", 1)[0].split()
+            if not words:
                 continue
-            cmd = code[0]
-            if cmd in ("G0", "G1", "G2", "G3"):
-                args = {k: _num(v, 0.0) for k, v in _ARG.findall(raw.split(";", 1)[0]) if v not in ("", "-", ".")}
-                nx, ny, nz = x, y, z
-                if absxyz:
-                    nx, ny, nz = args.get("X", x), args.get("Y", y), args.get("Z", z)
-                else:
-                    nx, ny, nz = x + args.get("X", 0.0), y + args.get("Y", 0.0), z + args.get("Z", 0.0)
-                de = 0.0
-                if "E" in args:
-                    de = args["E"] if rel_e else args["E"] - e
-                    e = e + args["E"] if rel_e else args["E"]
+            cmd = words[0]
+            if cmd in ("G1", "G0", "G2", "G3"):
+                nx, ny, nz, de, ai, aj = x, y, z, 0.0, None, None
+                for t in words[1:]:
+                    k = t[:1]
+                    if k not in "XYZEIJ":
+                        continue
+                    try:
+                        v = float(t[1:])
+                    except ValueError:
+                        continue
+                    if k == "X":
+                        nx = v if absxyz else x + v
+                    elif k == "Y":
+                        ny = v if absxyz else y + v
+                    elif k == "Z":
+                        nz = v if absxyz else z + v
+                    elif k == "E":
+                        de, e = (v, e + v) if rel_e else (v - e, v)
+                    elif k == "I":
+                        ai = v
+                    else:
+                        aj = v
                 moved = abs(nx - x) > 1e-4 or abs(ny - y) > 1e-4
-                if moved and de > 1e-6 and body and not ended and feat_name not in self.skip:
+                if moved and de > 1e-6 and body and not ended and feat_name != "Custom":
                     kind = (nz, w, h, fil, feat)
-                    if cmd in ("G2", "G3") and ("I" in args or "J" in args):
-                        cx, cy = x + args.get("I", 0.0), y + args.get("J", 0.0)
+                    if cmd in ("G2", "G3") and (ai is not None or aj is not None):
+                        cx, cy = x + (ai or 0.0), y + (aj or 0.0)
                         r = math.hypot(x - cx, y - cy)
                         a0, a1 = math.atan2(y - cy, x - cx), math.atan2(ny - cy, nx - cx)
                         sweep = a1 - a0
@@ -225,21 +247,35 @@ class _Paths:
             elif cmd == "M82":
                 rel_e = False
             elif cmd == "G92":
-                for k, v in _ARG.findall(raw.split(";", 1)[0]):
-                    if v in ("", "-", "."):
+                for t in words[1:]:
+                    k, v = t[:1], _num(t[1:], None)
+                    if v is None:
                         continue
                     if k == "E":
-                        e = _num(v, e)
+                        e = v
                     elif k == "X":
-                        x = _num(v, x)
+                        x = v
                     elif k == "Y":
-                        y = _num(v, y)
+                        y = v
                     elif k == "Z":
-                        z = _num(v, z)
+                        z = v
         self._flush()
         if self.zs:
-            self.layers.append(self.n)
-        return True
+            self.marks.append(tuple(self.counts))
+
+    def result(self) -> tuple:
+        """The segments layer by layer (the classes a big print leaves out are gone), the segments up to the end of
+        each layer, and whether something was left out."""
+        keep = [0, 3, 2, 1]
+        while len(keep) > 1 and sum(self.counts[c] for c in keep) > MAX_SEG:
+            keep.pop()
+        out, ends, prev = bytearray(), [], (0, 0, 0, 0)
+        for mark in self.marks:
+            for c in keep:
+                out += self.parts[c][prev[c] * 16:mark[c] * 16]
+            ends.append(len(out) // 16)
+            prev = mark
+        return bytes(out), ends, any(self.counts[c] for c in range(4) if c not in keep)
 
 
 def build(f: Path, plate: int) -> bytes:
@@ -253,27 +289,25 @@ def build(f: Path, plate: int) -> bytes:
         colors = [str(c)[:7] for c in (colors if isinstance(colors, list) else [colors])]
         bed = _bed(st.get("printable_area"))
         origin = (bed[0] - 5, bed[1] - 5) if bed else (-100.0, -100.0)
-        big = info.file_size / 1e6
-        first = 0 if big < 40 else 1 if big < 100 else 2
-        rounds = list(enumerate(_ROUNDS))[first:]
-        for i, (tol, skip) in rounds:
-            final = i == len(_ROUNDS) - 1
-            p = _Paths(tol, skip, bed, origin, None if final else MAX_SEG)
-            with z.open(info) as raw:
-                if p.run(io.TextIOWrapper(raw, encoding="utf-8", errors="replace")):
-                    break
-    layers, zs = p.layers, p.zs
-    while layers and len(layers) > 1 and layers[-1] == layers[-2]:   # layers without a segment at the end (end G-code)
+        tol = next(t for mb, t in TOL if mb is None or info.file_size < mb * 1e6)
+        p = _Paths(bed, origin, tol)
+        with z.open(info) as raw:
+            p.run(io.TextIOWrapper(raw, encoding="utf-8", errors="replace"))
+    data, layers, thinned = p.result()
+    zs = p.zs[:len(layers)]
+    while len(layers) > 1 and layers[-1] == layers[-2]:     # layers without a segment at the end (end G-code)
         layers.pop()
         zs.pop()
-    head = {"v": VERSION, "count": p.n, "colors": colors, "used": sorted(p.used), "layers": layers,
-            "z": [round(v, 3) if v is not None else None for v in zs[:len(layers)]],
-            "box": [round(v, 2) for v in p.box] if p.n else None, "bed": list(bed) if bed else None,
-            "origin": list(origin), "features": p.features, "thinned": i > 0}
+    n = len(data) // 16
+    head = {"v": VERSION, "count": n, "colors": colors, "used": sorted(p.used), "layers": layers,
+            "z": [round(v, 3) if v is not None else None for v in zs],
+            "box": [round(v, 2) for v in p.box] if n else None, "bed": list(bed) if bed else None,
+            "origin": list(origin), "features": p.features, "thinned": thinned}
     hb = json.dumps(head, separators=(",", ":")).encode()
     hb += b" " * (-len(hb) % 4)
-    log.info("3D preview of %s, plate %d: %d segments, %d layers, round %d", f.name, plate, p.n, len(layers), i)
-    return struct.pack("<I", len(hb)) + hb + bytes(p.out)
+    log.info("3D preview of %s, plate %d: %d segments, %d layers%s", f.name, plate, n, len(layers),
+             ", inner parts left out" if thinned else "")
+    return struct.pack("<I", len(hb)) + hb + data
 
 
 def cached(f: Path, plate: int) -> bytes:

@@ -9082,6 +9082,7 @@ function viewer3d(box) {
   };
   async function load(url) {
     const my = ++token; head = null; bar.hidden = true; say(L("Loading the 3D view …")); draw();
+    const slow = setTimeout(() => { if (my === token && !head) say(L("Loading the 3D view …") + " " + L("Big prints take a moment the first time.")); }, 4000);
     try {
       const gz = typeof DecompressionStream === "function";
       const res = await fetch(url + (url.includes("?") ? "&" : "?") + (gz ? "gz=1" : "gz=0"));
@@ -9101,6 +9102,7 @@ function viewer3d(box) {
       head = hd; reset(); say("");
       rng.max = hd.layers.length; bar.hidden = hd.layers.length < 2; showLayer(hd.layers.length);
     } catch (e) { if (my === token && !dead) say(e.message || L("The 3D view could not be loaded.")); }
+    finally { clearTimeout(slow); }
   }
   return { load, dispose() { dead = true; token++; ro.disconnect(); gl.getExtension("WEBGL_lose_context")?.loseContext(); } };
 }
