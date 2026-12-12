@@ -3144,7 +3144,7 @@ function drawSortBar() {
     along ? Lp(along, "{0} spool of the storage moves along.", "{0} spools of the storage move along.") : ""].filter(Boolean).join(" ") : L("Everything is already in order."))
     : n ? Lp(n, "{0} spool moves.", "{0} spools move.") : L("Everything is already in order.");
   barSet(bar, `${bulk ? `<div class="bmode"><span class="seg on-always" role="group"><button type="button" data-bmode="gaps" class="${gapsMode ? "on" : ""}">${L("Only into free slots")}</button><button type="button" data-bmode="all" class="${gapsMode ? "" : "on"}">${L("Order anew")}</button></span>
-      <span class="sub">${esc(gapsMode ? L("The storage stays as it is.") : L("The whole storage in order, as in Reorder."))}</span></div>` : ""}
+      <span class="sub">${esc(gapsMode ? L("The storage stays as it is, the new spools have a frame.") : L("The whole storage in order, as in Reorder."))}</span></div>` : ""}
     ${notes.length ? `<div class="gnotes sub">${notes.join("<br>")}</div>` : ""}
     <span class="seg on-always tbab" role="group"><button type="button" data-thab="1" class="${SORT.before ? "on" : ""}">${L("Before")}</button><button type="button" data-thab="0" class="${SORT.before ? "" : "on"}">${L("After")}</button></span>
     <span class="grow"><b>${esc(head)}</b>
@@ -4144,11 +4144,20 @@ function drawStorage() {
   fitCabs(); markBlocks(); markTidy(); markLocks();
 }
 // the preview of tidying up: where each block (a line, or a material with its look) starts and ends: every tile of a
-// block gets a frame in the block's color (six colors taking turns), its name is in the tooltip
+// block gets a frame in the block's color (six colors taking turns), its name is in the tooltip.
+// Storing many spools only into free slots orders nothing: there just the new spools get a frame.
 function markBlocks() {
   const on = SORT.on && SORT.target && !SORT.before;
   document.querySelectorAll("#storage .slot.blk").forEach((t) => { t.classList.remove("blk"); t.removeAttribute("data-b"); });
   if (!on) return;
+  if (SORT.batch?.mode === "gaps") {
+    const ids = new Set(SORT.batch.ids || []), bySlot = new Map(overview.slots.map((x) => [x.id, x]));
+    document.querySelectorAll("#storage .slot[data-slot]").forEach((t) => {
+      const sp = bySlot.get(t.dataset.slot)?.spools?.[0];
+      if (sp && ids.has(sp.id)) { t.classList.add("blk"); t.dataset.b = "new"; }
+    });
+    return;
+  }
   const looks = Object.fromEntries(tidyLooks()), byColor = SORT.how?.by === "color" || SORT.how?.by === "mix", mix = SORT.how?.by === "mix", groups = new Set(SORT.how?.groups || []);
   const keyOf = (sp) => {
     if (!byColor) return [sp.line, (sp.line || "").replace(/^(PLA|PETG|ABS|ASA|TPU)[\s-]+(?=\S)/, "") || sp.line];

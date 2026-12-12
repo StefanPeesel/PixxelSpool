@@ -3942,6 +3942,7 @@ body.tidyprev .slot.sorted:not(.blk) { outline: none; }
 body.sorting .slot.blk[data-b="0"] { --bc: #3b82f6; } body.sorting .slot.blk[data-b="1"] { --bc: #f59e0b; }
 body.sorting .slot.blk[data-b="2"] { --bc: #10b981; } body.sorting .slot.blk[data-b="3"] { --bc: #ec4899; }
 body.sorting .slot.blk[data-b="4"] { --bc: #8b5cf6; } body.sorting .slot.blk[data-b="5"] { --bc: #ef4444; }
+body.sorting .slot.blk[data-b="new"] { --bc: var(--accent); }   /* storing many spools into free slots: the new ones */
 body.sorting .slot.blk.picked { outline: 4px solid var(--ink); outline-offset: -4px; }
 
 /* select mode: "Cancel" sits in the bar after "Select all", not in the storage head */

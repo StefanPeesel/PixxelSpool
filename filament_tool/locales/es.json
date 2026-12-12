@@ -2151,7 +2151,7 @@
  "The spools move along by themselves. Print the labels of this level again.": "Las bobinas se adaptan solas. Vuelve a imprimir las etiquetas de este nivel.",
  "The statistics show you automatically <b>usage, costs and stock value.</b>": "Las estadísticas te muestran automáticamente <b>consumo, costes y valor del almacén.</b>",
  "The status shows reader, printer and Home Assistant. The bell collects notices, for example when a spool is almost empty.": "El estado muestra lector, impresora y Home Assistant. La campana reúne avisos, por ejemplo cuando una bobina casi se ha acabado.",
- "The storage stays as it is.": "El almacén se queda como está.",
+ "The storage stays as it is, the new spools have a frame.": "El almacén se queda como está; las bobinas nuevas llevan un marco.",
  "The toolbox takes up space at the bottom? Then this level simply has <b>only 3 slots.</b>": "¿Abajo estorba la caja de herramientas? Entonces ese nivel tiene <b>solo 3 huecos.</b>",
  "The translations are made with AI and may contain mistakes. Found one? Please report it on GitHub.": "Las traducciones se hacen con IA y pueden contener errores. ¿Has encontrado uno? Avísanos en GitHub.",
  "The two passwords are not the same": "Las dos contraseñas no coinciden",
