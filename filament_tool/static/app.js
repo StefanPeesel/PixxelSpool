@@ -151,7 +151,7 @@ function applyCalm() {
   document.documentElement.classList.toggle("nodim", !dim);
   // with "Reduce motion" nothing pulses: that switch is greyed out and cannot be switched
   const p = document.getElementById("hlpulse");
-  if (p) { p.disabled = on; p.closest(".optrow")?.classList.toggle("off", on); p.closest(".tgl")?.classList.toggle("off", on); }
+  if (p) { p.disabled = on; p.checked = !on && pulse; p.closest(".optrow")?.classList.toggle("off", on); p.closest(".tgl")?.classList.toggle("off", on); }
 }
 SYS_CALM.addEventListener?.("change", applyCalm);
 // element.animate() (sheets, lens, notes, intro …) ends at once while calm; whoever waits for .finished goes on
@@ -2938,30 +2938,86 @@ function tidySteps(cur) {
   }).join("")}</ol>`;
 }
 // a bar that is no longer needed fades out instead of vanishing at once (then: when it is gone)
+// a bar in the page flow (not a floating one) also folds away / opens: the content below glides instead of jumping
+const inFlow = (el) => !/fixed|absolute/.test(getComputedStyle(el).position);
+function foldAnim(el, open) {
+  const cs = getComputedStyle(el), h = el.offsetHeight, full = { height: h + "px", paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, marginBottom: cs.marginBottom },
+    none = { height: "0px", paddingTop: "0px", paddingBottom: "0px", marginBottom: "0px" };
+  el.style.overflow = "hidden";
+  const a = el.animate(open ? [none, full] : [full, none], { duration: 280, easing: "cubic-bezier(.2,.8,.3,1)", fill: open ? "none" : "forwards" });
+  if (open) a.finished.then(() => (el.style.overflow = ""), () => {});
+  return a;
+}
 function fadeHide(el, then) {
   if (el.hidden || el.classList.contains("fadeout")) return;
   el.classList.add("fadeout");
-  clearTimeout(el._fade); el._fade = setTimeout(() => { el.hidden = true; el.classList.remove("fadeout"); then?.(); }, 280);
+  el._fold?.cancel(); el._fold = !calmOn() && el.offsetHeight && inFlow(el) ? foldAnim(el, false) : null;
+  clearTimeout(el._fade); el._fade = setTimeout(() => { el.hidden = true; el.classList.remove("fadeout"); el._fold?.cancel(); el._fold = null; el.style.overflow = ""; then?.(); }, 280);
 }
-function fadeShow(el) { clearTimeout(el._fade); el.classList.remove("fadeout"); el.hidden = false; }
+function fadeShow(el) {
+  const was = el.hidden || el.classList.contains("fadeout");
+  clearTimeout(el._fade); el._fold?.cancel(); el._fold = null; el.style.overflow = "";
+  el.classList.remove("fadeout"); el.hidden = false;
+  // measured once the caller has filled it (same task, before the next frame)
+  if (was && !calmOn()) queueMicrotask(() => { if (!el.hidden && el.offsetHeight && inFlow(el)) el._fold = foldAnim(el, true); });
+}
+// a bar that changes while it is shown: parts that stay are kept (a switch keeps its gliding knob), new parts fade in,
+// and the bar grows or shrinks to its new size instead of jumping
+function barSet(bar, html) {
+  if (bar._html === html && bar.childElementCount) return;
+  bar._html = html;
+  const t = document.createElement("div"); t.innerHTML = html;
+  const live = !calmOn() && !bar.hidden && !bar.classList.contains("fadeout") && bar.offsetHeight > 0;
+  if (!live || !bar.childElementCount) { bar.replaceChildren(...t.childNodes); return; }
+  const r0 = bar.getBoundingClientRect(), old = [...bar.children], labels = (g) => [...g.querySelectorAll(":scope > button")].map((b) => b.textContent).join("|");
+  const fresh = [];
+  const out = [...t.children].map((n, i) => {
+    const o = old[i];
+    if (o && o.outerHTML === n.outerHTML) return o;
+    if (o && o.matches(".seg") && n.matches(".seg") && labels(o) === labels(n)) {     // the same switch: only the chosen button changes
+      const ob = o.querySelectorAll(":scope > button"), nb = n.querySelectorAll(":scope > button");
+      ob.forEach((b, j) => { if (b.className !== nb[j].className) b.className = nb[j].className; });
+      return o;
+    }
+    fresh.push(n); return n;
+  });
+  bar.replaceChildren(...out);
+  const r1 = bar.getBoundingClientRect();
+  if (Math.abs(r1.height - r0.height) > 1 || Math.abs(r1.width - r0.width) > 1) {
+    bar.style.overflow = "hidden";
+    bar.animate([{ height: r0.height + "px", width: r0.width + "px" }, { height: r1.height + "px", width: r1.width + "px" }], { duration: 300, easing: "cubic-bezier(.2,.8,.3,1)" })
+      .finished.then(() => (bar.style.overflow = ""), () => {});
+  }
+  fresh.forEach((n) => n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease" }));
+}
+// arranging (preview, moving the spools) hides the head and the boxes above the storage: the storage stays where it is
+// on the screen, the page scrolls by what came or went above it, and what comes back fades in
+function arrangeTo(on) {
+  if (document.body.classList.contains("arranging") === on) return;
+  const ref = $("#cabs"), y0 = view === "storage" && ref?.offsetHeight ? ref.getBoundingClientRect().top : null;
+  document.body.classList.toggle("arranging", on);
+  if (y0 != null) { const d = ref.getBoundingClientRect().top - y0; if (Math.abs(d) > 1) window.scrollBy({ top: d, behavior: "instant" }); }
+  if (!on && !calmOn()) document.querySelectorAll("header, #tabbar, #today, #returns, #jobnote, #drynote, #ordmenu, #selmode")
+    .forEach((e) => e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "ease" }));
+}
 function drawModeBar() {
   const m = tidyMode();
-  document.body.classList.toggle("arranging", !!m);
+  arrangeTo(!!m);
   let bar = $("#modebar");
   if (!bar) { bar = document.createElement("div"); bar.id = "modebar"; bar.className = "modebar"; document.body.append(bar); }
   const n = sortMoved().length;
   const btn = ([k, t, cls = ""]) => `<button type="button" class="${cls}" ${k}>${esc(t)}</button>`;
-  if (!m) fadeHide(bar, () => (bar.innerHTML = ""));
-  else { fadeShow(bar); bar.innerHTML = `<span class="ml">${btn(m === 3 ? ["data-tidyend", L("Stop tidying"), "link"] : ["data-sortx", L("Cancel"), "link"])}</span>
+  if (!m) fadeHide(bar, () => { bar.innerHTML = ""; bar._html = ""; });
+  else { fadeShow(bar); barSet(bar, `<span class="ml">${btn(m === 3 ? ["data-tidyend", L("Stop tidying"), "link"] : ["data-sortx", L("Cancel"), "link"])}</span>
     <span class="mm">${m === "move" ? `<b>${esc(L("Move"))}</b>` : tidySteps(m)}</span>
     <span class="mr">${btn(m === 3 ? ["data-tidyclose", L("Later"), "link"]
       : m === 2 ? (n ? ["data-tidygo", L("Move the spools"), "primary"] : ["data-sortx", L("Done"), "link strong"])
-      : n ? ["data-sortok", L("Apply"), "primary"] : ["data-sortx", L("Done"), "link strong"])}</span>`; }
+      : n ? ["data-sortok", L("Apply"), "primary"] : ["data-sortx", L("Done"), "link strong"])}</span>`); }
   // tidying up was left for later: a small pill brings you back
   let pill = $("#tidypill");
   if (!pill) { pill = document.createElement("button"); pill.type = "button"; pill.id = "tidypill"; pill.className = "tidypill"; pill.dataset.tidyopen = ""; document.body.append(pill); }
-  pill.hidden = !TIDY || TIDY_OPEN || SORT.on;
-  if (TIDY && !pill.hidden) pill.innerHTML = `<span class="dot"></span><b>${esc(L("Move the spools"))}</b><span>${esc(TIDY.mode === "empty" ? L("{0} of {1} put away", TIDY.placed.length, TIDY.fin.length) : L("{0} of {1} done", TIDY.done.length, TIDY.steps.length))}</span><span class="chev">›</span>`;
+  if (!TIDY || TIDY_OPEN || SORT.on) fadeHide(pill); else fadeShow(pill);
+  if (TIDY && !TIDY_OPEN && !SORT.on) pill.innerHTML = `<span class="dot"></span><b>${esc(L("Move the spools"))}</b><span>${esc(TIDY.mode === "empty" ? L("{0} of {1} put away", TIDY.placed.length, TIDY.fin.length) : L("{0} of {1} done", TIDY.done.length, TIDY.steps.length))}</span><span class="chev">›</span>`;
 }
 function drawSortBar() {
   document.body.classList.toggle("sorting", SORT.on);
@@ -2969,17 +3025,19 @@ function drawSortBar() {
   const m = tidyMode();
   const bar = $("#sortbar"); if (!bar) return;
   document.body.classList.toggle("tidyprev", m === 2 && !SORT.before);
-  if (!m) { fadeHide(bar, () => { bar.innerHTML = ""; bar.classList.remove("preview", "work"); }); return; }
+  if (!m) { fadeHide(bar, () => { bar.innerHTML = ""; bar._html = ""; bar.classList.remove("preview", "work"); }); return; }
   fadeShow(bar);
+  // from the preview to moving the spools: the bar changes its look, its new content fades in
+  if (bar.classList.contains("work") !== (m === 3)) bar._html = "";
   bar.classList.toggle("preview", m === 2); bar.classList.toggle("work", m === 3);
-  if (m === 3) { bar.innerHTML = tidyCard(); return; }
+  if (m === 3) { barSet(bar, tidyCard()); return; }
   const n = sortMoved().length;
   const selSp = SORT.sel != null && overview.slots.flatMap((x) => x.spools).find((x) => x.id === SORT.sel);
   if (m === "move") {
-    bar.innerHTML = `<span class="grow">${n ? `<b>${esc(sortSummary())}</b>`
+    barSet(bar, `<span class="grow">${n ? `<b>${esc(sortSummary())}</b>`
       : selSp ? `<b>${esc(cname(selSp))}</b> ${esc(L("selected: tap the slot where it should go."))}`
       : esc(DRAG.matches ? L("Drag a spool onto its new slot. A spool there swaps.") : L("Tap a spool, then the slot where it should go. A spool there swaps."))}</span>
-      ${n ? `<button class="small" data-sortx>${L("Discard")}</button>` : ""}`;
+      ${n ? `<button class="small" data-sortx>${L("Discard")}</button>` : ""}`);
     return;
   }
   const fixedN = Object.keys(SORT.pin || {}).length + (SORT.hold || []).length, tightNames = (SORT.tight || []).join(", ");
@@ -2990,12 +3048,12 @@ function drawSortBar() {
       : L("{0}: not enough levels for one block each, blocks share levels there.", tightNames)) : "",
     SORT.res && !SORT.step1 ? esc(Lp(SORT.res, "{0} of them comes from the reserve.", "{0} of them come from the reserve.")) : "",
   ].filter(Boolean);
-  bar.innerHTML = `${notes.length ? `<div class="gnotes sub">${notes.join("<br>")}</div>` : ""}
+  barSet(bar, `${notes.length ? `<div class="gnotes sub">${notes.join("<br>")}</div>` : ""}
     <span class="seg on-always tbab" role="group"><button type="button" data-thab="1" class="${SORT.before ? "on" : ""}">${L("Before")}</button><button type="button" data-thab="0" class="${SORT.before ? "" : "on"}">${L("After")}</button></span>
     <span class="grow"><b>${n ? esc(Lp(n, "{0} spool moves.", "{0} spools move.")) : esc(L("Everything is already in order."))}</b>
       <span class="sub">${esc(SORT.before ? L("This is how it looks now.") : L("Not quite right? Tap a spool, then the slot where it should go."))}</span></span>
     ${selSp ? tidySelBtn(selSp) : ""}
-    <button type="button" class="small iconbtn" data-thset title="${esc(L("Settings"))}" aria-label="${esc(L("Settings"))}">${GEAR_SVG}</button>`;
+    <button type="button" class="small iconbtn" data-thset title="${esc(L("Settings"))}" aria-label="${esc(L("Settings"))}">${GEAR_SVG}</button>`);
 }
 async function sortEnd(apply) {
   const ops = sortMoved().length ? SORT.ops : [], n = sortMoved().length, said = sortSummary(); SORT.on = false; SORT.ops = []; SORT.target = null;
@@ -3039,8 +3097,8 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-thset]")) tidyStart(SORT.cab || "");
   if (e.target.closest("[data-thhold]")) tidyHoldSel();
   if (e.target.closest("[data-thlock]")) tidyLockSel();
-  // "Before" / "After": the storage crossfades from one to the other (switchTheme: without view transitions it just switches)
-  const ab = e.target.closest("[data-thab]"); if (ab && SORT.before !== (ab.dataset.thab === "1")) { SORT.before = ab.dataset.thab === "1"; SORT.sel = null; switchTheme(() => refresh().then(drawSortBar)); }
+  // "Before" / "After": the storage crossfades from one to the other (drawStorage), the knob glides
+  const ab = e.target.closest("[data-thab]"); if (ab && SORT.before !== (ab.dataset.thab === "1")) { SORT.before = ab.dataset.thab === "1"; SORT.sel = null; refresh().then(drawSortBar); }
 });
 document.addEventListener("change", (e) => {
   if (e.target.closest("[data-tidycab]")) SORT.cab = e.target.value;
@@ -3889,6 +3947,17 @@ function cabGrid(c, slots, dv, attrs = "") {
     : `<div ${attrs} class="${gridCls}" ${gridSt}>${rowsHtml(rows)}</div>`;
 }
 var FROZEN = false;     // var: drawStorage can run before this line
+// a copy of how it looked lies over the redrawn element and fades out: a crossfade without view transitions (those
+// snapshot the glass bars, which lost their blur and jumped back at the end)
+function ghostFade(el) {
+  if (calmOn() || view !== "storage" || !el.offsetHeight || el.nextElementSibling?.classList.contains("ghostfade")) return;
+  const g = el.cloneNode(true);
+  // it keeps the id for the styles; it comes after the real one, so lookups by id still find the real one
+  g.classList.add("ghostfade"); g.setAttribute("aria-hidden", "true"); g.inert = true;
+  Object.assign(g.style, { position: "absolute", left: el.offsetLeft + "px", top: el.offsetTop + "px", width: el.offsetWidth + "px", margin: 0, pointerEvents: "none" });
+  el.after(g);
+  requestAnimationFrame(() => g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, easing: "ease" }).finished.then(() => g.remove(), () => g.remove()));
+}
 function drawStorage() {
   if (FROZEN) return;
   document.body.classList.toggle("cabdetail", cabMode === "detail");
@@ -3928,6 +3997,10 @@ function drawStorage() {
   if (cabs[0] && !cabClosed.has(cabs[0].key)) $("#selmode").insertAdjacentHTML("afterend", viewMenu(cabs[0]).replace('class="moremenu', 'id="view0" class="moremenu'));
   $("#cabtitle0").className = "cabfold" + (cabs[0] && !cabClosed.has(cabs[0].key) ? " open" : "");
   if (cabs[0]) $("#cabtitle0").dataset.fold = cabs[0].key;
+  // another stage of arranging (preview, before / after, moving, done): the old storage fades out over the new one
+  const vkey = String(tidyMode()) + (SORT.before ? "b" : "");
+  if ($("#cabs")._vkey != null && $("#cabs")._vkey !== vkey) ghostFade($("#cabs"));
+  $("#cabs")._vkey = vkey;
   $("#cabs").innerHTML = cabs.map((c, ci) => {
     const slots = overview.slots.filter((s) => s.kind === "cabinet" && s.cabinet === c.key);
     const shut = cabClosed.has(c.key), wide = c.per_row > 6;
@@ -4435,12 +4508,26 @@ function render() {
   if (had && !panel && !calm) return leaveCard(el);
   const r0 = el.getBoundingClientRect(), cs0 = getComputedStyle(el), inFlow = cs0.position !== "fixed";
   // another spool (scanned, or tapped) while a card is open: its content fades in instead of jumping
-  const key = panel ? [panel.kind, panel.spool?.id, panel.product?.id, panel.tag?.tray_uid].join("|") : "", swap = had && panel && el._key !== key;
+  const key = panel ? [panel.kind, panel.spool?.id, panel.product?.id, panel.tag?.tray_uid].join("|") : "", swap = had && panel && el._key !== key && !calm;
+  // the old card stays as a copy on top and fades out while the card grows or shrinks to the new one
+  const ghost = swap ? Object.assign(document.createElement("div"), { className: "panelghost", inert: true }) : null;
+  if (ghost) { ghost.append(...[...el.children].filter((x) => !x.matches(".sheetclose")).map((x) => x.cloneNode(true))); ghost.scrollTop = el.scrollTop; }
   paint(); el._card = !!panel; el._key = key;
   if (!had && panel && inFlow && sheetMode(el)) holdPlace(el, r0.height, cs0);
   if (!had && panel && !calm) enterCard(el);
-  else if (swap && !calm) [...el.children].filter((x) => !x.matches(".sheetclose")).forEach((x) =>
-    x.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "cubic-bezier(.2,.8,.3,1)" }));
+  else if (swap) {
+    const h1 = el.getBoundingClientRect().height, ease = "cubic-bezier(.2,.8,.3,1)";
+    ghost.style.cssText = `position:absolute;inset:0 0 auto 0;padding:${cs0.padding};pointer-events:none;z-index:2`;
+    if (getComputedStyle(el).position === "static") { el.style.position = "relative"; setTimeout(() => (el.style.position = ""), 320); }
+    el.append(ghost);
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
+    [...el.children].filter((x) => x !== ghost && !x.matches(".sheetclose")).forEach((x) =>
+      x.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: 90, easing: ease, fill: "backwards" }));
+    if (Math.abs(h1 - r0.height) > 2) {
+      el.style.overflow = "hidden";
+      el.animate([{ height: r0.height + "px" }, { height: h1 + "px" }], { duration: 300, easing: ease }).finished.then(() => (el.style.overflow = ""), () => (el.style.overflow = ""));
+    }
+  }
 }
 const sheetMode = (el) => getComputedStyle(el).position === "fixed";
 // the small panel became the sheet: an empty block of its size stays where it was (removed when the sheet closes)
@@ -5313,7 +5400,8 @@ $("#logfold").onclick = () => { logOpen = !logOpen; setPref("logOpen", logOpen ?
 $("#logwrap").classList.toggle("open", logOpen);
 document.addEventListener("click", (e) => { const b = e.target.closest(".cabmode [data-mode], #viewtool [data-mode]"); if (b) {
   // "Grid" next to a small cabinet keeps the compact/detail choice of the wide cabinets
-  cabMode = b.dataset.mode === "compact" && b.closest(".nodetail") ? (cabMode === "list" ? pref("cabGrid", "compact") : cabMode) : b.dataset.mode; setPref("cabMode", cabMode); if (cabMode !== "list") setPref("cabGrid", cabMode); drawStorage(); } });
+  cabMode = b.dataset.mode === "compact" && b.closest(".nodetail") ? (cabMode === "list" ? pref("cabGrid", "compact") : cabMode) : b.dataset.mode; setPref("cabMode", cabMode); if (cabMode !== "list") setPref("cabGrid", cabMode); drawStorage();
+  if (panel?.kind === "spool") highlight(panel.spool.slot_id, true, panel.spool.id); } });   // the chosen spool stays chosen, scrolled into view
 // ------------------------------------------------------------ scan sound
 // played as an <audio> WAV so iOS plays it even with the mute switch on and after locking.
 // Small synth: each note is a soft sine with a few partials, a 3 ms attack, an exponential decay and a light echo.
@@ -6045,8 +6133,7 @@ function applyTheme() {
   if (t === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
   document.querySelectorAll("[data-theme-opt]").forEach((b) => b.classList.toggle("on", b.dataset.themeOpt === t));
 }
-// crossfade instead of a hard switch: light and dark, "Before" and "After" when tidying up (browsers without view
-// transitions just switch)
+// crossfade between light and dark instead of a hard switch (browsers without view transitions just switch)
 function switchTheme(fn) {
   if (!document.startViewTransition || calmOn()) return fn();
   document.startViewTransition(fn);
@@ -6090,7 +6177,7 @@ function fillSettings() {
   drawTodayOpts();
   $("#hmsquiet").checked = !!st.hms_quiet; $("#exthide").checked = st.show_ext === false; $("#lanctl").checked = st.lan_control === true; set("#jobdoneh", String(st.job_done_h ?? 12)); document.querySelectorAll("[data-amsview]").forEach((b) => b.classList.toggle("on", b.dataset.amsview === (st.ams_view === "card" ? "card" : "printer"))); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
   $("#calmset").checked = pref("calm", "0") === "1";
-  $("#hlpulse").checked = pref("hlPulse", "1") !== "0"; $("#hldim").checked = pref("hlDim", "1") !== "0";
+  $("#hlpulse").checked = pref("hlPulse", "1") !== "0" && !$("#hlpulse").disabled; $("#hldim").checked = pref("hlDim", "1") !== "0";
   drawStoreOpts();
   drawRegion($("#regionbox"), () => { render(); drawPrinter?.(); toast(L("Saved")); });
   document.querySelectorAll(".cursym").forEach((e) => (e.textContent = CUR()));
