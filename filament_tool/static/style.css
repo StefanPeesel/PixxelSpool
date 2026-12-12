@@ -3720,3 +3720,5 @@ body.tidyprev .slot.kept { filter: saturate(.85); }
   color: rgba(0,0,0,.55); }
 .thcard .thgrp i[data-bm][style*="#3a4f7a"]::after, .thcard .thgrp i[data-bm][style*="#c8102e"]::after, .thcard .thgrp i[data-bm][style*="#2b6fd6"]::after,
 .thcard .thgrp i[data-bm][style*="#e03030"]::after { color: rgba(255,255,255,.85); }
+/* the spool number: a short explanation on hover */
+.spno { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
