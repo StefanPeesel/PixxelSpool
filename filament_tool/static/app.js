@@ -1402,6 +1402,7 @@ $("#catmat").onchange = () => { catFilter.mat = $("#catmat").value; saveCatFilte
 $("#catq").oninput = () => { catFilter.q = $("#catq").value; drawCatalog(); };
 $("#onlyowned").onchange = drawCatalog;
 $("#hmsquiet").onchange = async () => { await saveSettings({ hms_quiet: $("#hmsquiet").checked }); };
+$("#extshow").onchange = async () => { await saveSettings({ show_ext: $("#extshow").checked }); drawAms(); };
 $("#jobdoneh").onchange = async () => { await saveSettings({ job_done_h: +$("#jobdoneh").value }); };
 document.querySelectorAll("[data-amsview]").forEach((b) => (b.onclick = async () => { await saveSettings({ ams_view: b.dataset.amsview }); drawAms(); }));
 $("#fitwarn").onchange = async () => { await saveSettings({ fit_warn: $("#fitwarn").checked }); };
@@ -2356,6 +2357,8 @@ function amsUnits(ts, dflt) {
 }
 // Options › Printer and devices › "Show the AMS": in the printer card (standard) or in its own card as before
 const amsInPrinter = () => SET().ams_view !== "card";
+// external holders can be hidden (option): most with an AMS never use them; one with a spool assigned shows anyway
+const extShown = (t) => !isExt(t) || SET().show_ext !== false || !!t.spool;
 const amsInCard = (t) => !isExt(t) && amsInPrinter() && printersShown().some((p) => p.id === t.printer && p.connected);
 function pams(p, cardOpen) {
   const ts = (overview?.ams || []).filter((t) => !isExt(t) && t.printer === p.id);
@@ -2375,9 +2378,9 @@ document.addEventListener("keydown", (e) => {
 let amsSig = "";
 function drawAms() {
   // the AMS in the printer cards: redraw them when the AMS changed (the cards themselves refresh with the printer)
-  const sig = JSON.stringify(overview.ams || []) + SET().ams_view;
+  const sig = JSON.stringify(overview.ams || []) + SET().ams_view + SET().show_ext;
   if (sig !== amsSig) { amsSig = sig; if (printerData) drawPrinter(); }
-  const list = (overview.ams || []).filter((t) => !extInCard(t) && !amsInCard(t)), el = $("#ams");
+  const list = (overview.ams || []).filter((t) => !extInCard(t) && !amsInCard(t) && extShown(t)), el = $("#ams");
   el.hidden = !list.length;
   if (!list.length) { el.innerHTML = ""; return; }
   const isEmpty = isEmptyTray, item = amsItem;
@@ -5776,7 +5779,7 @@ function fillSettings() {
   if (!cabDraft && !$("#cabeditor").contains(document.activeElement)) drawCabEditor();
   document.querySelectorAll("[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === (st.camera || "off")));
   drawTodayOpts();
-  $("#hmsquiet").checked = !!st.hms_quiet; set("#jobdoneh", String(st.job_done_h ?? 12)); document.querySelectorAll("[data-amsview]").forEach((b) => b.classList.toggle("on", b.dataset.amsview === (st.ams_view === "card" ? "card" : "printer"))); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
+  $("#hmsquiet").checked = !!st.hms_quiet; $("#extshow").checked = st.show_ext !== false; set("#jobdoneh", String(st.job_done_h ?? 12)); document.querySelectorAll("[data-amsview]").forEach((b) => b.classList.toggle("on", b.dataset.amsview === (st.ams_view === "card" ? "card" : "printer"))); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
   $("#calmset").checked = pref("calm", "0") === "1";
   drawStoreOpts();
   drawRegion($("#regionbox"), () => { render(); drawPrinter?.(); toast(L("Saved")); });
@@ -7645,7 +7648,7 @@ function pfull(p) {
     ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${pams(p, true)}${pext(p)}${rack.replace('<details class="rack"', '<details class="rack dfold"')}`;
 }
 function pext(p) {
-  const ext = (overview?.ams || []).filter((t) => isExt(t) && t.printer === p.id);
+  const ext = (overview?.ams || []).filter((t) => isExt(t) && t.printer === p.id && extShown(t));
   // #119: folds like the hotend rack; most with an AMS never use the external holder (open by default only when a spool is assigned)
   const used = ext.filter((t) => t.spool).length, open = extOpen === "" ? used > 0 : extOpen === "1";
   return ext.length ? `<div class="ams open pext pextnew"><details class="pextd dfold" data-o="${open ? 1 : 0}" ${open ? "open" : ""}><summary>${L("External spools")} <span class="sub">${L("{0} of {1} used", used, ext.length)}</span></summary><ul>${ext.map(amsItem).join("")}</ul></details></div>` : "";
