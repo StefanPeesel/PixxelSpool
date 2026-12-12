@@ -2316,7 +2316,7 @@ function amsItem(t, short = false) {
     <span class="slotname">${esc(short ? tr(t.name).split(" · ").pop() : tr(t.name))}${!empty && t.fit?.length ? ` <button class="fitwarn${t.fit.some((i) => i.level === "no") ? " no" : ""}" data-fitinfo="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Does not suit the nozzle or the printer"))}" aria-label="${esc(L("Does not suit the nozzle or the printer"))}">⚠</button>` : ""}${!short && t.own_power && / · Slot 1$/.test(t.name) ? ` <span class="pwr" title="${esc(L("This AMS has its own power supply"))}" aria-label="${esc(L("This AMS has its own power supply"))}">⚡</span>` : ""}</span>${empty ? "" : sp ? sw(sp) : sw(col)}
     <span class="what">${what}${pct != null ? `<div class="bar ${remainCls(pct)}"><i style="width:${pct}%"></i></div>` : ""}</span>
     ${pct != null ? `<span class="pct">${pct} %</span>` : ""}
-    ${!isExt(t) && !empty && !busy && lanCtl(t.printer) ? `<button class="reread" data-reread="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Read again"))}" aria-label="${esc(L("Read again"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg></button>` : ""}
+    ${lanCtl(t.printer) && ((!isExt(t) && !empty && !busy) || sp?.ams_bound) ? `<button class="slotctl" data-slotctl="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Printer"))}" aria-label="${esc(L("Printer"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>` : ""}
     ${sp && pct === 0 ? `<i class="lbreak"></i><button class="danger small" data-emptyspool="${sp.id}">${L("Empty – remove?")}</button>` : ""}
     ${!sp && t.tray_uuid ? `<i class="lbreak"></i><button class="primary small" data-adopt="${esc(t.entity)}" data-printer="${esc(t.printer || "")}">${L("Add to storage")}</button>` : ""}
     ${!sp && t.assignable ? `<i class="lbreak"></i><button class="small" data-assign="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Tell PixxelSpool which of your spools this is"))}">${L("Assign spool")}</button>` : ""}</li>`;
@@ -2347,8 +2347,9 @@ function amsUnits(ts, dflt) {
     const us = ts.filter((t) => unitOf(t) === u), key = `${us[0].printer}|${u}`, open = amsUnitOpen[key] ?? dflt;
     const used = us.filter((t) => !isEmptyTray(t)).length;
     // the AMS dries: rising heat waves, what and how long on hover or tap
-    const dr = us.find((t) => t.drying)?.drying;
-    const dry = dr ? `<span class="amsdry" tabindex="0" role="img" aria-label="${esc(L("Drying"))}" data-tip="${esc([L("Drying"), dr.temp ? Math.round(tconv(dr.temp)) + "°" : "", dr.filament, L("{0} left", fmtMin(dr.min))].filter(Boolean).join(" · "))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20c-2-3 2-5 0-8s2-5 0-8"/><path d="M12 20c-2-3 2-5 0-8s2-5 0-8"/><path d="M17 20c-2-3 2-5 0-8s2-5 0-8"/></svg></span>` : "";
+    const dr = us.find((t) => t.drying)?.drying, canDry = lanCtl(us[0].printer) && us.some((t) => t.can_dry);
+    const dry = !dr && canDry ? `<button type="button" class="amsdry off" data-amsdry="${esc(key)}" title="${esc(L("Dry"))}" aria-label="${esc(L("Dry"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20c-2-3 2-5 0-8s2-5 0-8"/><path d="M12 20c-2-3 2-5 0-8s2-5 0-8"/><path d="M17 20c-2-3 2-5 0-8s2-5 0-8"/></svg></button>`
+      : dr ? `<span class="amsdry" tabindex="0" ${canDry ? `data-amsdry="${esc(key)}" role="button"` : 'role="img"'} aria-label="${esc(L("Drying"))}" data-tip="${esc([L("Drying"), dr.temp ? Math.round(tconv(dr.temp)) + "°" : "", dr.filament, L("{0} left", fmtMin(dr.min))].filter(Boolean).join(" · "))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20c-2-3 2-5 0-8s2-5 0-8"/><path d="M12 20c-2-3 2-5 0-8s2-5 0-8"/><path d="M17 20c-2-3 2-5 0-8s2-5 0-8"/></svg></span>` : "";
     const dot = (t) => isEmptyTray(t) ? '<span class="swatch none"></span>' : t.spool ? sw(t.spool)
       : t.color && !/^#?0{6}00$/i.test(t.color) ? sw(t.color.slice(0, 7)) : '<span class="swatch unknown"></span>';
     return `<div class="amsunit ${open ? "open" : ""}" data-unit="${esc(key)}">
@@ -2407,18 +2408,106 @@ function drawAms() {
     `</div>`;
   $("#amsfold").onclick = () => { amsOpen = !amsOpen; setPref("amsOpen", amsOpen ? "1" : "0"); foldTo(el, amsOpen); };
 }
-// let the AMS read a slot's tag again (as in Bambu Studio); the slot refreshes by itself once the printer reports it
-document.addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-reread]"); if (!b) return;
-  e.stopPropagation(); e.preventDefault();
-  if (b.disabled) return;
-  b.disabled = true; b.classList.add("busy");
+// advanced control of a slot (as in Bambu Studio): load, unload, read the tag again, tell the printer which spool
+// was assigned by hand; the slot refreshes by itself once the printer reports it
+const ctl = (pid, action, body = {}) => api("api/printer/ctl", { method: "POST", body: { printer: pid, action, ...body } });
+async function slotMenu(b) {
+  const t = (overview?.ams || []).find((x) => x.entity === b.dataset.slotctl && x.printer === b.dataset.printer); if (!t) return;
+  const busy = PACTIVE.includes((printerData?.printers || []).find((p) => p.id === t.printer)?.state), ams = !isExt(t) && !busy;
+  const choices = [ams && !t.loaded && { label: L("Load"), value: "load" }, ams && t.loaded && { label: L("Unload"), value: "unload" },
+    ams && { label: L("Read again"), value: "reread" }, t.spool?.ams_bound && { label: L("Send to the printer"), value: "slot_info" }].filter(Boolean);
+  const v = await ask(t.spool ? `${t.spool.line} ${cname(t.spool)}` : t.type || tr(t.name), { title: tr(t.name), cls: "stack", choices });
+  if (!v) return;
   try {
-    await api("api/printer/reread", { method: "POST", body: { printer: b.dataset.printer, entity: b.dataset.reread } });
-    toast(L("The AMS reads the slot again."));
+    if (v === "reread") await api("api/printer/reread", { method: "POST", body: { printer: t.printer, entity: t.entity } });
+    else await ctl(t.printer, v, { entity: t.entity });
+    toast(L({ reread: "The AMS reads the slot again.", load: "The printer loads the filament.", unload: "The printer unloads the filament.", slot_info: "Sent to the printer." }[v]));
   } catch (err) { toast(tr(err.message)); await loadPrinter(); }   // refused for good: the buttons go away
-  setTimeout(() => { b.disabled = false; b.classList.remove("busy"); }, 8000);
+}
+// drying in an AMS 2 Pro or AMS HT: start with the values for the loaded material (Bambu Lab's), or stop
+async function dryDialog(key) {
+  const [pid, u] = key.split("|");
+  const us = (overview?.ams || []).filter((t) => t.printer === pid && unitOf(t) === u && !isExt(t));
+  const gid = +String(us[0]?.entity || "").split(":")[1], ams = gid >= 128 ? gid : Math.floor(gid / 4), ht = gid >= 128;
+  const dr = us.find((t) => t.drying)?.drying;
+  if (dr) {
+    if (await ask([dr.temp ? fmtT(Math.round(dr.temp)) : "", dr.filament, L("{0} left", fmtMin(dr.min))].filter(Boolean).join(" · "), { title: L("Drying"), ok: L("Stop drying"), danger: true, cancel: L("Close") })) {
+      try { await ctl(pid, "dry_stop", { ams }); toast(L("The AMS stops drying.")); } catch (err) { toast(tr(err.message)); }
+    }
+    return;
+  }
+  const pre = (printerData?.printers || []).find((p) => p.id === pid)?.ctl?.dry || {}, mats = Object.keys(pre);
+  const mat = us.map((t) => `${t.spool?.line || ""} ${t.type || ""}`.toUpperCase().split(/[\s-]+/).find((w) => mats.includes(w))).filter(Boolean)
+    .sort((a, b) => pre[b][ht ? 1 : 0] - pre[a][ht ? 1 : 0])[0] || "PLA";     // the most heat-hungry loaded material wins
+  const val = (m) => ({ temp: pre[m]?.[ht ? 1 : 0] ?? 45, hours: pre[m]?.[ht ? 3 : 2] ?? 8 });
+  const done = ask(`<div class="ctldlg drydlg"><label class="ctlrow"><span>${esc(L("Material"))}</span><select data-drymat>${mats.map((m) => `<option${m === mat ? " selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
+    <label class="ctlrow"><span>${esc(L("Temperature"))}</span><span class="ctlin"><input type="number" inputmode="numeric" data-drytemp min="${inT(35)}" max="${inT(ht ? 85 : 65)}" value="${inT(val(mat).temp)}">${TSYM()}</span></label>
+    <label class="ctlrow"><span>${esc(L("Duration"))}</span><span class="ctlin"><input type="number" inputmode="numeric" data-dryhours min="1" max="24" value="${val(mat).hours}">h</span></label></div>`,
+    { block: true, title: L("Dry {0}", tr(u)), ok: L("Start drying") });
+  const w = [...document.querySelectorAll(".drydlg")].pop();
+  w.querySelector("[data-drymat]").onchange = (e) => { w.querySelector("[data-drytemp]").value = inT(val(e.target.value).temp); w.querySelector("[data-dryhours]").value = val(e.target.value).hours; };
+  if (!await done) return;
+  try {
+    await ctl(pid, "dry", { ams, filament: w.querySelector("[data-drymat]").value, temp: outT(w.querySelector("[data-drytemp]").value), hours: +w.querySelector("[data-dryhours]").value });
+    toast(L("The AMS starts drying."));
+  } catch (err) { toast(tr(err.message)); }
+}
+// the printer's control (temperatures, fans, air duct; when it doesn't print also the X/Y axes and the extruder)
+const CTL_ICO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>';
+function openCtl(pid) {
+  const p = (printerData?.printers || []).find((x) => x.id === pid), c = p?.ctl; if (!c) return;
+  const active = PACTIVE.includes(p.state), max = { nozzle: 350, bed: 120, chamber: 65 };
+  const heat = c.heat.filter((h) => h.cur != null).map((h) => `<label class="ctlrow"><span>${esc(tr(h.label))} <small class="sub">${Math.round(tconv(h.cur))}°</small></span>
+    <span class="ctlin"><input type="number" inputmode="numeric" min="0" max="${inT(max[h.part])}" step="5" value="${inT(h.tar || 0)}" data-ctltemp="${h.part}" data-nozzle="${h.nozzle ?? 0}">${TSYM()}</span></label>`).join("");
+  const air = c.air_modes.length ? `<div class="ctlrow"><span>${esc(L("Air duct"))}</span><span class="pctlbtns">${c.air_modes.map((m) => `<button type="button" data-ctlair="${m.id}" class="${m.id === c.air_mode ? "on" : ""}">${esc(tr(m.name))}</button>`).join("")}</span></div>` : "";
+  const fans = c.fans.map((f) => `<label class="ctlrow"><span>${esc(L(f.name))}</span><span class="ctlin"><input type="range" min="0" max="100" step="10" value="${f.pct}" data-ctlfan="${f.id}"><output>${f.pct} %</output></span></label>`).join("");
+  const mv = (ax) => `<div class="ctlrow"><span>${ax}</span><span class="pctlbtns">${[-10, -1, 1, 10].map((s) => `<button type="button" data-pmove="${s}" data-axis="${ax}" data-printer="${esc(p.id)}" ${p.home_z ? "" : "disabled"}>${s < 0 ? "−" : "+"}${Math.abs(s)}</button>`).join("")}</span></div>`;
+  const axes = active ? "" : mv("X") + mv("Y") + (p.home_z ? "" : `<p class="sub">${esc(L("Press Home first so the printer knows where its axes are."))}</p>`);
+  const ext = active ? "" : c.heat.filter((h) => h.part === "nozzle").map((h) => {
+    const cold = (h.cur ?? 0) < 170, b = (v, ico, t) => `<button type="button" data-ctlext="${v}" data-nozzle="${h.nozzle}" ${cold ? "disabled" : ""} title="${esc(t)}" aria-label="${esc(t)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOVE_ICO[ico]}"/></svg><small>10</small></button>`;
+    return `<div class="ctlrow"><span>${esc(tr(h.label))}${cold ? ` <small class="sub">${esc(L("from {0}", fmtT(170)))}</small>` : ""}</span><span class="pctlbtns">${b(-10, "up", L("Retract 10 mm"))}${b(10, "dn", L("Extrude 10 mm"))}</span></div>`;
+  }).join("");
+  const sec = (t, h) => h ? `<h4 class="ctlh">${esc(t)}</h4>${h}` : "";
+  ask(`<div class="ctldlg" data-printer="${esc(p.id)}">${sec(L("Temperatures"), heat)}${sec(L("Fans"), air + fans)}${sec(L("Axes"), axes)}${sec(L("Extruder"), ext)}</div>`,
+    { block: true, noCancel: true, title: `${L("Control")} · ${p.name || p.model || ""}`, ok: L("Done") });
+}
+// while printing: pause or resume, cancel, the speed level
+const PRINT_ICO = { pause: "M8 5v14M16 5v14", resume: "M7 4.5v15l12-7.5z", stop: "M6 6h12v12H6z" };
+function pprint(p) {
+  if (!lanCtl(p.id) || !p.ctl) return "";
+  const go = p.state === "pause" ? "resume" : "pause", b = (a, t) => `<button type="button" data-pctl="${a}" data-printer="${esc(p.id)}" title="${esc(t)}" aria-label="${esc(t)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PRINT_ICO[a]}"/></svg></button>`;
+  return `<div class="pctl"><span class="pctlbtns">${b(go, L(go === "pause" ? "Pause" : "Resume"))}${b("stop", L("Cancel print"))}</span><span class="grow"></span>
+    <select class="pspeed" data-pspeed data-printer="${esc(p.id)}" aria-label="${esc(L("Speed"))}">${[[1, "Silent"], [2, "Standard"], [3, "Sport"], [4, "Turbo"]].map(([n, s]) => `<option value="${n}"${p.ctl.speed === n ? " selected" : ""}>${esc(tr(s))}</option>`).join("")}</select></div>`;
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-slotctl], [data-amsdry], [data-pctlmore], [data-pctl], [data-ctlair], [data-ctlext]"); if (!b || b.disabled) return;
+  e.stopPropagation(); e.preventDefault();
+  if (b.dataset.slotctl) return slotMenu(b);
+  if (b.dataset.amsdry) return dryDialog(b.dataset.amsdry);
+  if (b.dataset.pctlmore) return openCtl(b.dataset.pctlmore);
+  const pid = b.dataset.printer || b.closest("[data-printer]")?.dataset.printer;
+  try {
+    if (b.dataset.pctl === "stop") {
+      if (!await ask(L("The print stops and cannot be continued."), { title: L("Cancel print?"), ok: L("Cancel print"), danger: true, cancel: L("Keep printing") })) return;
+    }
+    b.disabled = true;
+    if (b.dataset.pctl) await ctl(pid, b.dataset.pctl);
+    else if (b.dataset.ctlair) { await ctl(pid, "airduct", { mode: +b.dataset.ctlair }); b.parentElement.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); }
+    else await ctl(pid, "extrude", { nozzle: +b.dataset.nozzle, value: +b.dataset.ctlext });
+  } catch (err) { toast(tr(err.message)); }
+  b.disabled = false;
 }, true);
+document.addEventListener("change", async (e) => {
+  const el = e.target.closest("[data-ctltemp], [data-ctlfan], [data-pspeed]"); if (!el) return;
+  const pid = el.dataset.printer || el.closest("[data-printer]")?.dataset.printer;
+  try {
+    if (el.dataset.ctltemp) await ctl(pid, "temp", { part: el.dataset.ctltemp, nozzle: +el.dataset.nozzle, value: outT(el.value) ?? 0 });
+    else if (el.dataset.ctlfan) await ctl(pid, "fan", { fan: +el.dataset.ctlfan, value: +el.value });
+    else await ctl(pid, "speed", { level: +el.value });
+    toast(L("Sent to the printer."));
+  } catch (err) { toast(tr(err.message)); }
+});
+document.addEventListener("input", (e) => { const r = e.target.closest("[data-ctlfan]"); if (r) r.nextElementSibling.textContent = `${r.value} %`; });
 // buttons in AMS rows, also inside the printer card (capture: before the row's own click opens the spool)
 document.addEventListener("click", async (e) => {
   const em = e.target.closest("[data-emptyspool]"), ad = e.target.closest("[data-adopt]"), as = e.target.closest("[data-assign]");
@@ -7659,7 +7748,7 @@ function pfull(p) {
   const tiles = [...(p.temps || []).filter((t) => t.cur != null).map((t) => detTile(esc(tr(t.label)), tv(t), { foot: nozFoot(nozOf(t)), tip: nozTip(nozOf(t)) })), p.air ? detTile(L("Air"), esc(tr(p.air))) : "", addonTile(p)].filter(Boolean);
   return `${showJob ? `<div class="pjob pjobnew"><div class="pjobhead"><b class="grow jobname" role="button" tabindex="0" data-file="${esc(p.file || "")}" data-project="${esc(p.project || "")}" title="${esc(L("Tap to rename"))}">${esc(p.name || L("Print job"))}${p.project ? ` <span class="pprojtag">${esc(p.project)}</span>` : ""}</b>${meta ? `<span class="sub">${esc(meta)}</span>` : ""}</div>
     ${active ? jobTiles(p) : ""}</div>` : ""}
-    ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${active ? "" : pctl(p)}${rack.replace('<details class="rack"', '<details class="rack dfold"')}${pext(p)}${pams(p, true)}`;
+    ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${active ? pprint(p) : pctl(p)}${lanCtl(p.id) && p.ctl ? `<button type="button" class="pctlmore" data-pctlmore="${esc(p.id)}">${CTL_ICO}<span>${esc(L("Control"))}</span><span class="chev">›</span></button>` : ""}${rack.replace('<details class="rack"', '<details class="rack dfold"')}${pext(p)}${pams(p, true)}`;
 }
 // add-ons as small icons in a tile: an AMS on its own power supply, the Filament Track Switch; a short note on hover or tap
 const ADDON_ICO = {
@@ -7690,7 +7779,7 @@ document.addEventListener("click", async (e) => {
   b.disabled = true;
   try {
     if (b.dataset.phome) { await api("api/printer/home", { method: "POST", body: { printer: b.dataset.phome } }); toast(L("The printer homes its axes.")); }
-    else await api("api/printer/move", { method: "POST", body: { printer: b.dataset.printer, step: Number(b.dataset.pmove) } });
+    else await api("api/printer/move", { method: "POST", body: { printer: b.dataset.printer, axis: b.dataset.axis || "Z", step: Number(b.dataset.pmove) } });
   } catch (err) { toast(tr(err.message)); await loadPrinter(); }
   b.disabled = false;
 }, true);

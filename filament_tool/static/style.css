@@ -3814,6 +3814,32 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 .amsunit .slotname { width: auto; min-width: 52px; }
 .amshum { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .amshum svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+/* advanced control: the drying button of an AMS when it does not dry (grey, still), the control row and dialog */
+button.amsdry.off { min-height: 0; padding: 2px; border: 0; background: transparent; color: var(--quiet); cursor: pointer; }
+button.amsdry.off path { animation: none; }
+button.amsdry.off:hover { color: #ff9f0a; }
+.amsdry[data-amsdry] { cursor: pointer; }
+.pctlmore { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 0; padding: 8px 0; border: 0; background: transparent; color: var(--ink); font-weight: 600; font-size: 14px; text-align: left; }
+.pctlmore svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.pctlmore span:not(.chev) { flex: 1; }
+.pctl .grow { flex: 1; }
+.pctl select.pspeed { width: auto; margin: 0; min-height: 0; padding: 6px 10px; border-radius: 99px; font-size: 13px; }
+.pctl svg path[d^="M7 4.5"], .pctl svg path[d^="M6 6h"] { fill: currentColor; }
+.ctldlg { display: flex; flex-direction: column; gap: 6px; min-width: min(340px, 80vw); }
+.ctlh { margin: 10px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--quiet); }
+.ctldlg .ctlrow { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.ctldlg .ctlrow > span:first-child { flex: 1; min-width: 0; }
+.ctldlg .ctlin { display: inline-flex; align-items: center; gap: 6px; }
+.ctldlg input[type="number"] { width: 76px; margin: 0; text-align: right; }
+.ctldlg input[type="range"] { width: 130px; margin: 0; }
+.ctldlg output { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+.ctldlg select { width: auto; margin: 0; }
+.ctldlg .pctlbtns button { min-height: 0; border: 0; border-radius: 99px; background: transparent; color: var(--ink); padding: 6px 10px; font-size: 13px; display: inline-flex; align-items: center; gap: 1px; }
+.ctldlg .pctlbtns button.on { background: var(--card, #fff); box-shadow: 0 1px 3px rgba(0,0,0,.15); font-weight: 600; }
+.ctldlg .pctlbtns button:disabled { opacity: .35; }
+.ctldlg .pctlbtns svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.ctldlg .pctlbtns small { font-size: 11px; color: var(--quiet); }
+.ctldlg .pctlbtns { display: inline-flex; gap: 4px; padding: 3px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 /* advanced control: bed up/down as in Bambu Studio (double chevron 10 mm, single 1 mm) and Home */
 .pctl { display: flex; align-items: center; gap: 10px; padding: 8px 0 12px; }
 .pctlab { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; display: flex; flex-direction: column; gap: 2px; }
@@ -3827,10 +3853,10 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 .pctl .pctlhome { width: 34px; height: 34px; padding: 0; justify-content: center; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .pctl .pctlhome.need { background: var(--accent, #0a84ff); color: #fff; }
 /* read a slot again: a small round arrow at the end of the row (spins while the AMS reads) */
-button.reread { flex: none; width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--quiet); display: inline-grid; place-items: center; }
-button.reread:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
-button.reread svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-button.reread.busy svg { animation: rereadspin 1s linear infinite; }
+button.slotctl { flex: none; width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--quiet); display: inline-grid; place-items: center; }
+button.slotctl:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+button.slotctl svg { width: 16px; height: 16px; fill: currentColor; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 @keyframes rereadspin { to { transform: rotate(360deg); } }
 /* the AMS dries: three heat waves rising one after the other; the note on hover or tap (under the head, from its left edge) */
 .amsuh:has(.amsdry) { position: relative; }

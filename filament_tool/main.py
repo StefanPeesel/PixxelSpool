@@ -2699,16 +2699,78 @@ def printer_reread(payload: dict = Body(...)):
     return {"ok": True}
 
 
-def _ctl_printer(payload: dict):
-    """The printer for an advanced control command: the option on, connected, not printing."""
+def _ctl_printer(payload: dict, printing: bool = False):
+    """The printer for an advanced control command: the option on, connected, not printing (unless printing)."""
     if not settings.load().get("lan_control"):
         raise logic.InventoryError("Turn on advanced control in the options first")
     t = _printers.get(_pid(payload.get("printer") or ""))
     if not t:
         raise logic.InventoryError("Printer is not connected")
-    if bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):
+    if not printing and bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):
         raise logic.InventoryError("Not while the printer is printing")
     return t
+
+
+def _slot_setting(conn, tray: dict) -> Optional[dict]:
+    """The spool assigned by hand to a slot, as the printer should know it (ams_filament_setting)."""
+    r = conn.execute("SELECT p.hex, p.material_id, l.name AS line FROM spools s JOIN products p ON p.id = s.product_id "
+                     "JOIN lines l ON l.id = p.line_id WHERE s.ams_slot = ? AND s.printer_id = ? AND s.ams_bound = 1",
+                     (tray["name"], tray.get("printer") or "p1")).fetchone()
+    return bambu.filament_setting(db.material(r["line"]) or "PLA", r["hex"], r["material_id"] or "") if r else None
+
+
+def _send_slot(tray: dict) -> None:
+    """A spool assigned by hand: with advanced control on, the printer (and so Bambu Studio) is told what it is,
+    instead of showing an unknown filament. In the background, a refusal only goes to the log."""
+    t = _printers.get(tray.get("printer") or "")
+    if not settings.load().get("lan_control") or not t or not str(tray.get("entity", "")).startswith("bambu:"):
+        return
+    with db.session() as conn:
+        s = _slot_setting(conn, tray)
+    if not s:
+        return
+
+    def run():
+        try:
+            r = t.control("slot_info", {"gid": int(tray["entity"].split(":")[1]), **s})
+            if not r["ok"]:
+                logging.getLogger("bambu").info("Printer did not take the spool for %s: %s", tray["name"], r["reason"])
+        except Exception as e:     # noqa: BLE001 - only a convenience
+            logging.getLogger("bambu").info("Could not send the spool for %s: %s", tray["name"], e)
+    threading.Thread(target=run, daemon=True).start()
+
+
+# what may be sent while a print runs (moving, the extruder and loading may not)
+CTL_PRINTING = ("pause", "resume", "stop", "speed", "temp", "fan", "airduct", "dry", "dry_stop", "slot_info")
+
+
+@app.post("/api/printer/ctl")
+def printer_ctl(payload: dict = Body(...)):
+    """Advanced control as in Bambu Studio's device tab: {"printer", "action", ...} (see BambuThread.control).
+    Slots by "entity" (bambu:<gid>); "slot_info" sends the spool assigned to it; "dry" takes the presets."""
+    act = str(payload.get("action") or "")
+    t = _ctl_printer(payload, printing=act in CTL_PRINTING)
+    a = dict(payload)
+    try:
+        if act in ("load", "unload", "slot_info"):
+            ent = str(payload.get("entity") or "")
+            if not ent.startswith("bambu:"):
+                raise ValueError("Invalid request")
+            a["gid"] = int(ent.split(":")[1])
+        if act == "slot_info":
+            tray = next((x for x in _ams_view() if x.get("entity") == payload.get("entity") and x["printer"] == _pid(payload.get("printer") or "")), None)
+            with db.session() as conn:
+                s = _slot_setting(conn, tray) if tray else None
+            if not s:
+                raise ValueError("No spool is assigned to this slot")
+            a.update(s)
+        if act == "dry":
+            a.setdefault("soft", bambu.dry_preset(str(a.get("filament") or ""), int(a.get("ams") or 0) >= bambu.HT_BASE)["soft"])
+        return _ctl_answer(t.control(act, a))
+    except ValueError as e:
+        raise logic.InventoryError(str(e))
+    except (TypeError, KeyError):
+        raise logic.InventoryError("Invalid request")
 
 
 def _ctl_answer(r: dict) -> dict:
@@ -2721,13 +2783,14 @@ def _ctl_answer(r: dict) -> dict:
 
 @app.post("/api/printer/move")
 def printer_move(payload: dict = Body(...)):
-    """Move the bed (advanced control): {"printer": id, "step": -10 | -1 | 1 | 10} (minus: up, as in Bambu Studio)."""
+    """Move an axis (advanced control): {"printer": id, "axis": "X" | "Y" | "Z" (default, the bed), "step": -10 | -1 | 1 | 10}
+    (the bed: minus is up, as in Bambu Studio)."""
     t = _ctl_printer(payload)
-    step = payload.get("step")
-    if step not in (-10, -1, 1, 10):
+    step, axis = payload.get("step"), payload.get("axis") or "Z"
+    if step not in (-10, -1, 1, 10) or axis not in ("X", "Y", "Z"):
         raise logic.InventoryError("Invalid request")
     try:
-        return _ctl_answer(t.move_axis("Z", float(step)))
+        return _ctl_answer(t.move_axis(axis, float(step)))
     except ValueError as e:
         raise logic.InventoryError(str(e))
 
@@ -3176,6 +3239,7 @@ def ams_assign(payload: dict = Body(...)):
     with db.session() as conn:
         sp = logic.assign_ams(conn, tray, int(payload.get("spool_id") or 0))
     broadcast({"type": "changed"})
+    _send_slot(tray)
     return sp
 
 

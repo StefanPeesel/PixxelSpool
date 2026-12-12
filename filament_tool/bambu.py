@@ -366,6 +366,23 @@ def _own_power(unit: dict) -> bool:
         return False
 
 
+def _loaded(p: dict) -> set:
+    """Global slot numbers (as strings) whose filament sits in a nozzle now. H2 series: per extruder "snow" =
+    (unit << 8) | slot, 0xFFFF none; others: ams.tray_now (255 none)."""
+    ext = (((p.get("device") or {}).get("extruder") or {}).get("info")) or []
+    out = set()
+    for e in ext:
+        s = int(_f(e.get("snow"), 0xFFFF) or 0)
+        uid, tid = s >> 8, s & 0xFF
+        if s != 0xFFFF and uid < 0xFE and tid != 0xFF:
+            out.add(str(_gid(uid, tid)))
+    if not ext:
+        now = str((p.get("ams") or {}).get("tray_now") or "255")
+        if now not in ("254", "255"):
+            out.add(now)
+    return out
+
+
 def _drying(unit: dict):
     """The AMS dries right now (AMS 2 Pro, AMS HT): {"min": minutes left, "temp": °C, "filament": what for}, else None.
     Seen on an H2C: dry_time counts down in minutes, dry_setting holds what was set on the printer."""
@@ -462,7 +479,8 @@ def ha_trays(state: dict, model: str = "") -> list:
         if unit is not None:
             hum, temp = _unit_climate(unit)
             d.update(humidity=hum, humidity_level=int(_f(unit.get("humidity"), 0)) or None,
-                     ams_temp=temp, own_power=_own_power(unit), drying=_drying(unit), measures=_measures(unit, model))
+                     ams_temp=temp, own_power=_own_power(unit), drying=_drying(unit),
+                     can_dry=_can_dry(p, unit), loaded=gid in _loaded(p), measures=_measures(unit, model))
             if not d["measures"]:
                 d["remain"] = -1        # an AMS lite says 100 % whatever is left: not known
         return d
@@ -614,7 +632,35 @@ def printer_view(state: dict, printer: str = "") -> dict:
         # bed control (advanced): homed Z axis (home_flag bit 2; 0 = not reported, counts as homed, as in Bambu Studio);
         # on an A1 the bed does not move up and down, the Z axis is the gantry
         "home_z": _home_z(p), "slinger": printer in BED_SLINGER,
+        "ctl": _ctl_view(p, dev, duct, printer),
     }
+
+
+def _ctl_view(p: dict, dev: dict, duct: dict, printer: str) -> dict:
+    """What the advanced control offers: the heaters with their extruder, the fans (0-100 %), the air duct modes,
+    the print speed level. Fans: the H2 series lists them in device.airduct.parts (id >> 4: 1 part cooling,
+    2 auxiliary, 3 chamber), older printers report cooling/big_fan1/big_fan2 in steps of 0-15."""
+    ext = ((dev.get("extruder") or {}).get("info")) or []
+    heat = [{"part": "nozzle", "nozzle": int(e.get("id", 0)), "label": ("Nozzle R" if int(e.get("id", 0)) == 0 else "Nozzle L")
+             if len(ext) > 1 else "Nozzle", "cur": _temp(e.get("temp"))[0], "tar": _temp(e.get("temp"))[1]}
+            for e in sorted(ext, key=lambda e: -int(e.get("id", 0)))] or \
+           [{"part": "nozzle", "nozzle": 0, "label": "Nozzle", "cur": _f(p.get("nozzle_temper")), "tar": _f(p.get("nozzle_target_temper"))}]
+    heat.append({"part": "bed", "label": "Bed", "cur": _f(p.get("bed_temper")), "tar": _f(p.get("bed_target_temper"))})
+    if dev.get("ctc"):
+        cur, tar = _temp(((dev.get("ctc") or {}).get("info") or {}).get("temp"))
+        heat.append({"part": "chamber", "label": "Chamber", "cur": cur, "tar": tar})
+    names = {1: "Part cooling fan", 2: "Auxiliary fan", 3: "Chamber fan"}
+    if isinstance(duct, dict) and duct.get("parts"):
+        fans = [{"id": int(x.get("id", 0)) >> 4, "name": names[int(x.get("id", 0)) >> 4], "pct": int(_f(x.get("state"), 0) or 0)}
+                for x in duct["parts"] if int(x.get("id", 0)) >> 4 in names]
+        modes = [{"id": m.get("modeId"), "name": AIR_MODES[m.get("modeId")]} for m in duct.get("modeList") or []
+                 if m.get("modeId") in AIR_MODES and int(duct.get("modeVisable", 0xFF) or 0) >> int(m.get("modeId")) & 1]
+    else:
+        keys = {1: "cooling_fan_speed"} if printer in BED_SLINGER else {1: "cooling_fan_speed", 2: "big_fan1_speed", 3: "big_fan2_speed"}
+        fans = [{"id": i, "name": names[i], "pct": min(100, round((_f(p.get(k), 0) or 0) / 15 * 10) * 10)} for i, k in keys.items()]
+        modes = []
+    return {"heat": heat, "fans": fans, "air_modes": modes, "air_mode": duct.get("modeCur") if modes else None,
+            "speed": int(_f(p.get("spd_lvl"), 0) or 0), "dry": {m: v[:4] for m, v in DRY_PRESETS.items()}}
 
 
 # printers without an enclosure, and the ones whose AMS is an AMS lite
@@ -629,12 +675,52 @@ def _home_z(p: dict) -> bool:
     return hf == 0 or bool(hf >> 2 & 1)
 
 
-def _fun_bit(p: dict, bit: int) -> bool:
-    """A capability bit of the printer's "fun" (hex) field, as Bambu Studio reads it."""
+def _fun_bit(p: dict, bit: int, key: str = "fun") -> bool:
+    """A capability bit of the printer's "fun" / "fun2" (hex) field, as Bambu Studio reads it."""
     try:
-        return bool(int(str(p.get("fun")), 16) >> bit & 1) if p.get("fun") else False
+        return bool(int(str(p.get(key)), 16) >> bit & 1) if p.get(key) else False
     except ValueError:
         return False
+
+
+def _can_dry(p: dict, unit: dict) -> bool:
+    """The AMS can dry from afar: the printer says so ("fun2" bit 5), the unit has a heater (AMS 2 Pro, AMS HT:
+    they report dry_setting)."""
+    return _fun_bit(p, 5, "fun2") and isinstance(unit.get("dry_setting"), dict)
+
+
+# drying in the AMS per material, after Bambu Lab's filament profiles: °C in an AMS 2 Pro and in an AMS HT, hours in
+# each, and the softening point (sent along as the cooling temperature, as Bambu Studio does)
+DRY_PRESETS = {
+    "PLA": (45, 45, 12, 12, 50), "PETG": (65, 65, 12, 12, 60), "PET": (65, 65, 12, 12, 60),
+    "ABS": (65, 80, 12, 8, 80), "ASA": (65, 80, 12, 8, 85), "HIPS": (65, 80, 12, 12, 80),
+    "TPU": (65, 75, 12, 18, 50), "PA": (65, 85, 12, 12, 150), "PC": (65, 80, 12, 8, 90), "PVA": (65, 85, 12, 18, 75),
+}
+DRY_MAX = {False: 65, True: 85}       # AMS 2 Pro, AMS HT
+
+
+def dry_preset(material: str, ht: bool) -> dict:
+    m = (material or "").upper().split("-")[0].split(" ")[0]
+    m = "PA" if m.startswith("PA") else m
+    t2, tht, h2, hht, soft = DRY_PRESETS.get(m, (45, 45, 8, 8, 50))
+    return {"temp": tht if ht else t2, "hours": hht if ht else h2, "soft": soft, "max": DRY_MAX[ht]}
+
+
+# a spool for an AMS slot that has no Bambu Lab tag: the filament as the printer knows it. Bambu Lab's generic
+# profiles (their filament ids) and nozzle ranges
+GENERIC = {"PLA": ("GFL99", 190, 240), "PETG": ("GFG99", 220, 260), "PET": ("GFG99", 220, 260),
+           "ABS": ("GFB99", 240, 280), "ASA": ("GFB98", 240, 280), "HIPS": ("GFS98", 220, 270),
+           "TPU": ("GFU99", 200, 250), "PA": ("GFN99", 260, 300), "PC": ("GFC99", 260, 290), "PVA": ("GFS99", 190, 240)}
+
+
+def filament_setting(material: str, hex_: str, material_id: str = "") -> dict:
+    """What "ams_filament_setting" needs for a spool: type, filament id, color (RRGGBBAA), nozzle range."""
+    m = (material or "PLA").upper()
+    m = "PA" if m.startswith("PA") else m
+    fid, lo, hi = GENERIC.get(m, GENERIC["PLA"])
+    return {"tray_type": m if m in GENERIC else "PLA", "tray_info_idx": material_id or fid,
+            "tray_color": ((hex_ or "#FFFFFF").lstrip("#")[:6].upper() or "FFFFFF") + "FF",
+            "nozzle_temp_min": lo, "nozzle_temp_max": hi}
 # no temperature sensor in the chamber: they send a fixed 5 °C
 NO_CHAMBER_SENSOR = ("A1", "A1 mini", "P1P", "P1S")
 
@@ -916,16 +1002,98 @@ class BambuThread(threading.Thread):
         with developer mode) answers "failed" / "mqtt message verify failed": noted in state["locked"], the button then hides."""
         uid, tid = (gid, 0) if gid >= HT_BASE else (gid // 4, gid % 4)
         with self._lock:
-            p = self.raw.get("print") or {}
-            np = all(k in p for k in ("cfg", "fun", "aux", "stat")) or bool(int(_f(p.get("flag3"), 0) or 0) >> 9 & 1)
+            np = self._np(self.raw.get("print") or {})
         return self.request({"print": {"command": "ams_get_rfid", "ams_id": uid, "slot_id": tid}} if np else
                             {"print": {"command": "gcode_line", "param": f"M620 R{gid}\n"}})
+
+    def _np(self, p: dict) -> bool:
+        """Newer protocol: the report has cfg/fun/aux/stat, or bit 9 of flag3 (H2 series, newer A1/P1/X1 firmware)."""
+        return all(k in p for k in ("cfg", "fun", "aux", "stat")) or bool(int(_f(p.get("flag3"), 0) or 0) >> 9 & 1)
+
+    def control(self, action: str, a: dict) -> dict:
+        """Advanced control, with the commands Bambu Studio's device tab sends (JSON on newer firmware, G-code
+        before). action: pause/resume/stop, speed {level 1-4}, temp {part nozzle/bed/chamber, nozzle, value},
+        fan {fan 1-3, value 0-100}, airduct {mode}, extrude {nozzle, value -10/10}, load/unload {gid},
+        dry {ams, filament, temp, hours, soft}, dry_stop {ams}, slot_info {gid, + filament_setting()}."""
+        with self._lock:
+            p = dict(self.raw.get("print") or {})
+        dev = p.get("device") or {}
+        np = self._np(p)
+        cmd = lambda **kw: self.request({"print": kw})
+        gcode = lambda g: self.request({"print": {"command": "gcode_line", "param": g}})
+        num = lambda k: int(float(a.get(k)))
+        if action in ("pause", "resume", "stop"):
+            return cmd(command=action, param="")
+        if action == "speed":
+            if num("level") not in (1, 2, 3, 4):
+                raise ValueError("Invalid request")
+            return cmd(command="print_speed", param=str(num("level")))
+        if action == "temp":
+            v, part = num("value"), a.get("part")
+            if not 0 <= v <= {"nozzle": 350, "bed": 120, "chamber": 65}.get(part, -1):
+                raise ValueError("Temperature out of range")
+            if part == "bed":
+                return cmd(command="set_bed_temp", temp=v) if _fun_bit(p, 39) else gcode(f"M140 S{v}\n")
+            if part == "chamber":
+                return cmd(command="set_ctt", ctt_val=v)
+            if len(((dev.get("extruder") or {}).get("info")) or []) > 1:
+                return cmd(command="set_nozzle_temp", extruder_index=num("nozzle"), target_temp=v)
+            return gcode(f"M104 S{v}\n")
+        if action == "fan":
+            f, v = num("fan"), num("value")
+            if f not in (1, 2, 3) or not 0 <= v <= 100:
+                raise ValueError("Invalid request")
+            v = v // 10 * 10
+            if np and (dev.get("airduct") or {}).get("parts"):
+                return cmd(command="set_fan", fan_index=f, speed=v)
+            return gcode(f"M106 P{f} S{int(v * 2.55)} \n")
+        if action == "airduct":
+            return cmd(command="set_airduct", modeId=num("mode"), submode=-1)
+        if action == "extrude":
+            v, n = num("value"), int(float(a.get("nozzle") or 0))
+            ext = ((dev.get("extruder") or {}).get("info")) or []
+            e = next((x for x in ext if int(x.get("id", 0)) == n), None)
+            cur = _temp(e.get("temp"))[0] if e else _f(p.get("nozzle_temper"), 0)
+            if v not in (-10, 10):
+                raise ValueError("Invalid request")
+            if (cur or 0) < 170:
+                raise ValueError("Heat the nozzle to at least 170° first")
+            return cmd(command="set_extrusion_length", extruder_index=n, length=v) if np else self.move_axis("E", v)
+        if action in ("load", "unload", "slot_info"):
+            gid = num("gid")
+            uid, tid = (gid, 0) if gid >= HT_BASE or gid >= 254 else (gid // 4, gid % 4)
+            tray = next((t for u in _units(p.get("ams") or {}) if int(_f(u.get("id"), -1)) == uid
+                         for t in u.get("tray") or [] if int(_f(t.get("id"), -1)) == tid), {})
+            mid = lambda t: (int(_f(t.get("nozzle_temp_min"), 0) or 0) + int(_f(t.get("nozzle_temp_max"), 0) or 0)) // 2 or 210
+            if action == "slot_info":
+                keys = ("tray_type", "tray_info_idx", "tray_color", "nozzle_temp_min", "nozzle_temp_max")
+                return cmd(command="ams_filament_setting", ams_id=uid, slot_id=tid, tray_id=254 if gid >= 254 else tid,
+                           setting_id="", **{k: a[k] for k in keys})
+            if gid >= 254:
+                raise ValueError("Only AMS slots")
+            if action == "load":
+                return cmd(command="ams_change_filament", ams_id=uid, target=gid, slot_id=tid, curr_temp=210, tar_temp=mid(tray))
+            return cmd(command="ams_change_filament", ams_id=uid, target=255, slot_id=255, curr_temp=mid(tray), tar_temp=mid(tray))
+        if action in ("dry", "dry_stop"):
+            uid = num("ams")
+            unit = next((u for u in _units(p.get("ams") or {}) if int(_f(u.get("id"), -1)) == uid), None)
+            if not unit or not _can_dry(p, unit):
+                raise ValueError("This AMS cannot dry")
+            if action == "dry_stop":
+                return cmd(command="ams_filament_drying", ams_id=uid, mode=0, filament="", temp=0, duration=0, humidity=0,
+                           rotate_tray=False, cooling_temp=0, close_power_conflict=False)
+            t, h = num("temp"), num("hours")
+            if not 35 <= t <= DRY_MAX[uid >= HT_BASE] or not 1 <= h <= 24:
+                raise ValueError("Temperature out of range")
+            return cmd(command="ams_filament_drying", ams_id=uid, mode=1, filament=str(a.get("filament") or "PLA"), temp=t,
+                       duration=h, humidity=0, rotate_tray=False, cooling_temp=num("soft"), close_power_conflict=False)
+        raise ValueError("Invalid request")
 
     def move_axis(self, axis: str, step: float, speed: int = 900) -> dict:
         """Move an axis as the device tab of Bambu Studio does (DevAxis::Ctrl_Axis). The bed: Z, -10/-1 up, 1/10 down.
         Printers with "fun" bit 38 take the JSON command "xyz_ctrl" (direction, mode 1 = 10 mm, 0 = 1 mm), the others
         relative G-code with the soft limits on. Y and Z are turned round on printers that are not CoreXY (A1)."""
-        if axis not in ("X", "Y", "Z"):
+        if axis not in ("X", "Y", "Z", "E"):
             raise ValueError("Unknown axis")
         with self._lock:
             p = dict(self.raw.get("print") or {})
@@ -1100,6 +1268,7 @@ class BambuThread(threading.Thread):
             pwr = [_own_power(u) for u in _units(a)]
             # drying: on/off and the time left in steps of 5 minutes (not every minute: each change redraws the slots)
             pwr += [(d["min"] + 4) // 5 if (d := _drying(u)) else 0 for u in _units(a)]
+            pwr += sorted(_loaded(pr))       # the slot whose filament sits in a nozzle (load/unload)
         if bits != self._bits:
             log.debug("AMS bits (exist, read done, reading, bambu): %s", bits)
         if bits != self._bits and self._bits is not None and self._mqtt is not None:
