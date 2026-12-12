@@ -2479,7 +2479,7 @@ function openCtl(pid) {
     return `<div class="dtile ctltile"><span class="dlab">${esc(tr(h.label))}</span>${cold ? `<small class="sub">${esc(L("at least {0}", fmtT(170)))}</small>` : ""}<span class="ctlpair">${b(-10, "up", L("Retract 10 mm"))}${b(10, "dn", L("Extrude 10 mm"))}</span></div>`;
   }).join("");
   const sec = (t, h, cls = "") => h ? `<h4 class="ctlh">${esc(t)}</h4>${cls ? `<div class="${cls}">${h}</div>` : h}` : "";
-  ask(`<div class="ctldlg" data-printer="${esc(p.id)}">${sec(L("Temperatures"), heat, "ctltiles")}${sec(L("Fans"), air + (fans ? `<div class="ctltiles">${fans}</div>` : ""))}${sec(L("Axes"), axes)}${sec(L("Extruder"), ext, "ctltiles")}</div>`,
+  ask(`<div class="ctldlg" data-printer="${esc(p.id)}">${sec(L("Temperatures"), heat, "ctltiles temps")}${sec(L("Fans"), air + (fans ? `<div class="ctltiles">${fans}</div>` : ""))}${sec(L("Axes"), axes)}${sec(L("Extruder"), ext, "ctltiles")}</div>`,
     { block: true, noCancel: true, cls: "ctlwide", title: `${L("Control")} · ${p.printer_name || p.model || ""}`, ok: L("Done") });
 }
 // while printing: pause or resume, cancel, the speed level
