@@ -2777,7 +2777,7 @@ function drawToday() {
   const pt = overview.prints_today || 0, ut = overview.used_today || {};
   const usedTxt = [gText(ut.grams || 0), ut.cost != null ? money(ut.cost) : ""].filter(Boolean).join(SEP);
   const on = todayOn;
-  // #173: humidity too high in a storage or an AMS (replaces the yellow note under the bar while this hint is on)
+  // #173: humidity too high in a storage or an AMS
   const cl = overview?.ha?.climate || {};
   const humid = on("humid") ? [
     ...CABS().filter((c) => cl[c.key]?.hum != null && cl[c.key].hum >= cl[c.key].max_hum)
@@ -3155,7 +3155,7 @@ async function tidyStart(cab = SORT.cab || "") {
   const rowsOf = (k) => (k ? cabs.filter((c) => c.key === k) : cabs).some((c) => c.line_rows);
   const st = { cab, by: TIDY_HOW.by || "color", groups: new Set(TIDY_HOW.groups || []), gap: !!TIDY_HOW.gap, rows: rowsOf(cab),
     hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
-  const tgl = (k, on, label, sub = "", off = false) => `<label class="tgl${off ? " off" : ""}"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}${off ? " disabled" : ""}><span class="tglui" aria-hidden="true"></span><span>${esc(label)}${sub ? `<br><span class="sub">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.slice(1))}` : esc(sub)}</span>` : ""}</span></label>`;
+  const tgl = (k, on, label, sub = "", off = false, help = "") => `<label class="tgl${off ? " off" : ""}"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}${off ? " disabled" : ""}><span class="tglui" aria-hidden="true"></span><span>${help ? withI(esc(label), ihelp(help)) : esc(label)}${sub ? `<br><span class="sub">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.slice(1))}` : esc(sub)}</span>` : ""}</span></label>`;
   // small pictures of the two ways: framed groups with a name, the dots inside carry B / M (Basic, Matte)
   const grp = (name, cols) => `<span class="thgrp"><small>${esc(name) || "&nbsp;"}</small><span>${cols.map(([c, t]) => `<i style="background:${c}${t ? `;color:${textOn(c)}` : ""}">${t || ""}</i>`).join("")}</span></span>`;
   const dots = (...g) => `<span class="thdots" aria-hidden="true">${g.join("")}</span>`;
@@ -3295,7 +3295,8 @@ async function tidyStart(cab = SORT.cab || "") {
         <button type="button" class="thcard wide${st.by === "mix" ? " on" : ""}" data-thby="mix">${pic.mix}
           <b>${L("By color, all mixed")}</b><span class="sub">${L("Mixes everything, lines and materials: PLA Red, PETG Red and ABS Red stand together. Only the color counts.")}</span></button>
       </div>
-      ${st.by !== "line" && looks.length ? `<h4>${withI(L("As a block of their own"), ihelp(L("Example with Translucent chosen: first all plain PLA colors from white to purple, then all PLA Translucent colors from white to purple. Not chosen: Translucent Red stands with the reds, next to Basic Red and Matte Red. Choose the looks you look for as a group in the storage.")))}</h4><p class="sub">${L("Chosen looks, e.g. Translucent, don't stand between the plain colors but together as a block of their own behind them, there too by color. Others stand with their color.")}</p>
+      ${st.by !== "line" && looks.length ? `<h4>${withI(L("As a block of their own"), ihelp(st.by === "mix" ? L("Example with Translucent chosen: first all plain colors from white to purple, whatever the material, then all Translucent colors from white to purple. Not chosen: PLA Translucent Red stands with the reds, next to PLA Red and PETG Red. Choose the looks you look for as a group in the storage.")
+        : L("Example with Translucent chosen: first all plain PLA colors from white to purple, then all PLA Translucent colors from white to purple. Not chosen: Translucent Red stands with the reds, next to Basic Red and Matte Red. Choose the looks you look for as a group in the storage.")))}</h4><p class="sub">${L("Chosen looks, e.g. Translucent, don't stand between the plain colors but together as a block of their own behind them, there too by color. Others stand with their color.")}</p>
         <div class="thlooks">${looks.map(([k, t, n]) => `<button type="button" class="chipbtn${st.groups.has(k) ? " on" : ""}" data-thlook="${k}" aria-pressed="${st.groups.has(k)}">${st.groups.has(k) ? "✓ " : ""}${esc(t)} <span class="sub">${n}</span></button>`).join("")}</div>` : ""}
       <h4>${L("Colors")}</h4><div class="seg on-always" role="group">
         <button type="button" data-thhue="1" class="${st.hue ? "on" : ""}">${L("By color family")}</button><button type="button" data-thhue="0" class="${st.hue ? "" : "on"}">${L("By Bambu number")}</button></div>
@@ -3305,10 +3306,16 @@ async function tidyStart(cab = SORT.cab || "") {
       <h4>${L("Room")}</h4>
       ${tgl("rows", st.rows, st.by !== "line" ? L("Each block starts on a new level") : L("Each line starts on a new level"),
         oneBlk ? (st.by === "line" ? L("Only one line here, nothing to separate.") : looks.length ? L("Only one block here. Choose a look above as a block of its own.") : L("Only one block here, nothing to separate."))
-          : st.rows !== rowsOf(st.cab) ? "!" + L("Differs from the storage's setting: only for this time.") : L("As set in the storage."), oneBlk)}
-      ${tgl("gap", st.gap, st.by !== "line" ? L("A free slot after each block") : L("A free slot after each line"), L("Room for the next new color."), oneBlk)}
-      ${waiting ? tgl("res", st.res, Lp(waiting, "Sort in {0} spool from the reserve", "Sort in {0} spools from the reserve"), L("Colors that have no place in the storage yet.")) : ""}
-      ${onOrder ? tgl("orders", st.orders, Lp(onOrder, "Keep a slot for {0} ordered color", "Keep slots for {0} ordered colors"), L("Colors on the way that have no place yet: their slot stays free.")) : ""}
+          : st.rows !== rowsOf(st.cab) ? "!" + L("Differs from the storage's setting: only for this time.") : L("As set in the storage."), oneBlk,
+        st.by !== "line" ? L("Each block starts at the left of a new level; the rest of the level before stays empty. Blocks are easier to find, but it needs more slots.")
+          : L("Each line starts at the left of a new level; the rest of the level before stays empty. Lines are easier to find, but it needs more slots."))}
+      ${tgl("gap", st.gap, st.by !== "line" ? L("A free slot after each block") : L("A free slot after each line"), L("Room for the next new color."), oneBlk,
+        st.by !== "line" ? L("One slot stays empty after each block. A new color then fits in right there, without moving the spools behind it.")
+          : L("One slot stays empty after each line. A new color of that line then fits in right there, without moving the spools behind it."))}
+      ${waiting ? tgl("res", st.res, Lp(waiting, "Sort in {0} spool from the reserve", "Sort in {0} spools from the reserve"), L("Colors that have no place in the storage yet."), false,
+        L("Spools from the reserve get a slot in the storage, in their place by color. Off: they stay in the reserve and only the storage is sorted.")) : ""}
+      ${onOrder ? tgl("orders", st.orders, Lp(onOrder, "Keep a slot for {0} ordered color", "Keep slots for {0} ordered colors"), L("Colors on the way that have no place yet: their slot stays free."), false,
+        L("Ordered colors get their slot kept free now, so they go straight in when they arrive. Off: the suggestion leaves them out.")) : ""}
       ${nLocked ? `<p class="sub">${withI(esc(Lp(nLocked, "{0} locked slot stays as it is.", "{0} locked slots stay as they are.")), ihelp(L("Should a spool keep its slot when tidying up? Lock its slot: tap the spool, then “…” › Lock slot. In the preview you can also select it and tap “Lock slot”.")))}</p>` : ""}
     </div>`;
   };
@@ -7534,11 +7541,10 @@ function climChip(key) {
   return ` <span class="climchip ${warn ? "warn" : ""}">${c.temp != null ? fmtT1(c.temp) : ""}${c.temp != null && c.hum != null ? " · " : ""}${c.hum != null ? fmt1(c.hum) + " %" : ""}</span>`;
 }
 let lastClimWarn = "";
+// humidity too high in a storage: a beep and a short message when it starts (the hint itself is a chip under "Today")
 function drawClimWarn() {
-  const cl = overview?.ha?.climate || {}, el = $("#climwarn");
+  const cl = overview?.ha?.climate || {};
   const bad = CABS().filter((c) => cl[c.key]?.hum != null && cl[c.key].hum >= cl[c.key].max_hum);
-  el.hidden = !bad.length || todayOn("humid");     // #173: with the hint in the "Today" bar the note below it is not needed
-  el.innerHTML = bad.map((c) => L("{0}: {1} % humidity (limit {2} %) – check the desiccant.", esc(cabTitle(c.key)), fmt1(cl[c.key].hum), cl[c.key].max_hum)).join("<br>");
   const sig = bad.map((c) => c.key).join();
   if (sig && sig !== lastClimWarn) { alertBeep(); toast(L("Humidity in storage too high")); }
   lastClimWarn = sig;
