@@ -1310,7 +1310,8 @@ def line_info() -> dict:
     return _LINE_INFO
 
 
-def recent_events(conn: sqlite3.Connection, limit: int = 30) -> list:
+def recent_events(conn: sqlite3.Connection, limit: int = 300) -> list:
+    """The latest history entries (enough that a big rearrangement still fits, the page shows it as one entry)."""
     return [dict(r) for r in conn.execute(
         "SELECT e.*, p.color_name, p.name_en, p.name_de, p.hex, p.colors, s.is_refill, l.name AS line FROM events e "
         "LEFT JOIN spools s ON s.id = e.spool_id LEFT JOIN products p ON p.id = s.product_id "

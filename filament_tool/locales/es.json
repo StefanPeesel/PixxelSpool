@@ -1889,6 +1889,7 @@
  "Storage full → reserve": "Almacén lleno → reserva",
  "Storage full: {0} ({1}) goes into the reserve {2}, {3} becomes free.": "Almacén lleno: {0} ({1}) pasa a la reserva {2}, {3} queda libre.",
  "Storage name": "Nombre del almacén",
+ "Storage rearranged": "Almacén reordenado",
  "Storage slot": "Posición",
  "Storage slots": "Ubicaciones",
  "Storage space": "Espacio de almacenamiento",

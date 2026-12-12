@@ -1889,6 +1889,7 @@
  "Storage full → reserve": "Lager voll → Reserve",
  "Storage full: {0} ({1}) goes into the reserve {2}, {3} becomes free.": "Lager voll: {0} ({1}) kommt in die Reserve {2}, {3} wird frei.",
  "Storage name": "Lagername",
+ "Storage rearranged": "Lager umsortiert",
  "Storage slot": "Platz",
  "Storage slots": "Lagerplätze",
  "Storage space": "Speicherplatz",

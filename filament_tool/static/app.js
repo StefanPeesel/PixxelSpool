@@ -3039,7 +3039,8 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-thset]")) tidyStart(SORT.cab || "");
   if (e.target.closest("[data-thhold]")) tidyHoldSel();
   if (e.target.closest("[data-thlock]")) tidyLockSel();
-  const ab = e.target.closest("[data-thab]"); if (ab) { SORT.before = ab.dataset.thab === "1"; SORT.sel = null; refresh().then(drawSortBar); }
+  // "Before" / "After": the storage crossfades from one to the other (switchTheme: without view transitions it just switches)
+  const ab = e.target.closest("[data-thab]"); if (ab && SORT.before !== (ab.dataset.thab === "1")) { SORT.before = ab.dataset.thab === "1"; SORT.sel = null; switchTheme(() => refresh().then(drawSortBar)); }
 });
 document.addEventListener("change", (e) => {
   if (e.target.closest("[data-tidycab]")) SORT.cab = e.target.value;
@@ -4209,12 +4210,28 @@ function logDay(ts) {
   const days = Math.round((t - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
   return days === 0 ? L("Today") : days === 1 ? L("Yesterday") : d.toLocaleDateString(LOCALE, { weekday: "short" }) + " " + fmtDayShort(d);
 }
+// a big rearrangement (tidying up, sorting): at least this many moves, each within 3 minutes of the next, are one entry
+const LOG_BATCH = 5, LOG_MOVES = new Set(["moved", "swapped", "to_reserve", "to_live"]);
+let logBatches = [];
 async function drawLog() {
-  const ev = (await api("api/events/recent")).slice(0, +(SET().log_rows ?? 5) || 5);
+  const all = await api("api/events/recent"), items = [], at = (e) => new Date(e.ts.replace(" ", "T")).getTime();
+  for (let i = 0; i < all.length;) {
+    let j = i;
+    if (LOG_MOVES.has(all[i].action)) while (j + 1 < all.length && LOG_MOVES.has(all[j + 1].action) && at(all[j]) - at(all[j + 1]) <= 180000) j++;
+    if (j - i + 1 >= LOG_BATCH) { items.push({ batch: all.slice(i, j + 1), ts: all[i].ts }); i = j + 1; } else items.push(all[i++]);
+  }
+  const ev = items.slice(0, +(SET().log_rows ?? 5) || 5);
+  logBatches = ev.filter((e) => e.batch).map((e) => e.batch);
   // one card per day; a row is one line (wraps on a phone), a wide screen shows several columns
   const days = [];
   ev.forEach((e) => { const d = logDay(e.ts); if (days.at(-1)?.d !== d) days.push({ d, ev: [] }); days.at(-1).ev.push(e); });
   const row = (e) => {
+    if (e.batch) {      // the rearrangement: how many moved, from when to when; a tap lists them
+      const b = e.batch, t0 = fmtTime(new Date(b.at(-1).ts.replace(" ", "T"))), t1 = fmtTime(new Date(b[0].ts.replace(" ", "T")));
+      return `<li class="logrow logbatch" data-logbatch="${logBatches.indexOf(b)}"><span class="logsw logico k-move"><svg viewBox="0 0 24 24" aria-hidden="true">${ACTION_ICO.move}</svg></span>
+        <span class="logtxt"><span class="logname">${esc(L("Storage rearranged"))}</span><span class="logsub"><span class="logact k-move">${esc(Lp(b.length, "{0} spool moved", "{0} spools moved"))}</span></span></span>
+        <time class="logtime">${esc(t0 === t1 ? t1 : `${t0}–${t1}`)}</time></li>`;
+    }
     const kind = ACTION_KIND[e.action] || "info";
     const detail = e.detail ? tr(e.detail).replace(/\s*->\s*/g, " → ") : "";
     const name = e.color_name ? `${esc(e.line)} ${esc(cname(e))}` : esc(detail || "–");
@@ -4228,6 +4245,21 @@ async function drawLog() {
   $("#log").querySelectorAll("[data-logspool]").forEach((li) => (li.onclick = async () => {
     try { showSpool(await api(`api/spools/${li.dataset.logspool}`)); } catch (err) { toast(err.message); }
   }));
+  $("#log").querySelectorAll("[data-logbatch]").forEach((li) => (li.onclick = () => logBatchShow(logBatches[+li.dataset.logbatch])));
+}
+// the moves of a rearrangement in the order they were made; a tap on one shows its spool
+async function logBatchShow(b) {
+  if (!b) return;
+  const list = [...b].reverse();
+  const html = `<ul class="logbatchlist">${list.map((e) => `<li${e.spool_id && e.color_name ? ` data-lbspool="${e.spool_id}"` : ""}>${e.color_name ? sw(e) : ""}<span class="grow"><b>${esc(e.line || "")}</b> ${esc(e.color_name ? cname(e) : "")}
+    <span class="sub">${esc(L(ACTION_LABEL[e.action] || e.action))}${e.detail ? " · " + esc(tr(e.detail).replace(/\s*->\s*/g, " → ")) : ""}</span></span>
+    <time>${esc(fmtTime(new Date(e.ts.replace(" ", "T"))))}</time></li>`).join("")}</ul>`;
+  const open = (ev) => { const li = ev.target.closest?.(".logbatchlist [data-lbspool]"); if (!li) return;
+    document.querySelector(".dlgwrap [data-cancel], .dlgwrap .actions button")?.click();
+    api(`api/spools/${li.dataset.lbspool}`).then(showSpool, (err) => toast(err.message)); };
+  document.addEventListener("click", open);
+  await ask(html, { block: true, title: `${L("Storage rearranged")} · ${Lp(b.length, "{0} spool moved", "{0} spools moved")}`, ok: L("Close"), noCancel: true });
+  document.removeEventListener("click", open);
 }
 
 // ------------------------------------------------------------ side panel
@@ -6013,7 +6045,8 @@ function applyTheme() {
   if (t === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
   document.querySelectorAll("[data-theme-opt]").forEach((b) => b.classList.toggle("on", b.dataset.themeOpt === t));
 }
-// crossfade between light and dark instead of a hard switch (browsers without view transitions just switch)
+// crossfade instead of a hard switch: light and dark, "Before" and "After" when tidying up (browsers without view
+// transitions just switch)
 function switchTheme(fn) {
   if (!document.startViewTransition || calmOn()) return fn();
   document.startViewTransition(fn);
