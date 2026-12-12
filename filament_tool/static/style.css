@@ -2947,6 +2947,17 @@ aside#panel details.serial { margin: -4px 0 4px; }
     padding: 16px 16px calc(16px + var(--sa-bottom)); transform: translateY(40px); }
 }
 .dlg.detsheet .psedit:empty { display: none; }
+/* computer: the print card in two columns, the picture or the print in 3D big on the left (it stays while the right
+   side scrolls); the "Print again" dialog a little wider */
+@media (min-width: 1000px) {
+  .dlg.detsheet.printsheet:has(.psbody > .pshot) { width: min(980px, calc(100vw - 80px)); }
+  .printsheet .psbody:has(> .pshot) { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr); gap: 22px; align-items: start; }
+  .printsheet .psbody > .pshot { position: sticky; top: 0; margin: 0; }
+  .printsheet .psbody > .pshot img { max-width: none; }
+  .printsheet .psbody > .pshot .v3d { aspect-ratio: 1; max-height: 70vh; }
+  .dlg.askdlg.reprintdlg { width: min(600px, calc(100vw - 80px)); }
+  .reprint .pshot img { max-width: 280px; }
+}
 .dlg.detsheet .psedit .ueditor { margin: 0 0 12px; }
 .dlist .drow.pprojrow > dd { gap: 6px; }
 .dlist .drow.pprojrow input { flex: 1 1 auto; min-width: 0; max-width: 220px; font: inherit; font-size: 14px; padding: 5px 10px; border-radius: 8px;

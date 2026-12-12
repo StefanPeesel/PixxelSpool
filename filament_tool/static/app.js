@@ -9256,9 +9256,9 @@ function drawPrintSheet() {
   ps.el.querySelector(".dlg").innerHTML = `<button class="sheetx" data-ps="close" aria-label="${esc(L("Close"))}">×</button>
     ${detHead(printIcon(p), esc(p.name || L("Print job")), [p.printer, dateTimeShort(p.ts)].filter(Boolean).map(esc).join(" · "))}
     ${detMain(main, more)}
-    ${p.archive ? shot3d(p.name || L("Print job"), p.thumb ? `api/prints/${p.id}/thumb?big=1` : `api/archive/${p.archive}/thumb?plate=${p.plate || 0}&big=1`)
+    <div class="psbody">${p.archive ? shot3d(p.name || L("Print job"), p.thumb ? `api/prints/${p.id}/thumb?big=1` : `api/archive/${p.archive}/thumb?plate=${p.plate || 0}&big=1`)
       : p.thumb ? `<div class="pshot"><img src="api/prints/${p.id}/thumb?big=1" alt="${esc(p.name || L("Print job"))}"></div>` : ""}
-    <div class="psedit"></div>
+    <div class="psinfo"><div class="psedit"></div>
     ${detTiles(detTile(L("Usage"), p.grams ? gkg(p.grams) : "–"),
       detTile(L("Costs"), p.cost != null ? money(p.cost) : "–", { foot: p.cost == null && p.grams ? esc(L("no price")) : "" }))}
     ${detList([
@@ -9267,7 +9267,7 @@ function drawPrintSheet() {
         <datalist id="projnames">${names.map((n) => `<option value="${esc(n)}">`).join("")}</datalist><button class="small" data-ps="project">${L("Save")}</button></dd></div>`,
     ])}
     ${rows.length ? `${p.note === "hand" ? `<p class="sub dnote">${L("Amounts entered by hand.")}</p>` : p.note === "copy" ? `<p class="sub dnote">${L("The print file could not be read: amounts taken from an earlier print of the same file.")}</p>` : ""}${detList(fil)}`
-      : `<p class="sub dnote">${esc(L("No amounts were read from the print file, so usage and cost are unknown."))}</p>`}`;
+      : `<p class="sub dnote">${esc(L("No amounts were read from the print file, so usage and cost are unknown."))}</p>`}</div></div>`;
   if (p.archive) bind3d(ps.el.querySelector(".pshot"), ps, `api/archive/${p.archive}/toolpath?plate=${p.plate || 0}`);
 }
 // after a change: the print as stored now (amounts, cost), and the row in the list behind the card
