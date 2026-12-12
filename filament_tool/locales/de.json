@@ -809,12 +809,15 @@
  "It is back in the shop": "Sie ist wieder im Shop",
  "It is on your shopping list.": "Steht schon auf deiner Einkaufsliste.",
  "It magnifies, bends the light – and follows your finger.": "Er vergrößert, bricht das Licht – und folgt deinem Finger.",
+ "It no longer counts as stock. If it was your last spool of this color or you keep a minimum for it, the color appears in what to buy.": "Sie zählt nicht mehr zum Bestand. War es deine letzte Rolle dieser Farbe oder hast du dafür einen Mindestbestand, taucht die Farbe bei den Einkäufen auf.",
  "It opens there like an app. Where do you want to use it?": "Es öffnet sich dort wie eine App. Wo möchtest du es nutzen?",
  "It runs right in your Home Assistant, opens in the sidebar and is part of its backups. You can bring all your data along.": "PixxelSpool läuft jetzt auch direkt in Home Assistant, öffnet sich dort in der Seitenleiste und ist in den Sicherungen enthalten. Deine Daten nimmst du mit.",
  "It stays in the statistics and the history.": "In Statistik und Verlauf bleibt sie erhalten.",
  "It works at the same time as a reader on a cable.": "Er läuft parallel zum USB-Leser.",
  "Item no. (optional)": "Artikelnr. (optional)",
  "Its slot {0} becomes free for another spool.": "Ihr Platz {0} wird für eine andere Rolle frei.",
+ "Its slot {0} stays kept for this color: the next spool of it goes there again.": "Ihr Platz {0} bleibt für diese Farbe gesperrt: Die nächste Rolle dieser Farbe kommt wieder dorthin.",
+ "Its slot {0} stays kept for {1}: only spools of this line go there.": "Ihr Platz {0} bleibt für {1} gesperrt: Nur Rollen dieser Linie kommen dorthin.",
  "Jade White": "Jade-Weiß",
  "Japan": "Japan",
  "Just scanned: {0}": "Gerade erkannt: {0}",
@@ -2787,6 +2790,5 @@
  "“{0}” still holds {1} spools. Move them to another slot or check them out first, then the storage can be deleted.": "In „{0}“ liegen noch {1} Rollen. Leg sie erst auf einen anderen Platz oder markiere sie als leer, dann lässt sich das Lager löschen.",
  "… or create a new filament": "… oder neues Filament anlegen",
  "✓ connected": "✓ verbunden",
- "✓ ready": "✓ bereit",
- "It no longer counts as stock. If it was your last spool of this color or you keep a minimum for it, the color appears in what to buy.": "Sie zählt nicht mehr zum Bestand. War es deine letzte Rolle dieser Farbe oder hast du dafür einen Mindestbestand, taucht die Farbe bei den Einkäufen auf."
+ "✓ ready": "✓ bereit"
 }

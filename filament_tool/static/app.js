@@ -4101,7 +4101,12 @@ async function spoolAction(s, act, sure = false) {
     }
     // what "empty" does, before it happens (it can be undone right after, in the message at the bottom)
     if (act === "empty" && !await askConfirm(`<p>${esc(L("The spool then counts as used up:"))}</p><ul class="dlglist">
-        ${s.in_cabinet && s.slot_id ? `<li>${esc(L("Its slot {0} becomes free for another spool.", s.slot_id))}</li>` : ""}
+        ${s.in_cabinet && s.slot_id ? `<li>${esc((() => {
+          const lk = overview.slots.find((x) => x.id === s.slot_id)?.lock;      // a locked slot stays kept for its color or line
+          return !lk ? L("Its slot {0} becomes free for another spool.", s.slot_id)
+            : lk.product ? L("Its slot {0} stays kept for this color: the next spool of it goes there again.", s.slot_id)
+            : L("Its slot {0} stays kept for {1}: only spools of this line go there.", s.slot_id, lk.line || s.line);
+        })())}</li>` : ""}
         <li>${esc(L("It no longer counts as stock. If it was your last spool of this color or you keep a minimum for it, the color appears in what to buy."))}</li>
         <li>${esc(L("It stays in the statistics and the history."))}</li></ul>${emptyHint()}
         <span class="dlgnote">${esc(L("Right after, you can still undo it."))}</span>`,
