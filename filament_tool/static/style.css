@@ -3750,3 +3750,7 @@ body.tidyprev .slot.kept { filter: saturate(.85); }
 .spno:focus { outline: none; }
 .lockico.line { fill: none; }
 .dlg .dlgpick button .lockico { width: 14px; height: 14px; margin-right: 8px; opacity: .85; }
+body.lockview #cabs .slot:not(.lk) { opacity: .22; filter: saturate(.4); }
+body.lockview #cabs .slot.lk { outline: 3px solid var(--accent); outline-offset: -3px; }
+.menu #lockview.on::after { content: "✓"; position: absolute; right: 14px; top: 12px; color: var(--accent); font-weight: 700; }
+.menu #lockview { position: relative; }

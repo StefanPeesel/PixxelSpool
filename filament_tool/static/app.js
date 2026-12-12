@@ -2676,7 +2676,14 @@ function ordMenu(off) {
   m.hidden = off;
   if (!m.firstChild) m.innerHTML = `<button type="button" class="morebtn small" aria-haspopup="menu">${L("Arrange")} ▾</button><div class="menu" role="menu" hidden>
     <button type="button" id="tidymode" role="menuitem">${L("Reorder")} …<small>${L("PixxelSpool suggests a new order for the storage")}</small></button>
-    <button type="button" id="sortmode" role="menuitem">${L("Move")}<small>${DRAG.matches ? L("Drag spools to their new slot") : L("Tap a spool, then its new slot")}</small></button></div>`;
+    <button type="button" id="sortmode" role="menuitem">${L("Move")}<small>${DRAG.matches ? L("Drag spools to their new slot") : L("Tap a spool, then its new slot")}</small></button>
+    <button type="button" id="lockview" role="menuitemcheckbox" aria-checked="false">${L("Show locked slots")}<small>${L("Locked slots stand out, the others fade")}</small></button></div>`;
+}
+// Arrange › Show locked slots: the locked ones stand out, all others fade (until switched off again)
+function markLocks() {
+  const on = document.body.classList.contains("lockview");
+  document.querySelectorAll("#cabs .slot[data-slot]").forEach((e) => e.classList.toggle("lk", on && !!slotById(e.dataset.slot)?.lock));
+  const b = $("#lockview"); if (b) { b.setAttribute("aria-checked", on); b.classList.toggle("on", on); }
 }
 // one mode for arranging, the storage stays the work surface: 2 = preview, 3 = moving the spools, "move" = by hand
 const tidyMode = () => (SORT.on ? (SORT.target ? 2 : "move") : TIDY && TIDY_OPEN ? 3 : 0);
@@ -2762,6 +2769,13 @@ async function sortEnd(apply) {
   drawSortBar(); await refresh();
 }
 document.addEventListener("click", (e) => {
+  if (e.target.closest("#lockview")) {
+    const n = overview.slots.filter((x) => x.lock).length, on = !document.body.classList.contains("lockview");
+    if (on && !n) { toast(L("No slot is locked.")); return; }
+    document.body.classList.toggle("lockview", on); markLocks();
+    if (on) toast(Lp(n, "{0} slot is locked", "{0} slots are locked"), { label: L("Hide"), run: () => { document.body.classList.remove("lockview"); markLocks(); } });
+    return;
+  }
   if (e.target.closest("#sortmode")) {
     if (SORT.on) { sortEnd(false); return; }
     if (TIDY) return tidyOpen();
@@ -3273,7 +3287,7 @@ function drawStorage() {
   $("#ovhead .selbtn").hidden = cabClosed.has("overflow");
   markPick(); markSel();
   if (panel?.kind === "spool") highlight(panel.spool.slot_id, false, panel.spool.id);
-  fitCabs(); markBlocks(); markTidy();
+  fitCabs(); markBlocks(); markTidy(); markLocks();
 }
 // the preview of tidying up: where each block (a line, or a material with its look) starts and ends: every tile of a
 // block gets a frame in the block's color (six colors taking turns), its name is in the tooltip
