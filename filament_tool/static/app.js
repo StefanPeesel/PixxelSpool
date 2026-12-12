@@ -8213,11 +8213,26 @@ function drawPrinter() {
     if (opening) cam.open = !camOff();   // an unfolded card shows the camera, unless it was closed with its ×
     // the cards take their new height, the unfolded one fades its content in
     const before = new Map([...el.querySelectorAll(".pcard")].map((c) => [c.dataset.pid, c.getBoundingClientRect().height]));
+    // the light button goes with the open card: it fades out on the card that folds and in on the one that opens
+    const lamps = new Map([...el.querySelectorAll(".pcard")].map((c) => {
+      const lb = c.querySelector(":scope > .phead > .plight"), hr = c.querySelector(":scope > .phead").getBoundingClientRect(), r = lb?.getBoundingClientRect();
+      return [c.dataset.pid, lb && { node: lb, left: r.left - hr.left, top: r.top - hr.top }];
+    }));
     drawPrinter();
     el.querySelectorAll(".pcard").forEach((c) => {
       const h0 = before.get(c.dataset.pid); if (h0 == null) return;
       slideHeight(c, h0, c.getBoundingClientRect().height);
       if (opening && c.dataset.pid === id) fadeInParts([...c.querySelectorAll(":scope > .pcamslot, :scope > .pinfo")]);
+      if (CALM.matches) return;
+      const was = lamps.get(c.dataset.pid), now = c.querySelector(":scope > .phead > .plight"), head = c.querySelector(":scope > .phead");
+      const pop = [{ opacity: 0, transform: "scale(.6)" }, { opacity: 1, transform: "none" }];
+      if (now && !was) now.animate(pop, { duration: 260, delay: 60, easing: "cubic-bezier(.2,.8,.3,1)", fill: "backwards" });
+      else if (was && !now && head) {      // gone already: a copy at its old place fades out
+        const ghost = was.node; ghost.disabled = true; ghost.removeAttribute("data-light"); ghost.setAttribute("aria-hidden", "true");
+        Object.assign(ghost.style, { position: "absolute", left: was.left + "px", top: was.top + "px", margin: 0, pointerEvents: "none" });
+        head.append(ghost);
+        ghost.animate(pop.slice().reverse(), { duration: 200, easing: "ease-in", fill: "forwards" }).onfinish = () => ghost.remove();
+      }
     });
   }));
   // the tiles of a folded card open it, like its head

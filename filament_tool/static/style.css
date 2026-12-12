@@ -727,7 +727,7 @@ ul.compat .tag.ok { color: var(--ink); font-weight: 600; }
 
 /* printer card */
 .printer { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
-.printer .phead { display: flex; gap: 12px; align-items: center; }
+.printer .phead { display: flex; gap: 12px; align-items: center; position: relative; }   /* relative: the light fading out sits there for a moment */
 .printer .printerpic { width: 52px; height: 52px; flex: none; color: var(--ink); }
 .printer .phead b { font-size: 15px; }
 /* several printers: one tile per printer */
