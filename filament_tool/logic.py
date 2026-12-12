@@ -324,9 +324,10 @@ def _tidy_key(s: dict, how: dict) -> tuple:
     mats = list(dict.fromkeys(db.material(x) for x in db.LINE_ORDER))
     look = _look(s) if _look(s) in how.get("groups", ()) else ""
     col = _hue_key(s["hex"], s.get("name_en") or "") if by_hue is not False \
-        else (0, str(s["bambu_no"])[2:3], str(s["bambu_no"])) if s["bambu_no"] else (1, _hue_key(s["hex"], s.get("name_en") or ""))
-    # by Bambu number across the lines: the third digit is the color family (1 white/grey/black, 2 red/pink ... 8 brown),
-    # so the families stay together over the lines; other brands after the numbers
+        else (0, str(s["bambu_no"])[2:], str(s["bambu_no"])) if s["bambu_no"] else (1, _hue_key(s["hex"], s.get("name_en") or ""))
+    # by Bambu number across the lines: without the first two digits (the line) the number is the color family
+    # (1 white/grey/black, 2 red/pink ... 8 brown) and the color in it, so 10100, 11100 and 17100 (white) stand
+    # together; other brands after the numbers
     return ((mats.index(mat) if mat in mats else len(mats), mat), (TIDY_GROUPS.index(look) + 1) if look else 0, col,
             db.sort_key(s["line"], s["bambu_no"]), s["product_id"] or 0)
 

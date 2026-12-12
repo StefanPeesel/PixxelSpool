@@ -2885,7 +2885,7 @@ function tidyKeys(lineOrder) {
     },
     color: (x, hue, groups) => {     // _tidy_key with by = "color"
       const mat = tidyMat(x.line) || x.line, lk = lookOf(x), look = groups.has(lk) ? lk : "", h = tidyHue(x.hex, x.name_en || "");
-      const col = hue ? h : x.bambu_no ? [0, String(x.bambu_no).slice(2, 3), String(x.bambu_no)] : [1, h];
+      const col = hue ? h : x.bambu_no ? [0, String(x.bambu_no).slice(2), String(x.bambu_no)] : [1, h];
       return [[mats.includes(mat) ? mats.indexOf(mat) : mats.length, mat], look ? tidyLooks().findIndex((t) => t[0] === look) + 1 : 0, col, sortKey(x.line, x.bambu_no), x.product_id || 0];
     },
   };
