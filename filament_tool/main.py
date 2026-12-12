@@ -1425,7 +1425,7 @@ def archive_print(sha: str, payload: dict = Body(...)):
     name = base[:-len(".gcode.3mf")] if base.lower().endswith(".gcode.3mf") else base.rsplit(".", 1)[0]
     r = t.start_print(remote, name, pl["plate"], m1, m2, payload.get("bed_leveling") is not False, bool(payload.get("timelapse")))
     if not r["ok"]:
-        logging.getLogger("bambu").info("Printer refused to print %s: %s", remote, r["reason"])
+        logging.getLogger("bambu").warning("Printer refused to print %s: %s", remote, r["reason"])
         raise logic.InventoryError("The printer allows this only in LAN-only mode with developer mode" if r.get("locked")
                                    else "The printer refused the command")
     archive.touch(sha)

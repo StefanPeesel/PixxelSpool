@@ -1620,15 +1620,30 @@ class BambuThread(threading.Thread):
     def start_print(self, remote: str, name: str, plate: int, ams_mapping: list, ams_mapping2: list,
                     bed_leveling: bool = True, timelapse: bool = False) -> dict:
         """Print a file on the printer's SD card (remote: its path there), as Bambu Studio does in the LAN: plate,
-        the slot of each filament (see archive.mapping), bed leveling and timelapse. {"ok", "reason", "locked"}."""
+        the slot of each filament (see archive.mapping), bed leveling and timelapse. {"ok", "reason", "locked"}.
+        The A1 and P1 series take the file as file:///sdcard/…, the others (X1, H2 …) as ftp:///… (0500_4002
+        "unsupported file path or name" otherwise); the H2 series takes the calibration switches as 0/1. An error the
+        printer still shows (e.g. of a print that did not start) is cleared first, else it answers "ERROR STATE"."""
+        model = model_name(self._serial or "")
+        h2 = model.startswith("H2")
+        with self._lock:
+            err = int(_f((self.raw.get("print") or {}).get("print_error"), 0) or 0)
+        if err:
+            self.command({"print": {"sequence_id": "0", "command": "clean_print_error", "subtask_id": "", "print_error": err}})
+            self.command({"system": {"sequence_id": "0", "command": "uiop", "name": "print_error", "action": "close",
+                                     "source": 1, "type": "dialog", "err": "%08X" % err}})
+            time.sleep(1.5)
+        flag = (lambda v: int(bool(v))) if h2 else bool
         payload = {"print": {
-            "command": "project_file", "param": f"Metadata/plate_{int(plate)}.gcode", "url": "file:///sdcard" + remote,
+            "command": "project_file", "param": f"Metadata/plate_{int(plate)}.gcode",
+            "url": ("file:///sdcard" if model.startswith(("A1", "P1")) else "ftp://") + remote, "file": remote,
             "subtask_name": name, "project_id": "0", "profile_id": "0", "task_id": "0", "subtask_id": "0", "md5": "",
-            "bed_type": "auto", "bed_leveling": bool(bed_leveling), "timelapse": bool(timelapse), "flow_cali": True,
-            "vibration_cali": True, "layer_inspect": True,
+            "bed_type": "auto", "bed_leveling": flag(bed_leveling), "timelapse": bool(timelapse), "flow_cali": flag(True),
+            "vibration_cali": flag(True), "layer_inspect": flag(True),
             "use_ams": any(m >= 0 and m not in (254, 255) for m in ams_mapping),
             "ams_mapping": ams_mapping, "ams_mapping2": ams_mapping2}}
-        log.info("Printer %s: print %s, plate %d, slots %s", self.pid, remote, plate, ams_mapping)
+        log.info("Printer %s: print %s, plate %d, slots %s%s", self.pid, payload["print"]["url"], plate, ams_mapping,
+                 ", error %08X cleared first" % err if err else "")
         return self.request(payload, 8)
 
     def read_late(self, task: str) -> bool:
