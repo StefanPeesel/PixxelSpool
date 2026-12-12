@@ -1065,12 +1065,30 @@ def reserve_slot(conn: sqlite3.Connection, home: str, line: str = "") -> str:
     if line:
         order.sort(key=lambda r: -db.takes(r, line))     # stable: the order above stays within each group
     for r in order:
-        if conn.execute("SELECT 1 FROM slots WHERE id = ?", (db.overflow_id(r["key"]),)).fetchone():
-            return db.overflow_id(r["key"])
+        area = _reserve_area(conn, r["key"], line)
+        if area:
+            return area
     r = conn.execute("SELECT id FROM slots WHERE kind = 'overflow' ORDER BY cabinet, row LIMIT 1").fetchone()
     if r:
         return r["id"]
     raise InventoryError("There is no reserve yet. You can add one in the storage settings.")
+
+
+def _reserve_area(conn: sqlite3.Connection, key: str, line: str = "") -> Optional[str]:
+    """The area (box, shelf) of a reserve for a spare spool: the one that already holds the most spools of its line,
+    else the one with the fewest spools (the first one when equal). None when the reserve has no slots."""
+    areas = [r["id"] for r in conn.execute("SELECT id FROM slots WHERE kind = 'overflow' AND cabinet = ? ORDER BY row", (key,))]
+    if len(areas) <= 1:
+        return areas[0] if areas else None
+    q = ",".join("?" * len(areas))
+    n, same = {a: 0 for a in areas}, {a: 0 for a in areas}
+    for r in conn.execute("SELECT s.slot_id, l.name FROM spools s JOIN products p ON p.id = s.product_id JOIN lines l ON l.id = p.line_id "
+                          f"WHERE s.status != 'empty' AND s.slot_id IN ({q})", areas):
+        n[r[0]] += 1
+        same[r[0]] += r[1] == line
+    if line and any(same.values()):
+        return max(areas, key=lambda a: same[a])      # max keeps the first of equals
+    return min(areas, key=lambda a: n[a])
 
 
 def reserve_for(conn: sqlite3.Connection, line: str) -> str:
@@ -1222,6 +1240,8 @@ def handle_scan(conn: sqlite3.Connection, tag: dict, ask_order: bool = False) ->
         "SELECT id FROM spools WHERE product_id = ? AND tray_uid IS NULL AND status != 'empty' AND ams_slot IS NULL "
         "ORDER BY in_cabinet DESC, is_refill, id LIMIT 1", (product_id,)).fetchone()
     def link():
+        _LINKED[seed["id"]] = dict(conn.execute("SELECT tag_uid, weight_g, production, tag_json, received_at FROM spools WHERE id = ?",
+                                                (seed["id"],)).fetchone())      # for "No, it's a new spool" (unlink_new)
         _apply_tag(conn, seed["id"], tag)
         log(conn, seed["id"], "linked", f"Tag {tag['tray_uid'][:8]}")
         return {"kind": "linked", "tag": tag, "spool": get_spool(conn, seed["id"])}
@@ -1259,6 +1279,28 @@ def handle_scan(conn: sqlite3.Connection, tag: dict, ask_order: bool = False) ->
                          "full": not in_cab and cabinet_spool(conn, product_id) is None,
                          # not full: the free slots are kept for other colors or take other materials
                          "blocked": not in_cab and cabinet_spool(conn, product_id) is None and bool(free_cabinet_slots(conn))}}
+
+
+# spool id -> its tag fields before a scan linked it to an unscanned spool (gone after a restart)
+_LINKED: dict = {}
+
+
+def unlink_new(conn: sqlite3.Connection, spool_id: int, tag: dict) -> dict:
+    """A scan linked this tag to an unscanned spool, but the spool scanned is a new one: the old spool gets back its
+    state from before (no tag), the scanned one is stored as a new spool (see store_auto). Returns the new spool."""
+    s = get_spool(conn, spool_id)
+    last = conn.execute("SELECT action FROM events WHERE spool_id = ? ORDER BY id DESC LIMIT 1", (spool_id,)).fetchone()
+    if not tag.get("tray_uid") or s["tray_uid"] != tag["tray_uid"] or not last or last["action"] != "linked":
+        raise InventoryError("This spool was not just linked with that tag")
+    b = _LINKED.get(spool_id) or {"tag_uid": None, "weight_g": s["weight_g"], "production": s["production"], "tag_json": None,
+                                  "received_at": s["received_at"]}
+    conn.execute("UPDATE spools SET tray_uid = NULL, tag_uid = ?, weight_g = ?, production = ?, tag_json = ?, received_at = ?, "
+                 "updated_at = datetime('now', 'localtime') WHERE id = ?",
+                 (b["tag_uid"], b["weight_g"], b["production"], b["tag_json"], b["received_at"], spool_id))
+    log(conn, spool_id, "tag_released", tag["tray_uid"][:8])
+    new, _ = store_auto(conn, tag, s["product_id"])
+    _LINKED.pop(spool_id, None)
+    return new
 
 
 def _apply_tag(conn: sqlite3.Connection, spool_id: int, tag: dict) -> None:
@@ -1707,16 +1749,51 @@ def batch_preview(conn: sqlite3.Connection, tag: dict, before: list = ()) -> dic
     return r
 
 
+_TAG_FIELDS = ("tray_uid", "tag_uid", "weight_g", "production", "tag_json", "received_at")     # what _apply_tag sets
+
+
+def batch_discard(conn: sqlite3.Connection, items: list) -> dict:
+    """Undo a stored list ("Discard the scans", before anything was put away) as if it was never scanned. items:
+    batch_commit's results. New spools are deleted, spools of the stock linked now lose the tag again, spools stored
+    again are empty again. Only spools that still carry the scanned tag (changed meanwhile: left as they are)."""
+    out = {"deleted": 0, "unlinked": 0, "emptied": 0}
+    for x in items:
+        sp, b = x.get("spool") or {}, x.get("before")
+        row = conn.execute("SELECT * FROM spools WHERE id = ?", (sp.get("id"),)).fetchone()
+        if row is None or not row["tray_uid"] or row["tray_uid"] != sp.get("tray_uid"):
+            continue
+        if x.get("action") == "new":
+            delete_spool(conn, row["id"])
+            out["deleted"] += 1
+        elif x.get("action") == "linked" and b:
+            conn.execute("UPDATE spools SET " + ", ".join(f"{k} = ?" for k in _TAG_FIELDS) + ", updated_at = datetime('now','localtime') "
+                         "WHERE id = ?", (*(b.get(k) for k in _TAG_FIELDS), row["id"]))
+            log(conn, row["id"], "tag_released", f"Tag {row['tray_uid'][:8]}")
+            out["unlinked"] += 1
+        elif x.get("action") == "restored" and b and row["status"] != "empty":
+            conn.execute("UPDATE spools SET status = 'empty', slot_id = NULL, in_cabinet = 0, needs_return = ?, ams_slot = ?, "
+                         "empty_counted = ?, empty_ams = ?, manual_place = ?, updated_at = datetime('now','localtime') WHERE id = ?",
+                         (b.get("needs_return") or 0, b.get("ams_slot"), b.get("empty_counted"), b.get("empty_ams"),
+                          b.get("manual_place") or 0, row["id"]))
+            if b.get("empty_counted") if b.get("empty_counted") is not None else not row["is_refill"]:
+                _count_empty(conn, 1)       # as _unempty took it back
+            log(conn, row["id"], "empty", row["slot_id"] or "")
+            out["emptied"] += 1
+    return out
+
+
 def batch_commit(conn: sqlite3.Connection, tags: list, reserve: bool = False, from_order: bool = False,
                  restore: tuple = ()) -> list:
     """Store all collected spools, sorted by line and number so neighbours on the rods match.
     reserve: all new spools go to the reserve of their storage instead of a slot.
     from_order: spools of colors in an open order came with it (price and refill from there), else they are older stock.
     restore: tray uids of spools marked as empty that are stored again (the page asked), like new ones ("restored").
-    Returns the placement list sorted by slot."""
+    Returns the placement list sorted by slot; linked and restored spools carry "before" (for batch_discard)."""
     from . import insights
     results = []
     previews = [(t, batch_preview(conn, t)) for t in tags]
+    untagged = {r["id"]: dict(r) for r in conn.execute(        # spools of the stock that a scan may link now
+        "SELECT id, " + ", ".join(_TAG_FIELDS) + " FROM spools WHERE tray_uid IS NULL")}
 
     def order(item):
         r = item[1]
@@ -1744,13 +1821,16 @@ def batch_commit(conn: sqlite3.Connection, tags: list, reserve: bool = False, fr
             except InventoryError:          # no place at all: it stays marked as empty
                 results.append({"action": "known", "spool": sp})
                 continue
+            before = {k: sp[k] for k in ("needs_return", "ams_slot", "empty_counted", "empty_ams", "manual_place")}
             _unempty(conn, sp)
             conn.execute("UPDATE spools SET status = 'stored', slot_id = ?, in_cabinet = ?, needs_return = 0, ams_slot = NULL, "
                          "updated_at = datetime('now','localtime') WHERE id = ?", (slot, _check_target(conn, sp["product_id"], slot, sp["id"]), sp["id"]))
             log(conn, sp["id"], "put_back", slot)
-            results.append({"action": "restored", "spool": get_spool(conn, sp["id"])})
-        elif r["kind"] in ("linked", "known"):
-            results.append({"action": "linked" if r["kind"] == "linked" else "known", "spool": r["spool"]})
+            results.append({"action": "restored", "spool": get_spool(conn, sp["id"]), "before": before})
+        elif r["kind"] == "linked":
+            results.append({"action": "linked", "spool": r["spool"], "before": untagged.get(r["spool"]["id"])})
+        elif r["kind"] == "known":
+            results.append({"action": "known", "spool": r["spool"]})
         else:
             results.append({"action": "unknown", "tag": tag})
 

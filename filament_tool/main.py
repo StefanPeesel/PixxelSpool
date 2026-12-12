@@ -439,6 +439,7 @@ def broadcast(msg: dict) -> None:
 _batch: dict = {"active": False, "tags": [], "items": []}
 _BATCH_FILE = db.DATA_DIR / "batch.json"     # the spools scanned so far, so a restart does not lose them
 _batch_lock = threading.Lock()      # a scan and storing the list never at the same time
+_BATCH_UNDO = db.DATA_DIR / "batch-undo.json"     # the list stored last, to discard it from the preview (also after a restart)
 
 
 def _batch_save() -> None:
@@ -501,9 +502,12 @@ def _pname(pid: str) -> str:
     return bambu.name_of(pid) if _multi() else ""
 
 
-# reached: the furthest slot gone to (going back does not make the slots after it unchecked); uids: the unknown tags
-_audit: dict = {"active": False, "order": [], "idx": 0, "reached": 0, "seen": {}, "unknown": 0, "last": None, "skipped": [], "uids": []}
-_AUDIT_KEYS = ("active", "order", "idx", "reached", "seen", "unknown", "last", "skipped")
+# reached: the furthest slot gone to (going back does not make the slots after it unchecked); uids: the unknown tags;
+# free: spools lying on free slots, asked once at the end (None = not asked yet, "on" = scanning them, "done");
+# guess: an unknown tag that may belong to an unscanned spool on another slot, until the page answers
+_audit: dict = {"active": False, "order": [], "idx": 0, "reached": 0, "seen": {}, "unknown": 0, "last": None, "skipped": [], "uids": [],
+                "free": None, "guess": None}
+_AUDIT_KEYS = ("active", "order", "idx", "reached", "seen", "unknown", "last", "skipped", "free")
 
 
 def _audit_state() -> dict:
@@ -534,28 +538,44 @@ def _audit_load() -> None:
         return
     if isinstance(data, dict) and data.get("active") and isinstance(data.get("order"), list):
         _audit_fresh(True, data["order"])
-        _audit.update({k: data[k] for k in ("idx", "reached", "seen", "unknown", "skipped", "uids") if k in data})
+        _audit.update({k: data[k] for k in ("idx", "reached", "seen", "unknown", "skipped", "uids", "free") if k in data})
 
 
 def _audit_fresh(active: bool = False, order: list = ()) -> None:
-    _audit.update(active=active, order=list(order), idx=0, reached=0, seen={}, unknown=0, last=None, skipped=[], uids=[])
+    _audit.update(active=active, order=list(order), idx=0, reached=0, seen={}, unknown=0, last=None, skipped=[], uids=[],
+                  free=None, guess=None)
+
+
+def _audit_seeds(conn: sqlite3.Connection, tag: dict) -> list:
+    """Unscanned spools (in a place, not in the AMS) of the color a tag PixxelSpool doesn't know yet stands for."""
+    if tag.get("plain") or not tag.get("variant_id"):
+        return []
+    m = (conn.execute("SELECT product_id FROM tag_map WHERE variant_id = ?", (tag["variant_id"],)).fetchone()
+         or conn.execute("SELECT id AS product_id FROM products WHERE variant_id = ?", (tag["variant_id"],)).fetchone())
+    return [dict(r) for r in conn.execute(
+        "SELECT id, slot_id FROM spools WHERE product_id = ? AND tray_uid IS NULL AND status != 'empty' AND ams_slot IS NULL "
+        "AND slot_id IS NOT NULL ORDER BY in_cabinet DESC, is_refill, id", (m["product_id"],))] if m else []
+
+
+def _audit_apply(conn: sqlite3.Connection, spool_id: int, tag: dict):
+    """Link the tag to that spool (as a normal scan would do, only with the right spool)."""
+    logic._apply_tag(conn, spool_id, tag)
+    logic.log(conn, spool_id, "linked", f"Tag {tag['tray_uid'][:8]}")
+    return conn.execute(logic.SPOOL_SELECT + " WHERE s.id = ?", (spool_id,)).fetchone()
 
 
 def _audit_link(conn: sqlite3.Connection, tag: dict, here: Optional[str]):
     """A tag PixxelSpool doesn't know yet: an unscanned spool of its color is expected on this slot? Then it is that
-    one, the tag is linked to it (as a normal scan would do, only with the right spool)."""
-    if tag.get("plain") or not here or not tag.get("variant_id"):
-        return None
-    m = (conn.execute("SELECT product_id FROM tag_map WHERE variant_id = ?", (tag["variant_id"],)).fetchone()
-         or conn.execute("SELECT id AS product_id FROM products WHERE variant_id = ?", (tag["variant_id"],)).fetchone())
-    seed = m and conn.execute("SELECT id FROM spools WHERE product_id = ? AND slot_id = ? AND tray_uid IS NULL "
-                              "AND status != 'empty' AND ams_slot IS NULL ORDER BY is_refill, id LIMIT 1",
-                              (m["product_id"], here)).fetchone()
-    if not seed:
-        return None
-    logic._apply_tag(conn, seed["id"], tag)
-    logic.log(conn, seed["id"], "linked", f"Tag {tag['tray_uid'][:8]}")
-    return conn.execute(logic.SPOOL_SELECT + " WHERE s.id = ?", (seed["id"],)).fetchone()
+    one, the tag is linked to it. One on another slot only: the page asks whether it is that one (guess)."""
+    seeds = _audit_seeds(conn, tag) if here else []
+    seed = next((x for x in seeds if x["slot_id"] == here), None)
+    if seed:
+        return _audit_apply(conn, seed["id"], tag)
+    # asked once per tag: after "No" it is an unknown tag
+    other = next((x for x in seeds if str(x["id"]) not in _audit["seen"]), None) or (seeds[0] if seeds else None)
+    if other and tag.get("tray_uid") not in _audit["uids"]:
+        _audit["guess"] = {"tag": tag, "spool_id": other["id"], "found_at": here}
+    return None
 
 
 def _audit_rename(rename: dict) -> None:
@@ -577,30 +597,43 @@ def _audit_done(conn: sqlite3.Connection, slot: Optional[str]) -> bool:
     return bool(ids) and all(str(i) in _audit["seen"] for i in ids)
 
 
+def _audit_unknown(uid) -> None:
+    if uid not in _audit["uids"]:       # the same tag twice is still one unknown spool
+        _audit["uids"].append(uid)
+    _audit["unknown"] = len(_audit["uids"])
+
+
 def _audit_scan(tag: dict) -> None:
-    here = _audit["order"][_audit["idx"]] if _audit["order"] else None
+    free = _audit.get("free") == "on"        # spools from free slots: found, but on no slot of the walk
+    here = None if free else _audit["order"][_audit["idx"]] if _audit["order"] else None
+    if _audit.get("guess"):                  # a question left open: that tag counts as unknown, as before
+        _audit_unknown(_audit["guess"]["tag"].get("tray_uid"))
+        _audit["guess"] = None
+    guess = None
     with db.session() as conn:
         r = conn.execute(logic.SPOOL_SELECT + " WHERE s.tray_uid = ?", (tag.get("tray_uid"),)).fetchone()
-        linked = r is None and _audit_link(conn, tag, here)
+        linked = r is None and not free and _audit_link(conn, tag, here)
         r = r or linked
+        if r is None and _audit.get("guess"):
+            guess = dict(conn.execute(logic.SPOOL_SELECT + " WHERE s.id = ?", (_audit["guess"]["spool_id"],)).fetchone())
         nxt = _audit["idx"] + 1
-        if (r is not None and r["slot_id"] != here and nxt < len(_audit["order"]) and _audit["order"][nxt] == r["slot_id"]
+        if (not free and r is not None and r["slot_id"] != here and nxt < len(_audit["order"]) and _audit["order"][nxt] == r["slot_id"]
                 and _audit_done(conn, here)):
             # this slot is complete and the spool belongs on the next one: the walk was on its way there already
             _audit["idx"], _audit["reached"] = nxt, max(_audit["reached"], nxt)
             here = r["slot_id"]
     if linked:
         broadcast({"type": "changed"})
-    if r is None:
-        if tag.get("tray_uid") not in _audit["uids"]:       # the same tag twice is still one unknown spool
-            _audit["uids"].append(tag.get("tray_uid"))
-        _audit["unknown"] = len(_audit["uids"])
+    if r is None and guess:             # "Is this the spool from …?"
+        _audit["last"] = {"kind": "guess", "spool": guess, "found_at": here}
+    elif r is None:
+        _audit_unknown(tag.get("tray_uid"))
         _audit["last"] = {"kind": "unknown"}
     elif r["status"] == "empty":        # marked as empty, but here it is: the page offers to store it again
         _audit["last"] = {"kind": "empty", "spool": dict(r), "found_at": here}
     else:
         sp = dict(r)
-        kind = "ok" if sp["slot_id"] == here else "misplaced"
+        kind = "free" if free else "ok" if sp["slot_id"] == here else "misplaced"
         _audit["seen"][str(sp["id"])] = {"kind": kind, "found_at": here}
         # on its slot, but taken out or in the AMS according to PixxelSpool: the page offers "Put back"
         out = kind == "ok" and (sp["status"] == "in_use" or sp["ams_slot"])
@@ -2357,6 +2390,7 @@ def batch_start():
         raise logic.InventoryError("A stock check is running. Finish or cancel it first.")
     if not _batch["active"]:        # already running (another page, before a restart): the list stays
         _batch_set(active=True, tags=[], items=[])
+        _BATCH_UNDO.unlink(missing_ok=True)       # the list before can no longer be discarded
     return _batch_state()
 
 
@@ -2391,8 +2425,30 @@ def batch_finish(payload: dict = Body(default={})):
             reserve = reserve and logic.has_reserve(conn)
             result = logic.batch_commit(conn, _batch["tags"], reserve, bool((payload or {}).get("from_order")), restore)
         _batch_set(active=False, tags=[], items=[])
+        try:
+            _BATCH_UNDO.write_text(json.dumps([x for x in result if x["action"] in ("new", "linked", "restored")],
+                                              ensure_ascii=False, default=str), encoding="utf-8")
+        except OSError as e:
+            logging.getLogger("batch").warning("Stored list not kept for discarding: %s", e)
     broadcast({"type": "changed"})
     return {"items": result, "reserve": reserve}
+
+
+@app.post("/api/batch/discard")
+def batch_discard():
+    """Discard the list stored last ("Discard the scans" in the preview): as if it was never scanned (see
+    logic.batch_discard). {"ok": false} when there is none (stored before this existed)."""
+    with _batch_lock:
+        try:
+            items = json.loads(_BATCH_UNDO.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"ok": False}
+        db.backup("before-batch-discard", series=False)
+        with db.session() as conn:
+            out = logic.batch_discard(conn, items if isinstance(items, list) else [])
+        _BATCH_UNDO.unlink(missing_ok=True)
+    broadcast({"type": "changed"})
+    return {"ok": True, **out}
 
 
 @app.post("/api/ha/sync")
@@ -2619,6 +2675,9 @@ def audit_goto(payload: dict = Body(...)):
     _audit["idx"] = max(0, min(int(payload.get("idx", 0)), max(len(_audit["order"]) - 1, 0)))
     _audit["reached"] = max(_audit.get("reached", 0), _audit["idx"])
     _audit["last"] = None
+    if _audit.get("guess"):        # walked on without answering: an unknown tag, as before
+        _audit_unknown(_audit["guess"]["tag"].get("tray_uid"))
+        _audit["guess"] = None
     _audit_changed()
     return _audit_state()
 
@@ -2643,6 +2702,41 @@ def audit_confirm(payload: dict = Body(...)):
     last = _audit["last"] or {}
     if last.get("kind") == "unknown" or str((last.get("spool") or {}).get("id")) == sid:   # dealt with: the walk goes on
         _audit["last"] = None
+    _audit_changed()
+    return _audit_state()
+
+
+@app.post("/api/audit/guess")
+def audit_guess(payload: dict = Body(...)):
+    """The answer to "Is this the spool from …?": yes = the tag is linked to that spool, found here; no = unknown tag."""
+    g = _audit.get("guess")
+    if not _audit["active"] or not g:
+        raise logic.InventoryError("Invalid request")
+    _audit["guess"], uid = None, g["tag"].get("tray_uid")
+    sp = None
+    if payload.get("yes") is True:
+        with db.session() as conn:
+            free = conn.execute("SELECT 1 FROM spools WHERE id = ? AND tray_uid IS NULL", (g["spool_id"],)).fetchone()
+            taken = conn.execute("SELECT 1 FROM spools WHERE tray_uid = ?", (uid,)).fetchone()
+            sp = dict(_audit_apply(conn, g["spool_id"], g["tag"])) if free and not taken else None
+    if sp:
+        kind = "ok" if sp["slot_id"] == g["found_at"] else "misplaced"
+        _audit["seen"][str(sp["id"])] = {"kind": kind, "found_at": g["found_at"]}
+        _audit["last"] = {"kind": kind, "spool": sp, "found_at": g["found_at"]}
+        broadcast({"type": "changed"})
+    else:
+        _audit_unknown(uid)
+        _audit["last"] = {"kind": "unknown"}
+    _audit_changed()
+    return _audit_state()
+
+
+@app.post("/api/audit/free")
+def audit_free(payload: dict = Body(...)):
+    """End of the walk: scan the spools lying on free slots now (on=true), or that part is done (on=false)."""
+    if not _audit["active"]:
+        raise logic.InventoryError("Invalid request")
+    _audit["free"], _audit["last"] = ("on" if payload.get("on") is True else "done"), None
     _audit_changed()
     return _audit_state()
 
@@ -3927,6 +4021,20 @@ def link_tag(spool_id: int, payload: dict = Body(default={})):
 def link_tag_cancel():
     _link_next.update(spool_id=None, until=0.0)
     return {"ok": True}
+
+
+@app.post("/api/spools/{spool_id}/notmine")
+def not_mine(spool_id: int, payload: dict = Body(...)):
+    """EIN-10: a scan linked the tag to this unscanned spool, but it is a new one: unlinked again, the scanned spool
+    is stored as new ({"tag"}: the tag of the scan). Returns the new spool."""
+    try:
+        tag = _client_tag(payload.get("tag"))
+    except ValueError:
+        raise logic.InventoryError("Invalid request")
+    with db.session(write=True) as conn:
+        sp = logic.unlink_new(conn, spool_id, tag)
+    broadcast({"type": "changed"})
+    return sp
 
 
 @app.post("/api/spools/{spool_id}/unlinktag")

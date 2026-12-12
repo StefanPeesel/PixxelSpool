@@ -1773,21 +1773,32 @@ async function manyResume() {
 }
 // step 2 "Later": the new spools are in the reserve by now (in the data); they stay there, or the scans are discarded
 // the new spools still in the reserve, in the data (the storage shows the preview): SORT.start
-const manyWaiting = () => (SORT.batch?.ids || []).filter((id) => { const sl = slotById(SORT.start.get(id)); return sl && sl.kind !== "cabinet"; });
+// the scanned spools still in the reserve (new ones, those of the stock linked now, those stored again)
+const manyWaiting = () => manyScanned().filter((id) => { const sl = slotById(SORT.start.get(id)); return sl && sl.kind !== "cabinet"; });
 async function manyLater() {
   const ids = manyWaiting(), n = ids.length;
   if (!n) return sortEnd(false);
-  const v = await ask(`<p>${esc(Lp(n, "{0} new spool is in the reserve now, not on its slot yet.", "{0} new spools are in the reserve now, not on their slots yet."))}</p>
-    <p class="sub">${esc(Lp(n, "Discarded, it is removed again as if never scanned. Spools that were in the storage before stay.", "Discarded, they are removed again as if never scanned. Spools that were in the storage before stay."))}</p>`,
+  // discarded: the whole list is undone (server), as if never scanned
+  const its = SORT.batch?.items || [], cnt = (a) => its.filter((x) => x.action === a && x.spool).length;
+  const nNew = cnt("new"), nLinked = cnt("linked"), nBack = cnt("restored");
+  const undo = [nNew && Lp(nNew, "{0} new spool is removed again.", "{0} new spools are removed again."),
+    nLinked && Lp(nLinked, "{0} spool of your stock loses the tag it got now.", "{0} spools of your stock lose the tag they got now."),
+    nBack && Lp(nBack, "{0} spool is marked as empty again.", "{0} spools are marked as empty again.")].filter(Boolean);
+  const v = await ask(`<p>${esc(Lp(n, "{0} scanned spool is in the reserve now, not on its slot yet.", "{0} scanned spools are in the reserve now, not on their slots yet."))}</p>
+    <p class="sub">${esc(L("Discarded, everything goes back as if never scanned:"))}</p><ul class="sub">${undo.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`,
     { block: true, cls: "stack", title: L("Put them away later?"), ok: L("Keep in the reserve"), cancel: L("Back to the preview"),
       extra: [{ label: L("Discard the scans"), value: "discard", danger: true }] });
   if (v === true) return sortEnd(false);        // says where they wait
   if (v !== "discard" || !SORT.batch) return;
-  // only the spools of these scans: an id given anew to another spool meanwhile (other device) is not touched
-  const uids = SORT.batch.uids || {}, gone = ids.filter((id) => { const sp = allSpools().find((x) => x.id === id); return sp && (!uids[id] || sp.tray_uid === uids[id]); });
-  if (gone.length) try { await api("api/spools/bulk", { method: "POST", body: { ids: gone, action: "delete" } }); } catch (err) { return toast(tr(err.message)); }
+  let r; try { r = await api("api/batch/discard", { method: "POST" }); } catch (err) { return toast(tr(err.message)); }
+  let k = r.ok ? r.deleted + r.unlinked + r.emptied : 0;
+  if (!r.ok) {        // a list stored before this existed: only its new spools (an id given anew to another spool meanwhile is not touched)
+    const uids = SORT.batch.uids || {}, gone = (SORT.batch.ids || []).filter((id) => { const sp = allSpools().find((x) => x.id === id); return sp && (!uids[id] || sp.tray_uid === uids[id]); });
+    if (gone.length) try { await api("api/spools/bulk", { method: "POST", body: { ids: gone, action: "delete" } }); } catch (err) { return toast(tr(err.message)); }
+    k = gone.length;
+  }
   SORT.batch = null; manyForget(); await sortEnd(false);
-  toast(Lp(n, "{0} scanned spool discarded", "{0} scanned spools discarded"));
+  toast(Lp(k, "{0} scanned spool discarded", "{0} scanned spools discarded"));
 }
 // only into free slots: the server follows the order the storage has now; the way set for tidying up counts when equal
 const gapsHow = (ids) => ({ gaps: true, only: ids, by: TIDY_HOW.by || "color", groups: TIDY_HOW.groups || [] });
@@ -5106,6 +5117,8 @@ function renderSpool(el, p) {
       : (insights?.drying || []).some((d) => d.id === s.id) ? `<div class="msg">${L("Open for {0} days – drying recommended.", insights.drying.find((d) => d.id === s.id).open_days)} <div class="actions"><button data-act="dryer">${L("Dry now")}</button><button data-act="dried">${L("Dried")}</button></div></div>` : ""}
     ${hiddenNote(s)}
     ${p.msg ? `<div class="msg">${typeof p.msg === "function" ? p.msg() : p.msg}</div>` : ""}
+    ${p.note === "linkedNote" && p.tag && !s.in_cabinet && slotById(s.slot_id)?.kind === "overflow"
+      ? `<div class="actions"><button data-act="notmine">${L("No, it's a new spool")}</button></div>` : ""}
     ${tidyStepOf(s.id) >= 0 ? `<div class="msg tidymsg">${TIDY.steps[tidyStepOf(s.id)].hold ? esc(L("Tidy up: take it out and hold it for a moment, it comes back shortly."))
       : L("Tidy up: goes to {0}", `<b>${esc(TIDY.steps[tidyStepOf(s.id)].to)}</b>`)}${
       tidyReady(tidyStepOf(s.id)) ? `<div class="actions"><button class="primary" data-tidystep="${tidyStepOf(s.id)}">${T("done")}</button></div>`
@@ -5271,6 +5284,11 @@ async function spoolAction(s, act, sure = false) {
     if (act === "unassign") {
       const r = await api(`api/spools/${s.id}/unassign`, { method: "POST" });
       await refresh(); showSpool(r.spool, null, () => esc(L("Assignment undone.")));
+      return;
+    }
+    if (act === "notmine") {      // linked with the unscanned spool in the reserve, but it is a new one: that one keeps no tag
+      const r = await api(`api/spools/${s.id}/notmine`, { method: "POST", body: { tag: panel.tag } });
+      await refresh(); showSpool(r, null, () => esc(L("Stored as a new spool on {0}.", tr(r.slot_id || "–"))));
       return;
     }
     if (act === "unlinktag") {
@@ -7480,6 +7498,38 @@ function auditSpool(sp, here) {
     : `<button class="small" data-aok="${sp.id}" data-at="${esc(here ?? "")}">${L("Lies here")}</button><button class="small" data-amiss="${sp.id}">${L("Missing")}</button>`;
   return `<li>${sw(sp)}<span class="grow">${title(sp)} <span class="sub">${esc(sp.bambu_no ?? "")}${sp.tray_uid ? "" : " · " + L("no chip")}</span><br>${mark}</span><span class="abtns">${btn}</span></li>`;
 }
+// what the last scan found, with what can be done about it
+function auditLastHtml(last) {
+  return !last ? ""
+    : last.kind === "unknown" ? `<div class="msg">${L("PixxelSpool doesn't know this tag yet. Scan the spool normally once the check is done: PixxelSpool then links the tag to its spool or stores it as a new one.")}</div>`
+    : last.kind === "ok" ? `<div class="msg okmsg">✓ ${L("{0} is in the right place.", title(last.spool))}</div>`
+    // on its slot, but booked as taken out or in the AMS: put back here
+    : last.kind === "out" ? `<div class="msg">${last.spool.ams_slot ? L("{0} lies here, but PixxelSpool has it in AMS {1}.", title(last.spool), esc(amsWhere(last.spool)))
+        : L("{0} lies here, but PixxelSpool has it as taken out.", title(last.spool))}
+        <div class="actions"><button class="small" data-aput="${last.spool.id}">${T("ret")}</button></div></div>`
+    // marked as empty by mistake: store it again
+    : last.kind === "empty" ? `<div class="msg">${L("{0} lies here, but is marked as empty.", title(last.spool))}
+        <div class="actions"><button class="small" data-arestore="${last.spool.id}">${T("restore")}</button></div></div>`
+    // an unknown tag, and an unscanned spool of its color is booked on another slot: that one? (asked once)
+    : last.kind === "guess" ? `<div class="msg">${title(last.spool)}: ${L("Is this the spool from {0}?", `<b>${esc(last.spool.slot_id ?? "–")}</b>`)}
+        <div class="actions"><button class="small primary" data-aguess="1">${L("Yes")}</button><button class="small" data-aguess="0">${L("No")}</button></div></div>`
+    // scanned in the round of the free slots: book it on the slot it lies on
+    : last.kind === "free" ? `<div class="msg">${L("{0} found. Tap the slot it lies on to book it there.", title(last.spool))}
+        <div class="actions"><button class="small" data-aelse="${last.spool.id}">${L("Choose slot")}</button></div></div>`
+    : auditMisplaced(last.spool, last.found_at);
+}
+// the end of the walk: spools on free slots (the walk only goes to slots with a spool), scanned one after the other
+function drawAuditFree() {
+  const found = allSpools().filter((x) => audit.seen[x.id]?.kind === "free");
+  $("#auditbox").innerHTML = `<div class="auditnow">
+    <div class="auditprog"><b>${L("Spools on free slots")}</b><span class="sub">${L("{0} checked", Object.keys(audit.seen).length)}${audit.unknown ? " · " + L("{0} unknown", audit.unknown) : ""}</span></div>
+    <p class="sub">${L("Place each spool that lies on a free slot on the reader, then tap the slot it lies on.")}</p>
+    ${found.length ? `<ul class="shop audititems">${found.map((sp) => `<li>${sw(sp)}<span class="grow">${title(sp)}<br><span class="sub">${L("should be on {0}", `<b>${esc(sp.slot_id ?? "–")}</b>`)}</span></span>
+      <span class="abtns"><button class="small" data-aelse="${sp.id}">${L("Choose slot")}</button></span></li>`).join("")}</ul>` : ""}
+    ${auditLastHtml(audit.last?.kind === "free" ? null : audit.last)}
+    <div class="actions"><button class="primary" id="afreedone">${L("Done")}</button><span class="grow"></span><button id="astop">${L("Cancel")}</button></div></div>`;
+  bindAudit();
+}
 let auditAuto = false;   // set by a scan or a button on the current slot: when the slot is then complete, go on by itself
 let auditNext = null;    // the timer for that
 function drawAudit() {
@@ -7489,6 +7539,7 @@ function drawAudit() {
   if (!audit.active) { if (!auditReport) box.innerHTML = ""; return; }
   const sps = allSpools();
   if (auditReport) return drawAuditReport();
+  if (audit.free === "on") return drawAuditFree();
   if (!audit.order.length) {   // nothing stored yet: nothing to walk through
     box.innerHTML = `<div class="auditnow"><p class="sub">${L("There are no spools in storage yet, so there is nothing to check.")}</p>
       <div class="actions"><button id="astop">${L("Close")}</button></div></div>`;
@@ -7501,17 +7552,7 @@ function drawAudit() {
   const what = exp.length === 1 ? L("the spool") : L("the spools");
   const hint = open.length ? L("Place {0} from <b>{1}</b> on the reader or tap “Lies here”. If a spool is not there, tap “Missing”.", what, esc(here ?? "–"))
     : exp.length ? (lastSlot ? L("All slots checked.") : L("Slot done, next slot …")) : L("Nothing should be here.");
-  const lastHtml = !last ? ""
-    : last.kind === "unknown" ? `<div class="msg">${L("PixxelSpool doesn't know this tag yet. Scan the spool normally once the check is done: PixxelSpool then links the tag to its spool or stores it as a new one.")}</div>`
-    : last.kind === "ok" ? `<div class="msg okmsg">✓ ${L("{0} is in the right place.", title(last.spool))}</div>`
-    // on its slot, but booked as taken out or in the AMS: put back here
-    : last.kind === "out" ? `<div class="msg">${last.spool.ams_slot ? L("{0} lies here, but PixxelSpool has it in AMS {1}.", title(last.spool), esc(amsWhere(last.spool)))
-        : L("{0} lies here, but PixxelSpool has it as taken out.", title(last.spool))}
-        <div class="actions"><button class="small" data-aput="${last.spool.id}">${T("ret")}</button></div></div>`
-    // marked as empty by mistake: store it again
-    : last.kind === "empty" ? `<div class="msg">${L("{0} lies here, but is marked as empty.", title(last.spool))}
-        <div class="actions"><button class="small" data-arestore="${last.spool.id}">${T("restore")}</button></div></div>`
-    : auditMisplaced(last.spool, last.found_at);
+  const lastHtml = auditLastHtml(last);
   const done = Object.keys(audit.seen).length;
   const fwd = lastSlot ? `<button class="primary" id="areport">${L("Evaluate")}</button>`
     : open.length ? `<button id="askip">${L("Skip")}</button>` : `<button class="primary" id="anext">${L("Next")}</button>`;
@@ -7550,13 +7591,15 @@ function auditResult() {
   const upto = far + (touched ? 1 : 0), visited = new Set(audit.order.slice(0, upto).filter((x) => !skipped.has(x)));
   // not found: marked "Missing", or not seen on a slot that was checked (not skipped)
   const missing = sps.filter((x) => !x.ams_slot && (audit.seen[x.id]?.kind === "missing" || (visited.has(x.slot_id) && !auditOut(x) && !audit.seen[x.id])));
-  const mis = sps.filter((x) => audit.seen[x.id]?.kind === "misplaced" && audit.seen[x.id].found_at !== x.slot_id);
+  const mis = sps.filter((x) => (audit.seen[x.id]?.kind === "misplaced" && audit.seen[x.id].found_at !== x.slot_id) || audit.seen[x.id]?.kind === "free");
+  // found, but booked as taken out (in use, in the AMS): "Book as put back"
+  const outs = sps.filter((x) => audit.seen[x.id] && audit.seen[x.id].kind !== "missing" && (x.status === "in_use" || x.ams_slot));
   const ok = sps.filter((x) => audit.seen[x.id] && audit.seen[x.id].kind !== "missing" && !mis.includes(x)).length;
   const unchecked = [...skipped].filter((sl) => sps.some((x) => x.slot_id === sl && !x.ams_slot && !auditOut(x) && !audit.seen[x.id])).length;
-  return { missing, mis, ok, unchecked, upto };
+  return { missing, mis, ok, unchecked, upto, outs };
 }
 function drawAuditReport() {
-  const { missing, mis, ok, unchecked, upto } = auditResult();
+  const { missing, mis, ok, unchecked, upto, outs } = auditResult();
   $("#auditbox").innerHTML = `<div class="auditnow">
     <div class="auditsum">
       <span class="${ok ? "ok" : ""}"><b>${ok}</b>${L("correct")}</span>
@@ -7565,8 +7608,14 @@ function drawAuditReport() {
       ${unchecked ? `<span><b>${unchecked}</b>${L("skipped")}</span>` : ""}
       ${audit.unknown ? `<span><b>${audit.unknown}</b>${L("unknown tags")}</span>` : ""}</div>
     ${upto && upto < audit.order.length ? `<p class="sub">${L("Checked up to slot {0} ({1} of {2}).", esc(audit.order[upto - 1]), upto, audit.order.length)}</p>` : ""}
-    ${mis.length ? `<h4>${L("In the wrong place")}</h4><ul class="shop">${mis.map((sp) => `<li>${sw(sp)}<span class="grow">${title(sp)}<br><span class="sub">${L("belongs on {0} · lies on {1}", `<b>${esc(sp.slot_id)}</b>`, `<b>${esc(audit.seen[sp.id].found_at)}</b>`)}</span></span>
+    ${mis.length ? `<h4>${L("In the wrong place")}</h4><ul class="shop">${mis.map((sp) => audit.seen[sp.id].kind === "free"
+      ? `<li>${sw(sp)}<span class="grow">${title(sp)}<br><span class="sub">${L("belongs on {0} · lies on a free slot", `<b>${esc(sp.slot_id ?? "–")}</b>`)}</span></span>
+      <button class="small" data-aelse="${sp.id}">${L("Choose slot")}</button></li>`
+      : `<li>${sw(sp)}<span class="grow">${title(sp)}<br><span class="sub">${L("belongs on {0} · lies on {1}", `<b>${esc(sp.slot_id)}</b>`, `<b>${esc(audit.seen[sp.id].found_at)}</b>`)}</span></span>
       ${auditMisplaced(sp, audit.seen[sp.id].found_at, true)}</li>`).join("")}</ul>` : ""}
+    ${outs.length ? `<h4>${L("Found, but booked as taken out")}</h4><ul class="shop">${outs.map((sp) => `<li>${sw(sp)}<span class="grow">${title(sp)}<br><span class="sub">${sp.ams_slot ? L("in AMS {0}", esc(amsWhere(sp))) : esc(L("taken out"))}</span></span>
+      <button class="small" data-aputr="${sp.id}">${L("Book as put back")}</button></li>`).join("")}</ul>
+      ${outs.length > 1 ? `<div class="actions"><button class="small" id="aputall">${L("Book all as put back")}</button></div>` : ""}` : ""}
     ${missing.length ? `<h4>${L("Not found")}</h4><ul class="shop">${missing.map((sp) => `<li>${sw(sp)}<span class="grow">${title(sp)}<br><span class="sub">${L("should be on {0}", `<b>${esc(sp.slot_id)}</b>`)}</span></span>
       <span class="abtns"><button class="small" data-aok="${sp.id}" data-at="${esc(sp.slot_id)}">${L("Found it")}</button>
       <button class="small" data-aelse="${sp.id}" title="${esc(L("It lies on another slot: tap that slot in the storage."))}">${L("Elsewhere …")}</button>
@@ -7582,7 +7631,31 @@ function bindAudit() {
   q("#aprev", () => go(audit.idx - 1));
   q("#anext", () => go(audit.idx + 1));
   q("#askip", async () => { audit = await api("api/audit/goto", { method: "POST", body: { idx: audit.idx + 1, skip: true } }); drawAudit(); });
-  q("#areport", () => { auditReport = true; drawAudit(); });
+  q("#areport", async () => {
+    // at the end of the walk, once: spools on free slots are never walked to, so ask for them
+    if (audit.idx >= audit.order.length - 1 && !audit.free) {
+      const v = await ask(L("Are there spools lying on free slots? Scan them now."), { title: L("Spools on free slots?"), ok: L("Scan them"), cancel: L("Skip") });
+      try { audit = await api("api/audit/free", { method: "POST", body: { on: v === true } }); } catch (e) { return toast(e.message); }
+      if (v === true) return drawAudit();
+    }
+    auditReport = true; drawAudit();
+  });
+  q("#afreedone", async () => {
+    try { audit = await api("api/audit/free", { method: "POST", body: { on: false } }); } catch (e) { return toast(e.message); }
+    auditReport = true; drawAudit();
+  });
+  q("[data-aguess]", async (b) => {
+    auditAuto = b.dataset.aguess === "1";
+    try { audit = await api("api/audit/guess", { method: "POST", body: { yes: b.dataset.aguess === "1" } }); await refresh(); drawAudit(); }
+    catch (e) { toast(e.message); audit = await api("api/audit").catch(() => audit); drawAudit(); }
+  });
+  // found, but booked as taken out: back in its place (as "Put back" on the spool card)
+  const putBack = async (ids) => {
+    try { for (const id of ids) await api(`api/spools/${id}/return`, { method: "POST" }); } catch (e) { toast(e.message || String(e)); }
+    await refresh(); drawAudit();
+  };
+  q("[data-aputr]", (b) => putBack([+b.dataset.aputr]));
+  q("#aputall", () => putBack(auditResult().outs.map((x) => x.id)));
   q("#aback", () => { auditReport = false; drawAudit(); });
   q("#astop", async () => {
     // the progress and the open findings are gone afterwards: ask first
