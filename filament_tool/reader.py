@@ -385,6 +385,29 @@ def serial_ports(configured: str = "") -> list:
     return out
 
 
+def port_choices() -> dict:
+    """USB serial ports a PN532 board may be on, for choosing one in the options. Radio sticks are left out, only
+    counted: probing one could take Zigbee or Thread down."""
+    try:
+        from serial.tools import list_ports
+        found = list(list_ports.comports())
+    except Exception:
+        found = []
+    by_id, ports, radio = _by_id_names(), [], 0
+    for p in found:
+        if p.vid is None:           # built-in serial ports: no USB device
+            continue
+        if is_radio_stick(p, by_id):
+            radio += 1
+            continue
+        names = by_id.get(os.path.realpath(p.device), [])
+        path = "/dev/serial/by-id/" + sorted(names)[0] if names else p.device     # stays the same after a restart
+        what = p.product or p.description or ""
+        ports.append({"path": path, "name": "%s (%04x:%04x)" % (what or p.device.rsplit("/", 1)[-1], p.vid, p.pid or 0),
+                      "device": p.device})
+    return {"ports": sorted(ports, key=lambda x: x["path"]), "radio_sticks": radio}
+
+
 class PN532Serial(PN532I2C):
     """The PN532 driver above over a serial port (HSU, 115200 baud): same frames, no I2C status byte."""
 
@@ -500,6 +523,19 @@ def make_backends(cfg: dict) -> list:
     """Reader backends to try for the configured mode, in order."""
     mode = cfg.get("reader", "auto")
     out = []
+    from . import host
+    if host.HAAPP:
+        # Home Assistant app: card readers (PC/SC) are found by themselves, a PN532 only on the port chosen in the
+        # options (radio sticks live on the same server); no I2C
+        try:
+            out.append(PcscBackend())
+        except NoReader as e:
+            log.info("PC/SC reader not available: %s", e)
+        if cfg.get("pn532_port"):
+            out.append(PN532SerialBackend(str(cfg["pn532_port"])))
+        if not out:
+            raise NoReader("No reader")
+        return out
     if mode in ("auto", "usb"):                 # USB: PC/SC readers and PN532 boards with a USB-serial chip
         try:
             out.append(PcscBackend())
@@ -518,9 +554,12 @@ class ReaderThread(threading.Thread):
     """
 
     def __init__(self, on_tag: Callable[[dict], None], on_status: Callable[[str, str], None],
-                 get_cfg: Callable[[], dict] = lambda: {}):
+                 get_cfg: Callable[[], dict] = lambda: {}, quiet_missing: bool = False):
         super().__init__(daemon=True, name="reader")
         self.on_tag, self.on_status, self.get_cfg = on_tag, on_status, get_cfg
+        # quiet_missing: no reader plugged in is "missing", not "disconnected" (Home Assistant app: the reader on a
+        # cable is an extra there, the wireless reader the usual way, so nothing plugged in is no error)
+        self.quiet_missing = quiet_missing
         self.status: Optional[str] = None
         self.kind: Optional[str] = None
         self._reload = threading.Event()
@@ -586,7 +625,12 @@ class ReaderThread(threading.Thread):
                 if active is None:
                     self.kind = None
                     errors = [e for e in errors if e not in NOT_FOUND]     # "nothing plugged in" needs no details
-                    self._set("disconnected", " · ".join(errors) or "No reader found")
+                    if self.quiet_missing:
+                        errors = [e for e in errors if not e.startswith("PC/SC:")]
+                    if self.quiet_missing and not errors:
+                        self._set("missing", "")
+                    else:
+                        self._set("disconnected", " · ".join(errors) or "No reader found")
                     last_uid = None
                     if self._wait(2):
                         return

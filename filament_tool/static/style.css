@@ -3335,6 +3335,8 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 .contedit .cegrid > label:first-child { grid-column: 1 / -1; }
 /* Home Assistant app: the setup assistant offers only the wireless reader (no reader on a cable inside HA) */
 .haapponly, #wizbody .haapponly { display: none; }
+.srvreader { display: none; }
+body[data-host="haapp"] #tools .srvreader { display: block; }     /* USB reader on the Home Assistant server: Options only, the wizard shows the wireless reader */
 body[data-host="haapp"] #wizbody .haapponly { display: block; }
 body[data-host="haapp"] #wizbody .nohaapp,
 body[data-host="haapp"] #wizbody #readertool .foldbody > :not(.wreaders) { display: none; }

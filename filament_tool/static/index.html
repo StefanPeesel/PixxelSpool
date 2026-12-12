@@ -318,6 +318,13 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
         <div class="actions" id="wrActions"><button id="wrPair">Pair wireless reader</button><button id="wrInstall">Install reader firmware</button></div>
         <a class="golink" id="wrWiring" href="#" target="_blank" rel="noopener"><span class="ico" data-ico="wrench"></span><span class="grow"><b>Parts and wiring</b><small>What you need and how to connect it</small></span><svg class="out" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9 8h7v7"/></svg></a>
       </div>
+      <div class="srvreader" id="srvreader">
+        <h4 class="rsec">USB reader on the server</h4>
+        <p class="sub">Only if your server stands by your spools: the reader is plugged into it. Card readers such as the ACR122U are found by themselves, for a PN532 board choose its port.</p>
+        <p class="sub" id="srvinfo"></p>
+        <div class="optrow"><span>PN532 port</span><select id="srvport"></select></div>
+        <p class="sub" id="srvhint"></p>
+      </div>
     </div>
     <div class="tool" id="hatool">
       <h3>Home Assistant</h3>

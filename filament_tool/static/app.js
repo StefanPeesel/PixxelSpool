@@ -1988,8 +1988,8 @@ function drawStats() {
   // #126: reader on a cable and wireless readers each get their own line; a line only when there is something to say
   const rdr = overview?.reader || {}, wr = overview?.wreaders || {};
   const wired = { className: { ready: "ok", disconnected: "bad", missing: "bad" }[rdr.status] || "", textContent: rdr.status === "ready" ? L("ready") : rdr.status === "disconnected" ? L("disconnected") : L(I18N.en.reader[rdr.status] || rdr.status || ""), title: tr(rdr.detail || "") };   // short words: the line already says which reader
-  const haOnly = hostKind() === "haapp";      // Home Assistant app: wireless readers only
-  const showWired = !haOnly && (!wr.paired || rdr.status !== "missing");     // only wireless readers: no red "no reader" line
+  const haOnly = hostKind() === "haapp";      // Home Assistant app: the wireless reader is the usual way, a USB reader on the server an extra
+  const showWired = haOnly ? !["missing", "starting"].includes(rdr.status) : (!wr.paired || rdr.status !== "missing");     // only wireless readers: no red "no reader" line
   const wbat = wr.battery != null ? ` · ${wr.charging ? "⚡" : ""}${wr.battery} %` : "";
   const wmiss = wr.nfc_missing || [];   // firmware 0.5.2: awake, but its NFC module does not answer (loose contact)
   const wrl = !wr.paired ? (haOnly ? { className: "", textContent: L("not set up") } : null) : wmiss.length ? { className: "bad", textContent: L("NFC module not found") + wbat, title: wmiss.join(", ") + " · " + L("Check the wires to the NFC module (PN532). The reader keeps looking for it.") }
@@ -5351,7 +5351,7 @@ function readerGap() {
 }
 let gapWas = null;
 function setReader(r) {
-  const el = $("#reader"), cls = hostKind() === "haapp" ? "" : { ready: "ok", disconnected: "bad", missing: "bad" }[r.status] || "";
+  const el = $("#reader"), cls = hostKind() === "haapp" && ["missing", "starting"].includes(r.status) ? "" : { ready: "ok", disconnected: "bad", missing: "bad" }[r.status] || "";
   el.textContent = L(I18N.en.reader[r.status] || r.status); el.className = `pill ${cls}`; el.title = tr(r.detail || "");
   const wr = overview?.wreaders;
   const bat = wr?.battery != null ? L("Battery {0} %", wr.battery) + (wr.charging ? " · " + L("charging") : "") + (wr.battery_old ? " · " + L("last known value") : "") : "";
@@ -9637,7 +9637,7 @@ function drawOptSums() {
   optSum("#bambutool", ps.length > 1 ? L("{0} printers · {1} connected", ps.length, ps.filter((p) => p.status === "connected").length)
     : L(bb.status === "connected" ? "connected" : bb.status === "error" ? "Error" : off(bb) ? "switched off" : "not set up"));
   const wr = overview?.wreaders || {};
-  optSum("#readertool", hostKind() === "haapp" ? L(!wr.paired ? "not set up" : wr.nfc_missing?.length ? "NFC module not found" : wr.nfc_shaky?.length ? "Loose contact" : wr.online ? "ready" : wr.asleep ? "asleep" : "disconnected") : `${RMODE[st.reader || "auto"]} · ${L(r.status === "ready" ? "ready" : r.status === "starting" ? "starting" : "not found")}`);
+  optSum("#readertool", hostKind() === "haapp" ? L(r.status === "ready" && !wr.online ? "ready" : !wr.paired ? "not set up" : wr.nfc_missing?.length ? "NFC module not found" : wr.nfc_shaky?.length ? "Loose contact" : wr.online ? "ready" : wr.asleep ? "asleep" : "disconnected") : `${RMODE[st.reader || "auto"]} · ${L(r.status === "ready" ? "ready" : r.status === "starting" ? "starting" : "not found")}`);
   optSum("#hatool", L(ha.status === "connected" ? "connected" : ha.status === "error" ? "Error" : off(ha) ? "switched off" : "off"));
   optSum("#remotetool", !remoteSt ? "" : !remoteSt.installed ? L("not installed") : remoteSt.state === "Running" ? (remoteSt.https ? L("on") + " · HTTPS" : L("on")) : remoteSt.state === "Stopped" ? L("off") : L("not set up"));
   optSum("#authtool", !authSt ? "" : L(authSt.enabled ? "on" : "off"));
@@ -9770,7 +9770,27 @@ function drawReaderTool() {
     const ok = TESTED_READERS.test(r.detail);
     $("#readerinfo").insertAdjacentHTML("beforeend", ` <span class="rtag ${ok ? "ok" : "warn"}">${L(ok ? "tested" : "untested")}</span>`);
   }
+  if (hostKind() === "haapp") {      // USB reader on the Home Assistant server: no reader types there, nothing plugged in is no error
+    $("#srvinfo").innerHTML = esc(L("Status: {0}", r.status === "missing" ? L("not found") : st) + (what ? " · " + what : ""))
+      + (r.status === "ready" && r.detail ? ` <span class="rtag ${TESTED_READERS.test(r.detail) ? "ok" : "warn"}">${L(TESTED_READERS.test(r.detail) ? "tested" : "untested")}</span>` : "");
+    drawSrvPorts();
+  }
 }
+// PN532 boards on the Home Assistant server: only the port chosen here is opened (radio sticks are left out by the server)
+let srvPortsAt = 0;
+async function drawSrvPorts(force) {
+  if (!force && Date.now() - srvPortsAt < 5000) return;
+  srvPortsAt = Date.now();
+  let d; try { d = await api("api/reader/ports"); } catch (e) { return; }
+  const sel = $("#srvport"), cur = d.current || "", curName = cur.split("/").pop();
+  const opts = [`<option value="">${esc(L("not used"))}</option>`, ...d.ports.map((p) => `<option value="${esc(p.path)}">${esc(p.name)}</option>`)];
+  if (cur && !d.ports.some((p) => p.path === cur)) opts.push(`<option value="${esc(cur)}">${esc(L("{0} (not found)", curName))}</option>`);
+  const html = opts.join("");
+  if (sel.dataset.h !== html) { sel.innerHTML = html; sel.dataset.h = html; }
+  sel.value = cur;
+  $("#srvhint").textContent = d.radio_sticks ? Lp(d.radio_sticks, "{0} Zigbee or Thread stick is not listed.", "{0} Zigbee or Thread sticks are not listed.") : "";
+}
+$("#srvport").onchange = async () => { await saveSettings({ pn532_port: $("#srvport").value }); drawSrvPorts(true); };
 // wireless readers (ESP32 + PN532 over Wi-Fi): list, pairing code, rename, remove
 let wrCodeT = null;
 // the wiring test came with firmware 0.5.4
@@ -9935,7 +9955,7 @@ const WIZ = [
           : L("PixxelSpool asks GitHub for updates (you can turn this off). With a connected printer it loads the texts for printer error codes from Bambu Lab once a week.")}</span></li>
         <li><b>${L("Everything else is up to you")}</b><span>${L("Push notifications and remote access stay off until you turn them on.")}</span></li>
       </ul>` },
-  { title: "NFC reader", borrow: "#readertool", ready: () => (hostKind() !== "haapp" && overview?.reader?.status === "ready") || !!overview?.wreaders?.online,
+  { title: "NFC reader", borrow: "#readertool", ready: () => overview?.reader?.status === "ready" || !!overview?.wreaders?.online,
     skipAsk: () => hostKind() === "haapp"
       ? ask(L("PixxelSpool also works with the AMS alone: it recognizes Bambu Lab spools as soon as they go into the AMS. You can pair a wireless reader later under Options › NFC reader."),
         { title: L("No wireless reader yet?"), ok: L("Not yet"), cancel: L("Back") })

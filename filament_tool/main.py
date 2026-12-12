@@ -571,8 +571,8 @@ async def startup() -> None:
     with db.session() as conn:
         brands.fill_shop_prices(conn)
     global _reader
-    if not MOCK and not host.HAAPP:
-        _reader = ReaderThread(on_tag, on_status, settings.load)
+    if not MOCK:
+        _reader = ReaderThread(on_tag, on_status, settings.load, quiet_missing=host.HAAPP)
         _reader.start()
     global _ha
     _ha = HAThread(lambda res: broadcast({"type": "changed"}))
@@ -2542,6 +2542,13 @@ def setup_info():
         "usb_readers": usb, "i2c": os.path.exists(f"/dev/i2c-{cfg['pn532_bus']}"),
         "ha": public_config(),
     }
+
+
+@app.get("/api/reader/ports")
+def reader_ports():
+    """USB serial ports for a PN532 board (radio sticks left out) and the one set in the options."""
+    from . import reader
+    return {**reader.port_choices(), "current": settings.load().get("pn532_port") or ""}
 
 
 @app.post("/api/reader/test")
