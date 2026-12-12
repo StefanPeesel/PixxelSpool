@@ -259,6 +259,7 @@
  "Before restoring a backup": "Antes de restaurar una copia",
  "Before the stock check": "Antes de la comprobación de inventario",
  "Before the update to {0}": "Antes de actualizar a {0}",
+ "Before tidying up": "Antes de reordenar",
  "Behind": "Detrás",
  "Bell notifications (print finished, printer errors, spool almost empty …) as messages on your phone, even when PixxelSpool is closed: directly, encrypted through your phone's push service and without an account, or through the Home Assistant app.": "Los avisos de la campana (impresión terminada, errores de la impresora, bobina casi vacía …) como mensaje en el móvil, aunque PixxelSpool esté cerrado: directamente, cifrados a través del servicio push del móvil y sin cuenta, o a través de la app de Home Assistant.",
  "Below minimum stock": "Bajo el stock mínimo",

@@ -3320,15 +3320,14 @@ async function tidyAll() {
   const open = TIDY.steps.map((st, i) => [st, i]).filter(([, i]) => !TIDY.done.includes(i));
   if (!open.length || !await ask(L("Have you put all spools where the list says? PixxelSpool then notes the new places."),
     { title: L("Everything done?"), ok: L("Yes, all done"), cancel: L("Not yet") })) return;
-  const held = new Set(tidyHeld()), move = (id, slot_id) => api(`api/spools/${id}/move`, { method: "POST", body: { slot_id } });
+  // all moves in one request, in the order of the list (the server makes all or none)
+  const moves = [];
+  for (const id of new Set(tidyHeld())) {        // held in the hand, in the data still on its old slot
+    const h = TIDY.steps.find((x) => x.hold && x.id === id); if (h?.park && slotOf(id)?.id === h.from) moves.push({ id, slot_id: h.park });
+  }
+  for (const [st] of open) { if (!st.hold) moves.push({ id: st.id, slot_id: st.to }); else if (st.park) moves.push({ id: st.id, slot_id: st.park }); }
   try {
-    for (const id of held) {        // held in the hand, in the data still on its old slot
-      const h = TIDY.steps.find((x) => x.hold && x.id === id); if (h?.park && slotOf(id)?.id === h.from) await move(id, h.park);
-    }
-    for (const [st, i] of open) {
-      if (!st.hold) await move(st.id, st.to); else if (st.park) await move(st.id, st.park);
-      TIDY.done.push(i); TIDY.held = tidyHeld().filter((x) => x !== st.id); tidySave();
-    }
+    if (moves.length) await api("api/spools/moves", { method: "POST", body: { moves } });
     TIDY = null; TIDY_OPEN = TIDY_LIST = false; toast(L("Storage tidied up."));
   } catch (err) { toast(tr(err.message)); }
   tidySave(); await refresh();
@@ -6366,7 +6365,7 @@ $("#bkha").onchange = () => { const on = $("#bkha").checked; $("#bklock").disabl
 const bkLabel = (b) => ({ nightly: () => L("Daily backup"), "before-update": () => L("Before the update to {0}", b.detail),
   "before-restore": () => L("Before restoring a backup"), "before-layout-change": () => L("Before changing the storage"),
   "before-delete": () => L("Before deleting a spool"), "before-audit": () => L("Before the stock check"),
-  "before-reset": () => L("Before resetting the storage") }[b.kind] || (() => L("Automatic backup")))();
+  "before-reset": () => L("Before resetting the storage"), "before-tidy": () => L("Before tidying up") }[b.kind] || (() => L("Automatic backup")))();
 const bkWhen = (t) => { const d = new Date(t); return `${dateShort(t)} · ${fmtTime(d)}`; };
 // after a restore: reload everything; started from the setup wizard, the wizard is done then
 async function afterRestore() {

@@ -3203,6 +3203,22 @@ def spools_bulk(payload: dict = Body(...)):
     return res
 
 
+@app.post("/api/spools/moves")
+def spools_moves(payload: dict = Body(...)):
+    """Several moves in one go and in this order, e.g. "All done" after tidying up: {"moves": [{"id", "slot_id"}]}.
+    All or none: when one cannot be made, the others are undone as well. One backup before, one refresh after."""
+    items = payload.get("moves")
+    if not isinstance(items, list) or not items or len(items) > 5000 \
+            or not all(isinstance(x, dict) and "id" in x and "slot_id" in x for x in items):
+        raise logic.InventoryError("Invalid request")
+    db.backup("before-tidy", series=False)
+    with db.session() as conn:
+        for x in items:
+            logic.move(conn, int(x["id"]), str(x["slot_id"]))
+    broadcast({"type": "changed"})
+    return {"ok": True, "count": len(items)}
+
+
 _bulk_undo: Optional[dict] = None
 UNDO_SECONDS = 600
 
