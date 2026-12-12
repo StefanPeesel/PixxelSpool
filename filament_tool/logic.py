@@ -440,7 +440,7 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
                 and x not in ok_pin.values() and sid not in hold:
             ok_pin[sid] = x
     pin = ok_pin
-    wait = [s for s in (_waiting(conn, keep_manual) if reserve else []) if s["id"] not in pin]
+    wait = [s for s in (_waiting(conn, keep_manual) if reserve else []) if s["id"] not in pin and s["id"] not in hold]   # held: stays in the reserve
     if how.get("orders"):
         wait += _on_order(conn)
     opts, locks = db.slot_opts_by_id(), db.slot_locks(conn)
