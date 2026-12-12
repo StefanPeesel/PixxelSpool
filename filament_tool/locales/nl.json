@@ -2160,7 +2160,7 @@
  "The two passwords are not the same": "De twee wachtwoorden zijn niet hetzelfde",
  "The update did not arrive: the reader still runs v{0}.": "De update is niet aangekomen: de lezer draait nog op v{0}.",
  "The version fetched with git does not match the checked release. Nothing was installed.": "De met git opgehaalde versie komt niet overeen met de gecontroleerde release. Er is niets geïnstalleerd.",
- "The whole storage in order, as in Reorder.": "De hele opslag op orde, zoals bij Herschikken.",
+ "The whole storage in order, sorted as it is now.": "De hele opslag op orde, gesorteerd zoals nu.",
  "The wireless reader is asleep. Press its button to wake it.": "De draadloze lezer slaapt. Druk op zijn knop om hem te wekken.",
  "The wireless reader is offline.": "De draadloze lezer is offline.",
  "The wires to the NFC module (PN532) have a loose contact.": "De draden naar de NFC-module (PN532) hebben een loszittend contact.",

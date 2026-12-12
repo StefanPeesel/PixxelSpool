@@ -2160,7 +2160,7 @@
  "The two passwords are not the same": "Die beiden Kennwörter sind nicht gleich",
  "The update did not arrive: the reader still runs v{0}.": "Das Update ist nicht angekommen: Der Leser hat noch v{0}.",
  "The version fetched with git does not match the checked release. Nothing was installed.": "Die mit git geholte Version passt nicht zur geprüften Veröffentlichung. Es wurde nichts installiert.",
- "The whole storage in order, as in Reorder.": "Das ganze Lager in Ordnung, wie beim Umsortieren.",
+ "The whole storage in order, sorted as it is now.": "Das ganze Lager in Ordnung, so sortiert wie jetzt.",
  "The wireless reader is asleep. Press its button to wake it.": "Der Funkleser ist im Standby. Drücke seinen Knopf, um ihn zu wecken.",
  "The wireless reader is offline.": "Der Funkleser ist offline.",
  "The wires to the NFC module (PN532) have a loose contact.": "Die Kabel zum NFC-Baustein (PN532) haben einen Wackelkontakt.",

@@ -649,8 +649,37 @@ def gaps_plan(conn: sqlite3.Connection, how: Optional[dict] = None) -> dict:
             "line_order": db.LINE_ORDER}
 
 
-# the ways a storage may be ordered, for "only into gaps": the one its spools follow best counts
-_WAYS = [{"by": b, "hue": h} for b in ("mix", "color", "line") for h in (None, False)]
+# the ways a storage may be ordered: the one its spools follow best is the order it has now
+_WAYS = [{"by": b, "hue": h} for b in ("mix", "color", "line") for h in (True, False)]     # hue: by hue, or by number
+
+
+def _cab_rows(conn: sqlite3.Connection, cab: str) -> tuple:
+    """(slot position by id, the spools of this storage in slot order)"""
+    order = [r["id"] for r in conn.execute("SELECT id FROM slots WHERE kind = 'cabinet' AND cabinet = ? ORDER BY "
+                                           + db.SLOT_ORDER, (cab,))]
+    pos = {x: i for i, x in enumerate(order)}
+    rows = sorted((dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 AND sl.cabinet = ?", (cab,))
+                   if r["slot_id"] in pos), key=lambda r: pos[r["slot_id"]])
+    return pos, rows
+
+
+def _out_of_turn(rows: list, way: dict) -> int:
+    """How many pairs of spools stand the wrong way round for this order."""
+    ks = [_tidy_key(r, way) for r in rows]
+    return sum(1 for i in range(len(ks)) for j in range(i + 1, len(ks)) if ks[i] > ks[j])
+
+
+def _ways(own: Optional[dict]) -> list:
+    own = {k: own[k] for k in ("by", "groups", "hue") if own and own.get(k) is not None}
+    return ([own] if own.get("by") else []) + _WAYS
+
+
+def storage_way(conn: sqlite3.Connection, own: Optional[dict] = None) -> dict:
+    """The order the storage has now, over all its storages: by color across the lines ("mix"), by color per material,
+    by line; by hue or by number. The way with the fewest spools out of turn; own (the way set for tidying up) first
+    when equal."""
+    rows = [_cab_rows(conn, c["key"])[1] for c in db.cabinets()]
+    return min(_ways(own), key=lambda w: sum(_out_of_turn(r, w) for r in rows))
 
 
 def _gap_slot(conn: sqlite3.Connection, s: dict, free: list, how: dict, ways: dict) -> str:
@@ -659,18 +688,9 @@ def _gap_slot(conn: sqlite3.Connection, s: dict, free: list, how: dict, ways: di
     spools follow with the fewest out of turn; the way set for tidying up first when equal). Then the fewest spools
     on the wrong side of the slot, then right beside a spool rather than amid free slots, then the first."""
     cab = conn.execute("SELECT cabinet FROM slots WHERE id = ?", (free[0],)).fetchone()["cabinet"]
-    order = [r["id"] for r in conn.execute("SELECT id FROM slots WHERE kind = 'cabinet' AND cabinet = ? ORDER BY "
-                                           + db.SLOT_ORDER, (cab,))]
-    pos = {x: i for i, x in enumerate(order)}
-    rows = sorted((dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 AND sl.cabinet = ?", (cab,))
-                   if r["slot_id"] in pos), key=lambda r: pos[r["slot_id"]])
+    pos, rows = _cab_rows(conn, cab)
     if cab not in ways:
-        own = {k: how[k] for k in ("by", "groups", "hue") if how.get(k) is not None}
-
-        def out_of_turn(w):
-            ks = [_tidy_key(r, w) for r in rows]
-            return sum(1 for i in range(len(ks)) for j in range(i + 1, len(ks)) if ks[i] > ks[j])
-        ways[cab] = min(([own] if own.get("by") else []) + _WAYS, key=out_of_turn)
+        ways[cab] = min(_ways(how), key=lambda w: _out_of_turn(rows, w))
     way = ways[cab]
     key = _tidy_key(s, way)
     occ = [(pos[r["slot_id"]], _tidy_key(r, way)) for r in rows]

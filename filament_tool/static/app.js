@@ -1750,7 +1750,11 @@ const gapsHow = (ids) => ({ gaps: true, only: ids, by: TIDY_HOW.by || "color", g
 async function manyPlan(mode) {
   if (!SORT.batch) return;
   SORT.batch.mode = mode; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.before = false;
-  await tidySuggest("", mode === "gaps" ? gapsHow(SORT.batch.ids) : null);
+  if (mode === "gaps") return tidySuggest("", gapsHow(SORT.batch.ids));
+  // order anew: in the way the storage is ordered now (the gear changes it), not the way set when it was last tidied up
+  let w = null;
+  try { w = await api(`api/tidy/way?by=${encodeURIComponent(TIDY_HOW.by || "color")}&groups=${encodeURIComponent((TIDY_HOW.groups || []).join(","))}`); } catch (e) { /* the remembered way */ }
+  await tidySuggest("", w ? { by: w.by, groups: w.groups || [], gap: +TIDY_HOW.gap || 0, rows: null, hue: w.hue ?? null, keep: false, res: !SORT.noRes, orders: TIDY_HOW.orders !== false } : null);
 }
 // no reserve: the new spools have their slots already, putting them away only ticks them off
 function manyPutAway(info) {
@@ -3185,7 +3189,7 @@ function drawSortBar() {
     along ? Lp(along, "{0} spool of the storage moves along.", "{0} spools of the storage move along.") : ""].filter(Boolean).join(" ") : L("Everything is already in order."))
     : n ? Lp(n, "{0} spool moves.", "{0} spools move.") : L("Everything is already in order.");
   barSet(bar, `${bulk ? `<div class="bmode"><span class="seg on-always" role="group"><button type="button" data-bmode="gaps" class="${gapsMode ? "on" : ""}">${L("Only into free slots")}</button><button type="button" data-bmode="all" class="${gapsMode ? "" : "on"}">${L("Order anew")}</button></span>
-      <span class="sub">${esc(gapsMode ? L("The storage stays as it is, the new spools have a frame.") : L("The whole storage in order, as in Reorder."))}</span></div>` : ""}
+      <span class="sub">${esc(gapsMode ? L("The storage stays as it is, the new spools have a frame.") : L("The whole storage in order, sorted as it is now."))}</span></div>` : ""}
     ${notes.length ? `<div class="gnotes sub">${notes.join("<br>")}</div>` : ""}
     <span class="seg on-always tbab" role="group"><button type="button" data-thab="1" class="${SORT.before ? "on" : ""}">${L("Before")}</button><button type="button" data-thab="0" class="${SORT.before ? "" : "on"}">${L("After")}</button></span>
     <span class="grow"><b>${esc(head)}</b>
@@ -3378,8 +3382,9 @@ async function tidyStart(cab = SORT.cab || "") {
   let waiting = 0, onOrder = 0, waitHome = {}, lineOrder = [];
   try { const r0 = await api(tidyQuery(cab, { by: "line" })); waiting = r0.waiting || 0; onOrder = r0.on_order || 0; waitHome = r0.waiting_home || {}; lineOrder = r0.line_order || []; } catch (e) {}
   const rowsOf = (k) => (k ? cabs.filter((c) => c.key === k) : cabs).some((c) => c.line_rows);
-  const st = { cab, by: TIDY_HOW.by || "color", groups: new Set(TIDY_HOW.groups || []), gap: +TIDY_HOW.gap || 0, gapN: Math.max(1, +TIDY_HOW.gapN || +TIDY_HOW.gap || 1), tight: [], rows: rowsOf(cab),
-    hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
+  const base = SORT.batch && SORT.how && !SORT.how.gaps ? SORT.how : TIDY_HOW;     // storing many spools: the way shown in the preview
+  const st = { cab, by: base.by || "color", groups: new Set(base.groups || []), gap: +TIDY_HOW.gap || 0, gapN: Math.max(1, +TIDY_HOW.gapN || +TIDY_HOW.gap || 1), tight: [], rows: rowsOf(cab),
+    hue: base.hue != null ? !!base.hue : SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
   const tgl = (k, on, label, sub = "", off = false, help = "", extra = "") => `<label class="tgl${off ? " off" : ""}"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}${off ? " disabled" : ""}><span class="tglui" aria-hidden="true"></span><span>${help ? withI(esc(label), ihelp(help)) : esc(label)}${sub ? `<br><span class="sub${sub.startsWith("!!") ? " warntxt" : ""}">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.replace(/^!!?/, ""))}` : esc(sub)}</span>` : ""}</span>${extra}</label>`;
   // small pictures of the two ways: framed groups with a name, the dots inside carry B / M (Basic, Matte)
   const grp = (name, cols) => `<span class="thgrp"><small>${esc(name) || "&nbsp;"}</small><span>${cols.map(([c, t]) => `<i style="background:${c}${t ? `;color:${textOn(c)}` : ""}">${t || ""}</i>`).join("")}</span></span>`;

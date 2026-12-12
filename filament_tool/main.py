@@ -2025,6 +2025,16 @@ def tidy(cab: str = "", keep: int = 0, reserve: int = 0, by: str = "", groups: s
         return logic.gaps_plan(conn, how) if gaps else logic.tidy_plan(conn, cab, bool(keep), bool(reserve), how)
 
 
+@app.get("/api/tidy/way")
+def tidy_way(by: str = "", groups: str = "", hue: str = ""):
+    """The order the storage has now (by, groups, hue), for ordering anew in that same way; by/groups/hue: the way set
+    for tidying up, first when equal."""
+    own = {"by": by, "groups": [g for g in groups.split(",") if g in logic.TIDY_GROUPS], "hue": None if hue == "" else hue == "1"}
+    with db.session() as conn:
+        w = logic.storage_way(conn, own if by in ("line", "color", "mix") else None)
+    return {"by": w["by"], "groups": list(w.get("groups") or []), "hue": w.get("hue")}
+
+
 @app.post("/api/tidy/back")
 def tidy_back(payload: dict = Body(...)):
     """Tidying up stopped halfway: the moves that take the spools back to where they were ({"target": {spool id: slot}})."""
