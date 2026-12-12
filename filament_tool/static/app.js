@@ -435,6 +435,12 @@ async function askLock(sl, sp) {
   if (v) { await api("api/slots/lock", { method: "POST", body: { slots: [sl.id], for: null } }); delete sl.lock; return "unlock"; }
   return null;
 }
+// a spool on the slot locked for its color stays there: true once the lock is lifted, false = cancelled
+async function askKept(sl, sp) {
+  if (!(sl?.kind === "cabinet" && sl.lock?.product?.id === sp.product_id)) return true;
+  if (!await ask(L("{0} is locked for {1}. The spool stays where it is.", sl.id, `${sp.line} ${cname(sp)}`), { title: L("Slot is locked"), ok: L("Unlock and move"), cls: "stack" })) return false;
+  await api("api/slots/lock", { method: "POST", body: { slots: [sl.id], for: null } }); delete sl.lock; return true;
+}
 // true = go on (with force), false = go on as usual, null = cancelled. other: the spool there, for a swap: a lock for
 // its own color goes along with it
 async function lockOk(slotId, sp, other = null) {
@@ -4110,6 +4116,7 @@ async function spoolAction(s, act, sure = false) {
       return;
     }
     if (act === "move") {
+      if (s.in_cabinet && !await askKept(slotById(s.slot_id), s)) return;
       pick = { label: T("pickMove", `${s.line} ${cname(s)}`), swapFor: s, onPick: async (slot, force) => {
         showSpool(await api(`api/spools/${s.id}/move`, { method: "POST", body: { slot_id: slot, manual: true, force: !!force } }));
         toast(T("movedTo", slot)); } };
@@ -4389,6 +4396,8 @@ document.addEventListener("click", async (e) => {
     // #131: "Move" a spool from the reserve onto a storage slot while its color already has a place there: ask, as in
     // sort mode (#128), instead of failing with "already in the storage"
     const clash = p.swapFor && !p.swapFor.in_cabinet && colorClash(p.swapFor, sid, other?.id);
+    // the spool there sits on the slot locked for its color: it stays unless the lock is lifted
+    if (other && p.swapFor && other.id !== p.swapFor.id && !await askKept(slotById(sid), other)) return;
     // a slot locked for something else: ask first (cancelled = stays in pick mode)
     const who = p.swapFor || p.product; let force = who && other?.id !== p.swapFor?.id ? await lockOk(sid, who, other) : false;
     if (force === null) return;
