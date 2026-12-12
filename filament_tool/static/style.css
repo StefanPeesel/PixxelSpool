@@ -717,7 +717,7 @@ ul.compat .tag.ok { color: var(--ink); font-weight: 600; }
 .printer .phead b { font-size: 15px; }
 /* several printers: one tile per printer */
 .printer.multi .pcard { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; }
-.printer.multi .pcard:not(.open) .printerpic { width: 36px; height: 36px; }
+/* the picture keeps its size folded and unfolded: the card head does not jump */
 .printer.multi .pcard.off { opacity: .65; }
 .printer .phead.fold { cursor: pointer; }
 .printer .phead > .grow { flex: 1; min-width: 0; }
