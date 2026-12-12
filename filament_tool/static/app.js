@@ -868,9 +868,10 @@ function moreMenu(items) {
 const detHead = (icon, name, sub, more = []) => `<div class="dhead">${icon}<div class="dname"><h3>${name}</h3>${sub ? `<div class="sub">${sub}</div>` : ""}</div>${moreMenu(more)}</div>`;
 // the main action (at most two buttons) with the "…" menu right next to it
 const detMain = (main, more = []) => `<div class="dmain">${main.filter(Boolean).join("")}${moreMenu(more)}</div>`;
-function detTile(label, value, { foot = "", attr = "", cls = "", mark = "" } = {}) {
+function detTile(label, value, { foot = "", attr = "", cls = "", mark = "", tip = "" } = {}) {
   const tag = attr ? "button" : "div";
-  return `<${tag} class="dtile${cls ? " " + cls : ""}"${attr ? ` type="button" ${attr}` : ""}><span class="dlab">${label}${mark === "pen" ? PEN_ICO : mark === "chev" ? CHEV : ""}</span><b>${value}</b>${foot ? `<span class="dfoot">${foot}</span>` : ""}</${tag}>`;
+  // tip: a short note on hover or tap (as the spool number)
+  return `<${tag} class="dtile${cls ? " " + cls : ""}"${attr ? ` type="button" ${attr}` : ""}${tip ? ` tabindex="0" data-tip="${esc(tip)}"` : ""}><span class="dlab">${label}${mark === "pen" ? PEN_ICO : mark === "chev" ? CHEV : ""}</span><b>${value}</b>${foot ? `<span class="dfoot">${foot}</span>` : ""}</${tag}>`;
 }
 const detTiles = (...t) => `<div class="dtiles">${t.filter(Boolean).join("")}</div>`;
 const detRow = (label, value, { attr = "", mark = "", fit = false, cls = "" } = {}) =>
@@ -7626,13 +7627,17 @@ function pfull(p) {
       <span class="rfil">${n.color ? sw(n.color) : ""}<span class="sub">${esc(n.filament || "–")}</span></span>
       <span class="rh">${n.hours != null ? n.hours + " h" : "–"}</span></li>`;
   const rack = (p.rack || []).length ? `<details class="rack" ${rackOpen ? "open" : ""}><summary>${L("Hotend-Rack")} <span class="sub">${L("{0} of {1} used", p.rack.filter((n) => !n.empty).length, p.rack.length)}</span></summary>
-      <ul>${(p.mounted || []).map(noz).join("")}${p.rack.map(noz).join("")}</ul></details>` : "";
+      <ul>${p.rack.map(noz).join("")}</ul></details>` : "";
   const showJob = active || ((p.state === "finish" || p.state === "failed") && !p.job_done_old);
   // the job's name, the same tiles as the folded card, temperatures as small tiles, folds as lists
   const meta = active ? [p.layers ? L("Layer {0}/{1}", Math.round(p.layer || 0), Math.round(p.layers)) : "", tr(p.speed)].filter(Boolean).join(" · ")
     : L(p.state === "finish" ? "Print finished" : "Print cancelled");
   const tv = (t) => `${Math.round(tconv(t.cur))}°${t.tar ? `<small>/${Math.round(tconv(t.tar))}°</small>` : ""}`;
-  const tiles = [...(p.temps || []).filter((t) => t.cur != null).map((t) => detTile(esc(tr(t.label)), tv(t))), p.air ? detTile(L("Air"), esc(tr(p.air))) : ""].filter(Boolean);
+  // a nozzle's tile: its diameter and kind below the temperature, the filament and running time on hover or tap
+  const nozOf = (t) => (p.mounted || []).find((n) => n.where === t.label);
+  const nozFoot = (n) => n ? [n.diameter != null ? `${n.diameter.toFixed(1)} mm` : "", tr(n.material || ""), n.flow === "High Flow" ? n.flow : ""].filter(Boolean).join(" · ") : "";
+  const nozTip = (n) => n ? [n.filament || "", n.hours != null ? L("{0} h running time", n.hours) : ""].filter(Boolean).join(" · ") : "";
+  const tiles = [...(p.temps || []).filter((t) => t.cur != null).map((t) => detTile(esc(tr(t.label)), tv(t), { foot: esc(nozFoot(nozOf(t))), tip: nozTip(nozOf(t)) })), p.air ? detTile(L("Air"), esc(tr(p.air))) : ""].filter(Boolean);
   return `${showJob ? `<div class="pjob pjobnew"><div class="pjobhead"><b class="grow jobname" role="button" tabindex="0" data-file="${esc(p.file || "")}" data-project="${esc(p.project || "")}" title="${esc(L("Tap to rename"))}">${esc(p.name || L("Print job"))}${p.project ? ` <span class="pprojtag">${esc(p.project)}</span>` : ""}</b>${meta ? `<span class="sub">${esc(meta)}</span>` : ""}</div>
     ${active ? jobTiles(p) : ""}</div>` : ""}
     ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${pams(p, true)}${pext(p)}${rack.replace('<details class="rack"', '<details class="rack dfold"')}`;

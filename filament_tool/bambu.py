@@ -569,6 +569,12 @@ def printer_view(state: dict, printer: str = "") -> dict:
     side = lambda i: ("Nozzle R" if i == 0 else "Nozzle L") if two else "Nozzle"
     mounted = [dict(nozzle(n), where=side(int(n["id"])))
                for n in sorted((n for n in noz if int(n.get("id", -1)) < 16), key=lambda n: -int(n["id"]))]
+    if not mounted and (_f(p.get("nozzle_diameter")) is not None or p.get("nozzle_type")):
+        # one nozzle without the H2 list (A1, P1, X1): its diameter and kind ("stainless_steel", "hardened_steel")
+        mat = _noz_material(p.get("nozzle_type"))
+        mounted = [{"id": 0, "diameter": _f(p.get("nozzle_diameter")), "type": str(p.get("nozzle_type") or ""),
+                    "material": {"stainless": "stainless steel", "hardened": "hardened steel"}.get(mat, ""), "flow": "",
+                    "hours": None, "filament_id": "", "color": None, "sn": "", "where": "Nozzle"}]
     rack = []
     if has_rack:
         by = {int(n.get("id")): n for n in noz}

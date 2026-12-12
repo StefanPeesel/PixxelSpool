@@ -2657,6 +2657,7 @@
  "{0} g left": "quedan {0} g",
  "{0} g · {1} g left": "{0} g · quedan {1} g",
  "{0} h ago": "hace {0} h",
+ "{0} h running time": "{0} h de uso",
  "{0} has fixed slots: the spools there keep their slot, only free slots get filled.": "{0} tiene huecos fijos: las bobinas de ahí conservan su hueco, solo se ocupan los libres.",
  "{0} in 12 months": "{0} en 12 meses",
  "{0} in 30 days": "{0} en 30 días",

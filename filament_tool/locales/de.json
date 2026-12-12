@@ -2657,6 +2657,7 @@
  "{0} g left": "noch {0} g",
  "{0} g · {1} g left": "{0} g · {1} g Rest",
  "{0} h ago": "vor {0} h",
+ "{0} h running time": "{0} h Laufzeit",
  "{0} has fixed slots: the spools there keep their slot, only free slots get filled.": "{0} hat feste Plätze: Die Rollen dort behalten ihren Platz, nur freie Plätze werden belegt.",
  "{0} in 12 months": "{0} in 12 Monaten",
  "{0} in 30 days": "{0} in 30 Tagen",
