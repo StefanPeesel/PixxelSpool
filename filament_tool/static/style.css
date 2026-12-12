@@ -2828,7 +2828,7 @@ label.check.sw input:focus-visible { outline: 2px solid var(--accent); outline-o
 /* "To live stock" (with "swap with …" below) does not fit beside "Move" in a narrow panel: it gets a row of its own,
    its two parts on one line, so no button grows into a circle */
 .dmain:has(> [data-act="live"]) { flex-wrap: wrap; }
-.dmain > button[data-act="live"] { order: 3; flex: 1 1 100%; flex-direction: row; gap: 6px; }
+.dmain > button[data-act="live"] { order: 3; flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; justify-content: center; column-gap: 6px; row-gap: 0; white-space: nowrap; }
 .dmain > button[data-act="live"] small { margin-top: 0; font-size: 13px; }
 .dmain > button[data-act="live"] small::before { content: "· "; }
 .dtiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
@@ -4021,3 +4021,6 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 .shelf.hl:has(.chip.hl) { outline: none; }
 #overflow .shelf .chip.hl { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
 #overflow .shelf .chip.hl .swatch { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+/* Options › Appearance: the chosen spool without pulsing, the others not dimmed */
+:root.nopulse .slot.hl { animation: none; }
+:root.nodim #storage:has(.slot.hl) .slot:not(.hl) { filter: none; }

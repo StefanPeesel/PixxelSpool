@@ -144,6 +144,11 @@ function applyCalm() {
   let on = SYS_CALM.matches;
   try { on = on || localStorage.getItem("calm") === "1"; } catch (e) {}
   document.documentElement.classList.toggle("calm", on);
+  // the chosen spool (only for this device): its tile pulses, the others are dimmed; both on unless switched off
+  let pulse = true, dim = true;
+  try { pulse = localStorage.getItem("hlPulse") !== "0"; dim = localStorage.getItem("hlDim") !== "0"; } catch (e) {}
+  document.documentElement.classList.toggle("nopulse", !pulse);
+  document.documentElement.classList.toggle("nodim", !dim);
 }
 SYS_CALM.addEventListener?.("change", applyCalm);
 // element.animate() (sheets, lens, notes, intro …) ends at once while calm; whoever waits for .finished goes on
@@ -1434,6 +1439,8 @@ $("#fitwarn").onchange = async () => { await saveSettings({ fit_warn: $("#fitwar
 $("#askempty").onchange = async () => { await saveSettings({ ask_empty: $("#askempty").checked }); };
 $("#spacewarn").onchange = async () => { await saveSettings({ space_warn: $("#spacewarn").checked }); };
 $("#calmset").onchange = () => { setPref("calm", $("#calmset").checked ? "1" : "0"); applyCalm(); };
+$("#hlpulse").onchange = () => { setPref("hlPulse", $("#hlpulse").checked ? "1" : "0"); applyCalm(); };
+$("#hldim").onchange = () => { setPref("hlDim", $("#hldim").checked ? "1" : "0"); applyCalm(); };
 $("#showreach").onchange = async () => { await saveSettings({ show_reach: $("#showreach").checked }); if (panel) render(); drawInsights(); };
 $("#showdisc").onchange = async () => { await saveSettings({ show_discontinued: $("#showdisc").checked }); drawCatalog(); };
 // minimum stock in the catalog: own minimum of the color, else the default for every color you have (or had)
@@ -6041,6 +6048,7 @@ function fillSettings() {
   drawTodayOpts();
   $("#hmsquiet").checked = !!st.hms_quiet; $("#exthide").checked = st.show_ext === false; $("#lanctl").checked = st.lan_control === true; set("#jobdoneh", String(st.job_done_h ?? 12)); document.querySelectorAll("[data-amsview]").forEach((b) => b.classList.toggle("on", b.dataset.amsview === (st.ams_view === "card" ? "card" : "printer"))); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
   $("#calmset").checked = pref("calm", "0") === "1";
+  $("#hlpulse").checked = pref("hlPulse", "1") !== "0"; $("#hldim").checked = pref("hlDim", "1") !== "0";
   drawStoreOpts();
   drawRegion($("#regionbox"), () => { render(); drawPrinter?.(); toast(L("Saved")); });
   document.querySelectorAll(".cursym").forEach((e) => (e.textContent = CUR()));
