@@ -3074,7 +3074,7 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 #log .logday:first-child { margin-top: 4px; }
 /* 1.1: a day is one card; its rows are single lines, in columns when there is room (the lines between them are
    shadows outside each row, the card cuts off those at its edges) */
-#log .loggrp { border: 1px solid var(--lg-edge); border-radius: 16px; overflow: hidden;   /* the list sits 1px up and left: no line doubles the edge */
+#log .loggrp { border: 1px solid var(--lg-edge); border-radius: 16px; overflow: hidden; padding: 0;   /* no padding of ".log li" and the list 1px up and left: no row line doubles the edge */
   background: color-mix(in srgb, var(--card) 82%, transparent); }   /* no blur per card: the history can be long */
 #log .loggrp > ul { list-style: none; margin: -1px 0 0 -1px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
 #log .logrow { border: 0; border-radius: 0; background: none; padding: 8px 12px; gap: 10px; min-height: 44px;
@@ -3924,8 +3924,9 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 .ctlstep { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
 .ctlstep button { width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; font-size: 18px; line-height: 1; color: var(--ink);
   background: color-mix(in srgb, var(--ink) 8%, transparent); display: grid; place-items: center; flex: none; }
-.ctlstep input { flex: 1; min-width: 0; width: 100%; margin: 0; padding: 4px 0; min-height: 0; border: 0; background: transparent; color: var(--ink);
+.ctldlg .ctlstep input { flex: 1; min-width: 0; width: 100%; margin: 0; padding: 4px 0; min-height: 0; border: 0; background: transparent; color: var(--ink);
   text-align: center; font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+.ctlstep input::placeholder { color: var(--quiet); opacity: 1; }
 .ctlstep input::-webkit-inner-spin-button, .ctlstep input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .ctltile input[type="range"] { width: 100%; margin: 4px 0 0; height: 26px; -webkit-appearance: none; appearance: none; border-radius: 99px; cursor: pointer;
   background: linear-gradient(90deg, var(--accent, #0a84ff) var(--v, 0%), color-mix(in srgb, var(--ink) 10%, transparent) var(--v, 0%)); }

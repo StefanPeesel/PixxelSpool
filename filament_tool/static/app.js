@@ -2474,7 +2474,7 @@ function openCtl(pid) {
   const active = PACTIVE.includes(p.state), max = { nozzle: 350, bed: 120, chamber: 65 };
   // tiles like the printer card: the temperature big, the target below with − and + (or typed in)
   const heat = c.heat.filter((h) => h.cur != null).map((h) => `<div class="dtile ctltile${h.tar > 0 ? " heating" : ""}"><span class="dlab">${esc(tr(h.label))}</span><b>${Math.round(tconv(h.cur))}°</b>
-    <span class="ctlstep"><button type="button" data-tstep="-5" aria-label="−5">−</button><input type="number" inputmode="numeric" min="0" max="${inT(max[h.part])}" step="5" value="${inT(h.tar || 0)}" data-ctltemp="${h.part}" data-nozzle="${h.nozzle ?? 0}" aria-label="${esc(tr(h.label))}"><button type="button" data-tstep="5" aria-label="+5">+</button></span></div>`).join("");
+    <span class="ctlstep"><button type="button" data-tstep="-5" aria-label="−5">−</button><input type="number" inputmode="numeric" min="0" max="${inT(max[h.part])}" step="5" value="${h.tar > 0 ? inT(h.tar) : ""}" placeholder="${esc(L("Off"))}" data-ctltemp="${h.part}" data-nozzle="${h.nozzle ?? 0}" aria-label="${esc(tr(h.label))}"><button type="button" data-tstep="5" aria-label="+5">+</button></span></div>`).join("");
   const air = c.air_modes.length ? `<div class="ctlseg">${c.air_modes.map((m) => `<button type="button" data-ctlair="${m.id}" class="${m.id === c.air_mode ? "on" : ""}">${esc(tr(m.name))}</button>`).join("")}</div>` : "";
   const fans = c.fans.map((f) => `<label class="dtile ctltile"><span class="dlab">${esc({ 1: L("Part cooling fan"), 2: L("Auxiliary fan"), 3: L("Chamber fan") }[f.id] || f.name)}</span><b><output>${f.pct}</output> %</b>
     <input type="range" min="0" max="100" step="10" value="${f.pct}" style="--v:${f.pct}%" data-ctlfan="${f.id}"></label>`).join("");
@@ -2559,8 +2559,9 @@ document.addEventListener("input", (e) => {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-tstep]"); if (!b) return;
   const i = b.parentElement.querySelector("input");
-  i.value = Math.max(0, Math.min(+i.max, (Math.round((+i.value || 0) / 5) * 5) + +b.dataset.tstep));
-  b.closest(".ctltile").classList.toggle("heating", +i.value > 0);
+  const v = Math.max(0, Math.min(+i.max, (Math.round((+i.value || 0) / 5) * 5) + +b.dataset.tstep));
+  i.value = v || "";   // 0 shows "Off"
+  b.closest(".ctltile").classList.toggle("heating", v > 0);
   clearTimeout(i._t); i._t = setTimeout(() => i.dispatchEvent(new Event("change", { bubbles: true })), 700);
 });
 // buttons in AMS rows, also inside the printer card (capture: before the row's own click opens the spool)

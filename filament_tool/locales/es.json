@@ -420,7 +420,7 @@
  "Connecting …": "Conectando …",
  "Connection refused ({0})": "Conexión rechazada ({0})",
  "Connection to the printer lost (switched off?)": "Conexión con la impresora perdida (¿apagada?)",
- "Connects locally on your home network – no cloud, no Bambu account. For now PixxelSpool only switches the printer light.": "Se conecta localmente en tu red, sin nube ni cuenta de Bambu. Por ahora PixxelSpool solo controla la luz.",
+ "Connects locally on your home network – no cloud, no Bambu account.": "Se conecta en tu red local, sin nube ni cuenta de Bambu.",
  "Contact": "Contacto",
  "Container not found": "Recipiente no encontrado",
  "Content": "Contenido",
