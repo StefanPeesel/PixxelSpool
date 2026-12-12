@@ -741,14 +741,14 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") ihelpClose
 // also when the list or window around the ⓘ scrolls, not only the page
 addEventListener("scroll", (e) => { if (ihelpAt && (e.target === document || !ihelpAt.isConnected || e.target.contains(ihelpAt))) ihelpClose(); }, { capture: true, passive: true });
 
-function toast(text, action = null) {   // action: { label, run } adds a button (e.g. "Undo") and keeps it longer
+function toast(text, action = null, ms = 0) {   // action: { label, run } adds a button (e.g. "Undo") and keeps it longer; ms: how long
   const t = $("#toast"); t.textContent = text; t.hidden = false;
   if (action) {
     const b = Object.assign(document.createElement("button"), { className: "toastact", textContent: action.label });
     b.onclick = () => { t.hidden = true; clearTimeout(toast.t); action.run(); };
     t.append(b);
   }
-  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), action ? 10000 : 2600);
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms || (action ? 10000 : 2600));
 }
 function textOn(hex) {
   if (!hex) return "";
@@ -2056,7 +2056,9 @@ function ago(ts) {
 const ntext = (n) => L(n.title, ...(n.args || []).map((a) => (typeof a === "string" ? tr(a) : a)));
 async function loadBell(toastNew = false) {
   try { const r = await api("api/notices"); bell.items = r.items; } catch (e) { return; }
-  if (toastNew && bell.items[0] && !bell.items[0].read) toast(ntext(bell.items[0]));
+  // not when the same text shows already (with its own button, e.g. "Undo" after an automatic assignment)
+  const n = bell.items[0], shown = $("#toast");
+  if (toastNew && n && !n.read && (shown.hidden || !shown.textContent.startsWith(ntext(n)))) toast(ntext(n));
   drawBell();
 }
 const CALM = { get matches() { return calmOn(); } };
@@ -5094,7 +5096,7 @@ function connectLive() {
     if (msg.type === "toast") { beep(false); toast(tr(msg.text)); }
     // a spool scanned just before went into an AMS slot without a Bambu tag: assigned there by itself
     if (msg.type === "autoassign") toast(L("{0} assigned to {1}.", `${msg.spool.line} ${cname(msg.spool)}`, tr(msg.slot)),
-      { label: L("Undo"), run: async () => { await api(`api/spools/${msg.spool.id}/unassign`, { method: "POST" }); await refresh(); } });
+      { label: L("Undo"), run: async () => { await api(`api/spools/${msg.spool.id}/unassign`, { method: "POST" }); await refresh(); } }, 30000);
     if (msg.type === "changed") await refresh();
     if (msg.type === "notices") setBell(msg);
     if (msg.type === "audit") {
