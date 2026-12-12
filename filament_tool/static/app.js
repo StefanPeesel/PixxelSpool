@@ -2579,9 +2579,9 @@ function drawToday() {
       : Lp(overview.wreaders.fw_update.length, "{0} reader update available", "{0} reader updates available")],
   ].filter(Boolean);
   // #156: "Sort" sits at the end of this bar (before: next to the first storage only)
-  const sb = $("#sortmode"); sb?.remove();
+  const sb = $("#sortmode"), tb = $("#tidymode"); sb?.remove(); tb?.remove();
   el.innerHTML = chips.length ? `<b>${L("Today")}</b>` + chips.map(([go, ic, t]) => `<button class="tchip t-${ic}" data-today="${go}">${icon(TODAY_ICO[ic])}<span>${t}</span></button>`).join("") : "";
-  if (sb) { el.insertAdjacentHTML("beforeend", '<span class="grow"></span>'); el.append(sb); }
+  if (sb) { el.insertAdjacentHTML("beforeend", '<span class="grow"></span>'); if (tb) el.append(tb); el.append(sb); }
   el.hidden = !chips.length && (!sb || sb.hidden);
 }
 $("#today").addEventListener("click", (e) => {
@@ -3072,7 +3072,7 @@ function drawStorage() {
   const asList = cabMode === "list" && !pick;          // choosing a slot needs the cabinet grid
   $("#spoollist").hidden = !asList;
   $("#cabmode").hidden = false; $("#selmode").hidden = false;
-  $("#sortmode").hidden = asList;   // every device: the order suggestion works without a mouse, dragging only with one
+  $("#sortmode").hidden = asList; if ($("#tidymode")) $("#tidymode").hidden = asList;   // every device: the order suggestion works without a mouse, dragging only with one
   $("#today").hidden = !$("#today .tchip") && $("#sortmode").hidden;
   $("#cabs").hidden = asList;
   $("#ovhead").hidden = asList;
