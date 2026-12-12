@@ -3704,5 +3704,5 @@ body.arranging .cabtools .selbtn, body.arranging .cabtools .moremenu { display: 
 /* all frames sit inside the tile, so neighbours never overlap; while arranging the AMS has its badge only, blue means "moved" */
 body.arranging .slot.ams:not(.sorted):not(.blk):not(.picked) { outline: none; }
 /* preview with "Keep the slots you chose yourself": those spools are fixed to their slot */
-body.sorting .slot.kept::after { content: "🔒"; position: absolute; right: 4px; bottom: 2px; font-size: 12px; }
+body.sorting .slot.kept::after { content: "🔒"; position: absolute; right: 5px; bottom: 4px; font-size: 13px; line-height: 1; padding: 3px; border-radius: 99px; background: rgba(0,0,0,.55); }
 body.tidyprev .slot.kept { filter: saturate(.85); }
