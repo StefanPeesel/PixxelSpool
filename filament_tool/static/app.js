@@ -2316,7 +2316,7 @@ function amsItem(t, short = false) {
     <span class="slotname">${esc(short ? tr(t.name).split(" · ").pop() : tr(t.name))}${!empty && t.fit?.length ? ` <button class="fitwarn${t.fit.some((i) => i.level === "no") ? " no" : ""}" data-fitinfo="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Does not suit the nozzle or the printer"))}" aria-label="${esc(L("Does not suit the nozzle or the printer"))}">⚠</button>` : ""}${!short && t.own_power && / · Slot 1$/.test(t.name) ? ` <span class="pwr" title="${esc(L("This AMS has its own power supply"))}" aria-label="${esc(L("This AMS has its own power supply"))}">⚡</span>` : ""}</span>${empty ? "" : sp ? sw(sp) : sw(col)}
     <span class="what">${what}${pct != null ? `<div class="bar ${remainCls(pct)}"><i style="width:${pct}%"></i></div>` : ""}</span>
     ${pct != null ? `<span class="pct">${pct} %</span>` : ""}
-    ${lanCtl(t.printer) && ((!isExt(t) && !empty && !busy) || sp?.ams_bound) ? `<button class="slotctl" data-slotctl="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Printer"))}" aria-label="${esc(L("Printer"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>` : ""}
+    ${lanCtl(t.printer) && !busy && ((!isExt(t) && !empty) || sp?.ams_bound) ? `<button class="slotctl" data-slotctl="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Printer"))}" aria-label="${esc(L("Printer"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>` : ""}
     ${sp && pct === 0 ? `<i class="lbreak"></i><button class="danger small" data-emptyspool="${sp.id}">${L("Empty – remove?")}</button>` : ""}
     ${!sp && t.tray_uuid ? `<i class="lbreak"></i><button class="primary small" data-adopt="${esc(t.entity)}" data-printer="${esc(t.printer || "")}">${L("Add to storage")}</button>` : ""}
     ${!sp && t.assignable ? `<i class="lbreak"></i><button class="small" data-assign="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Tell PixxelSpool which of your spools this is"))}">${L("Assign spool")}</button>` : ""}</li>`;
@@ -5092,6 +5092,9 @@ function connectLive() {
     if (msg.type === "readerror") { beep(false); if (readerTest.on) showTestScan(null, msg.detail); }
     if (msg.type === "testscan") { beep(true); showTestScan(msg.tag); }
     if (msg.type === "toast") { beep(false); toast(tr(msg.text)); }
+    // a spool scanned just before went into an AMS slot without a Bambu tag: assigned there by itself
+    if (msg.type === "autoassign") toast(L("{0} assigned to {1}.", `${msg.spool.line} ${cname(msg.spool)}`, tr(msg.slot)),
+      { label: L("Undo"), run: async () => { await api(`api/spools/${msg.spool.id}/unassign`, { method: "POST" }); await refresh(); } });
     if (msg.type === "changed") await refresh();
     if (msg.type === "notices") setBell(msg);
     if (msg.type === "audit") {

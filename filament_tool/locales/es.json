@@ -2661,6 +2661,7 @@
  "{0} already in storage": "{0} ya en el almacén",
  "{0} and {1} are locked: for {2} and {3}. The spools stay where they are.": "{0} y {1} están bloqueados: para {2} y {3}. Las bobinas se quedan en su sitio.",
  "{0} as own color": "{0} como color propio",
+ "{0} assigned to {1}.": "{0} asignada a {1}.",
  "{0} available": "{0} disponible",
  "{0} belongs on <b>{1}</b> according to PixxelSpool, but is here on <b>{2}</b>.": "Según PixxelSpool, {0} va en <b>{1}</b>, pero está aquí en <b>{2}</b>.",
  "{0} box": "{0} caja",

@@ -512,6 +512,8 @@ def _plain_scan(tag: dict) -> None:
         else:
             result = logic.plain_scan(conn, tag)
     _last_scan = result
+    if result["kind"] in ("known", "linked") and result.get("spool"):
+        _recent_plain.update(spool_id=result["spool"]["id"], at=_t.time())
     broadcast({"type": "scan", "result": result})
     if result["kind"] == "linked":
         broadcast({"type": "changed"})
@@ -1409,6 +1411,7 @@ def _bambu_changed(pid: str, res: dict) -> None:
                 t.daemon = True
                 t.start()
             _push_new_spools(pid)
+            _auto_assign(pid)
         except Exception as e:
             logging.getLogger("bambu").warning("Stock sync (%s): %s", pid, e)
     broadcast({"type": "changed"})
@@ -1418,6 +1421,32 @@ REMOVED_PUSH_DELAY = 30   # seconds: a spool only moved to another AMS slot is b
 
 
 _new_seen: set = set()   # Bambu tags already announced as "new spool in the AMS" since the start
+
+# a spool with a sticker tag, scanned on the reader shortly before an AMS slot without a Bambu tag fills up: it is the
+# one put in there. PixxelSpool assigns it by itself (and, with advanced control, tells the printer); the note has an undo.
+SCAN_FOR_AMS = 300   # seconds
+_recent_plain: dict = {"spool_id": None, "at": 0.0}
+_untagged_seen: dict = {}   # printer -> AMS slots holding a spool without a Bambu tag, seen last time
+
+
+def _auto_assign(pid: str) -> None:
+    view = [t for t in _ams_view(pid) if str(t.get("name", "")).startswith("AMS ")]
+    occ = {t["entity"] for t in view if logic._no_tag_tray(t)}
+    before, _untagged_seen[pid] = _untagged_seen.get(pid), occ
+    # only a slot that just filled up (not one whose spool was unassigned by hand)
+    new = [t for t in view if before is not None and t["entity"] in occ - before and t.get("assignable")]
+    sid = _recent_plain["spool_id"]
+    if len(new) != 1 or not sid or time.time() - _recent_plain["at"] > SCAN_FOR_AMS:
+        return
+    _recent_plain.update(spool_id=None)
+    try:
+        with db.session() as conn:
+            sp = logic.assign_ams(conn, new[0], sid)
+    except logic.InventoryError:
+        return
+    broadcast({"type": "changed"})
+    broadcast({"type": "autoassign", "spool": sp, "slot": new[0]["name"]})
+    _send_slot(new[0])
 
 
 def _push_new_spools(pid: str) -> None:
@@ -2725,12 +2754,17 @@ def _send_slot(tray: dict) -> None:
     t = _printers.get(tray.get("printer") or "")
     if not settings.load().get("lan_control") or not t or not str(tray.get("entity", "")).startswith("bambu:"):
         return
-    with db.session() as conn:
-        s = _slot_setting(conn, tray)
-    if not s:
-        return
 
     def run():
+        # not during a print (that could change what the running print uses): afterwards, checked every minute
+        for _ in range(24 * 60):
+            if bambu.job(t.snapshot())["state"] not in ("prepare", "running", "pause", "slicing"):
+                break
+            time.sleep(60)
+        with db.session() as conn:
+            s = _slot_setting(conn, tray)     # still assigned there?
+        if not s or not settings.load().get("lan_control"):
+            return
         try:
             r = t.control("slot_info", {"gid": int(tray["entity"].split(":")[1]), **s})
             if not r["ok"]:
@@ -2741,7 +2775,7 @@ def _send_slot(tray: dict) -> None:
 
 
 # what may be sent while a print runs (moving, the extruder and loading may not)
-CTL_PRINTING = ("pause", "resume", "stop", "speed", "temp", "fan", "airduct", "dry", "dry_stop", "slot_info")
+CTL_PRINTING = ("pause", "resume", "stop", "speed", "temp", "fan", "airduct", "dry", "dry_stop")
 
 
 @app.post("/api/printer/ctl")
