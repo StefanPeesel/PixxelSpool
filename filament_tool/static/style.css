@@ -4054,3 +4054,5 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
   box-shadow: 0 20px 60px rgba(0,0,0,.45); transform: scale(.92); transition: transform .25s cubic-bezier(.2,.8,.3,1); }
 .swzoom.in .swcard { transform: none; }
 .swzoom .swshare { font: inherit; padding: 8px 16px; }
+/* "Assign spool" under the name of the unknown spool, in line with its text */
+.ams li .what .assignbtn { display: block; margin: 6px 0 0; }
