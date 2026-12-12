@@ -69,6 +69,7 @@ DEFAULTS = {
     "bulk": {"on": False, "per": "all", "tiers": [{"n": 4, "pct": 25}, {"n": 6, "pct": 35}, {"n": 10, "pct": 43}, {"n": 14, "pct": 47}], "skip": [], "add": []},
     # #173: which hints the "Today" bar shows ({hint id: on/off}; missing = its default)
     "today": {},         # which hints the "Today" box shows (hint id -> on/off)
+    "ams_view": "printer",    # AMS in the printer card ("printer") or in its own card ("card")
     "job_done_h": 12,         # printer card: hide a finished/cancelled print after this many hours (0 = until the next print)
     "update_channel": "off",  # "off" = stable only, "beta" = also beta and rc, "alpha" = also alpha
     "pre_auto": False,        # the channel was set once automatically because a pre-release is installed
@@ -630,6 +631,8 @@ def save(patch: dict) -> dict:
                 cur[k] = patch[k]
         if patch.get("color_order") in ("hue", "number"):
             cur["color_order"] = patch["color_order"]
+        if patch.get("ams_view") in ("printer", "card"):
+            cur["ams_view"] = patch["ams_view"]
         if patch.get("update_channel") in ("off", "beta", "alpha"):
             cur["update_channel"] = patch["update_channel"]
         for k in ("ha_on", "update_check", "auto_security", "dry_on", "ams_hum_on", "min_notice", "room_notice", "log_detail", "show_discontinued", "hms_quiet", "fit_warn", "space_warn", "show_reach", "ams_frees", "ask_empty"):

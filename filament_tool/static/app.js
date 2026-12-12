@@ -1402,6 +1402,7 @@ $("#catq").oninput = () => { catFilter.q = $("#catq").value; drawCatalog(); };
 $("#onlyowned").onchange = drawCatalog;
 $("#hmsquiet").onchange = async () => { await saveSettings({ hms_quiet: $("#hmsquiet").checked }); };
 $("#jobdoneh").onchange = async () => { await saveSettings({ job_done_h: +$("#jobdoneh").value }); };
+$("#amsview").onchange = async () => { await saveSettings({ ams_view: $("#amsview").value }); drawAms(); };
 $("#fitwarn").onchange = async () => { await saveSettings({ fit_warn: $("#fitwarn").checked }); };
 $("#askempty").onchange = async () => { await saveSettings({ ask_empty: $("#askempty").checked }); };
 $("#spacewarn").onchange = async () => { await saveSettings({ space_warn: $("#spacewarn").checked }); };
@@ -2291,7 +2292,7 @@ const isEmptyTray = (t) => !t.tray_uuid && !t.spool && (isExt(t) || (t.occupied 
 // external spools belong to the printer: shown in its card when that printer has one
 const extInCard = (t) => isExt(t) && printersShown().some((p) => p.id === t.printer && p.connected);
 // one AMS or external-holder row (AMS card and printer card)
-function amsItem(t) {
+function amsItem(t, short = false) {
   const empty = isEmptyTray(t);
   const col = t.color && !/^#?0{6}00$/i.test(t.color) ? t.color.slice(0, 7) : null;
   // a known spool shows its stored amount (smoothed, and counted along where the AMS can't measure), others what the AMS says
@@ -2305,7 +2306,7 @@ function amsItem(t) {
   // #111: the printer keeps reporting the last used slot after a print: only mark it while a print runs
   const busy = PACTIVE.includes((printerData?.printers || []).find((p) => p.id === t.printer)?.state);
   return `<li class="${empty ? "empty" : ""} ${t.active && busy ? "active" : ""}" ${sp ? `data-spool="${sp.id}"` : ""}>
-    <span class="slotname">${esc(tr(t.name))}${!empty && t.fit?.length ? ` <button class="fitwarn${t.fit.some((i) => i.level === "no") ? " no" : ""}" data-fitinfo="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Does not suit the nozzle or the printer"))}" aria-label="${esc(L("Does not suit the nozzle or the printer"))}">⚠</button>` : ""}${t.own_power && / · Slot 1$/.test(t.name) ? ` <span class="pwr" title="${esc(L("This AMS has its own power supply"))}" aria-label="${esc(L("This AMS has its own power supply"))}">⚡</span>` : ""}</span>${empty ? "" : sp ? sw(sp) : sw(col)}
+    <span class="slotname">${esc(short ? tr(t.name).split(" · ").pop() : tr(t.name))}${!empty && t.fit?.length ? ` <button class="fitwarn${t.fit.some((i) => i.level === "no") ? " no" : ""}" data-fitinfo="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Does not suit the nozzle or the printer"))}" aria-label="${esc(L("Does not suit the nozzle or the printer"))}">⚠</button>` : ""}${!short && t.own_power && / · Slot 1$/.test(t.name) ? ` <span class="pwr" title="${esc(L("This AMS has its own power supply"))}" aria-label="${esc(L("This AMS has its own power supply"))}">⚡</span>` : ""}</span>${empty ? "" : sp ? sw(sp) : sw(col)}
     <span class="what">${what}${pct != null ? `<div class="bar ${remainCls(pct)}"><i style="width:${pct}%"></i></div>` : ""}</span>
     ${pct != null ? `<span class="pct">${pct} %</span>` : ""}
     ${sp && pct === 0 ? `<i class="lbreak"></i><button class="danger small" data-emptyspool="${sp.id}">${L("Empty – remove?")}</button>` : ""}
@@ -2319,42 +2320,80 @@ function amsHumLimit(ams) {
     return /\b(PA|PAHT|PA6|PA12|PC|TPU|PVA|PPA)/.test(m) ? 20 : /\b(PETG|PET|ABS|ASA|HIPS)/.test(m) ? 30 : 50; };
   return SET().ams_hum_max > 0 ? SET().ams_hum_max : Math.min(50, ...ams.filter((t) => !isEmptyTray(t)).map(need));
 }
-// "AMS 2 · Slot 1" -> "AMS 2": a thicker line where the next AMS starts
+// "AMS 2 · Slot 1" -> "AMS 2"
 const unitOf = (t) => String(t.name || "").split(" · ")[0];
+// humidity colored by what the loaded material needs: nylon/PC/TPU/PVA 20 %, PETG/ABS/ASA 30 %, PLA and others 40 %
+// (an AMS lite has no humidity sensor: nothing shown)
+function amsHum(ts) {
+  const hu = ts.find((t) => t.humidity != null); if (!hu) return "";
+  const limit = amsHumLimit(ts), cls = hu.humidity <= limit ? "hum-ok" : hu.humidity <= limit + 10 ? "hum-warn" : "hum-bad";
+  return `<span class="amshum ${cls}" title="${esc(L("{0} % humidity", Math.round(hu.humidity)) + " · " + L("Target for the loaded material: at most {0} %", limit))}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.drop}</svg>${Math.round(hu.humidity)}&nbsp;%</span>${hu.ams_temp != null ? `<span class="amstemp sub">${fmtT(Math.round(hu.ams_temp))}</span>` : ""}`;
+}
+// #112: Filament Track Switch: which slot sits in each of its two inputs and which nozzle it feeds
+function amsSwitch(ts) {
+  const sw = (printerData?.printers || []).find((p) => p.id === ts[0]?.printer)?.switch;
+  if (!sw) return "";
+  const noz = { right: L("right nozzle"), left: L("left nozzle") };
+  const lanes = sw.lanes.map((l, i) => l.slot ? `${esc(tr(l.slot))}${l.nozzle ? " → " + esc(noz[l.nozzle]) : ""}` : esc(L("Input {0} empty", i + 1)));
+  return `<ul class="amsmisc"><li class="swrow"><span class="slotname">${esc(L("Track Switch"))}</span><span class="what sub">${lanes.join(" · ")}</span></li></ul>`;
+}
+// each AMS unit (AMS 1, AMS HT …) in its own frame: a head with its humidity, folded a row of color dots;
+// folds on its own, remembered per printer and unit (unset: open in an open card and the AMS card, folded in a folded card)
+let amsUnitOpen = {};
+try { amsUnitOpen = JSON.parse(pref("amsUnits", "{}")) || {}; } catch (e) {}
+function amsUnits(ts, dflt) {
+  return [...new Set(ts.map(unitOf))].map((u) => {
+    const us = ts.filter((t) => unitOf(t) === u), key = `${us[0].printer}|${u}`, open = amsUnitOpen[key] ?? dflt;
+    const used = us.filter((t) => !isEmptyTray(t)).length;
+    const dot = (t) => isEmptyTray(t) ? '<span class="swatch none"></span>' : t.spool ? sw(t.spool)
+      : t.color && !/^#?0{6}00$/i.test(t.color) ? sw(t.color.slice(0, 7)) : '<span class="swatch unknown"></span>';
+    const pwr = us.some((t) => t.own_power) ? `<span class="pwr" title="${esc(L("This AMS has its own power supply"))}" aria-label="${esc(L("This AMS has its own power supply"))}">⚡</span>` : "";
+    return `<div class="amsunit ${open ? "open" : ""}" data-unit="${esc(key)}">
+      <div class="amsuh" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(tr(u))}</b>${pwr}${amsHum(us)}<span class="grow"></span><span class="amsdots" aria-hidden="true">${us.map(dot).join("")}</span><span class="sub amsn">${T("amsSummary", used)}</span><span class="chev">›</span></div>
+      <ul>${us.map((t) => amsItem(t, true)).join("")}</ul></div>`;
+  }).join("");
+}
+// Options › Printer and devices › "Show the AMS": in the printer card (standard) or in its own card as before
+const amsInPrinter = () => SET().ams_view !== "card";
+const amsInCard = (t) => !isExt(t) && amsInPrinter() && printersShown().some((p) => p.id === t.printer && p.connected);
+function pams(p, cardOpen) {
+  const ts = (overview?.ams || []).filter((t) => !isExt(t) && t.printer === p.id);
+  if (!p.connected || !amsInPrinter() || !ts.length) return "";
+  return `<div class="ams open pext pextnew pams">${amsUnits(ts, cardOpen)}${cardOpen ? amsSwitch(ts) : ""}</div>`;
+}
+document.addEventListener("click", (e) => {
+  const h = e.target.closest(".amsuh"); if (!h) return;
+  const u = h.parentElement, open = !u.classList.contains("open");
+  amsUnitOpen[u.dataset.unit] = open; setPref("amsUnits", JSON.stringify(amsUnitOpen));
+  h.setAttribute("aria-expanded", open);
+  foldTo(u, open);
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.classList?.contains("amsuh")) { e.preventDefault(); e.target.click(); }
+});
+let amsSig = "";
 function drawAms() {
-  const list = (overview.ams || []).filter((t) => !extInCard(t)), el = $("#ams");
+  // the AMS in the printer cards: redraw them when the AMS changed (the cards themselves refresh with the printer)
+  const sig = JSON.stringify(overview.ams || []) + SET().ams_view;
+  if (sig !== amsSig) { amsSig = sig; if (printerData) drawPrinter(); }
+  const list = (overview.ams || []).filter((t) => !extInCard(t) && !amsInCard(t)), el = $("#ams");
   el.hidden = !list.length;
   if (!list.length) return;
   const isEmpty = isEmptyTray, item = amsItem;
   const loaded = list.filter((t) => !isEmpty(t)).length;
   // several printers: a heading per printer
   const groups = [...new Set(list.map((t) => t.printer))];
-  // two printers: each heading has its own count and humidity (an AMS lite has no humidity sensor: nothing shown)
-  const byPrinter = (fn, head = false) => groups.length > 1
-    ? groups.map((g) => { const ts = list.filter((t) => t.printer === g); const r = fn(ts); return r ? `<li class="amsprinter">${esc(ts[0].printer_name || "")}${head ? `<span class="sub"> · ${T("amsSummary", ts.filter((t) => !isEmpty(t)).length)}${humid(ts.filter((t) => !isExt(t)))}</span>` : ""}</li>${r}` : ""; }).join("")
+  const byPrinter = (fn) => groups.length > 1
+    ? groups.map((g) => { const ts = list.filter((t) => t.printer === g); const r = fn(ts); return r ? `<li class="amsprinter">${esc(ts[0].printer_name || "")}</li>${r}` : ""; }).join("")
     : fn(list);
   const ams = list.filter((t) => !isExt(t)), ext = list.filter(isExt);
   const extUsed = ext.some((t) => !isEmpty(t));
   el.classList.toggle("open", amsOpen || view === "printerview");
-  // humidity colored by what the loaded material needs: nylon/PC/TPU/PVA 20 %, PETG/ABS/ASA 30 %, PLA and others 40 %
-  function humid(ts) {
-    const hu = ts.find((t) => t.humidity != null); if (!hu) return "";
-    const limit = amsHumLimit(ts), hcls = (h) => h <= limit ? "hum-ok" : h <= limit + 10 ? "hum-warn" : "hum-bad";
-    return ` · <span class="${hcls(hu.humidity)}" title="${esc(L("Target for the loaded material: at most {0} %", limit))}">${L("{0} % humidity", Math.round(hu.humidity))}</span>${hu.ams_temp != null ? `, ${fmtT(Math.round(hu.ams_temp))}` : ""}`;
-  }
-  // #112: Filament Track Switch: which slot sits in each of its two inputs and which nozzle it feeds
-  const swRow = (ts) => {
-    const sw = (printerData?.printers || []).find((p) => p.id === ts[0]?.printer)?.switch;
-    if (!sw) return "";
-    const noz = { right: L("right nozzle"), left: L("left nozzle") };
-    const lanes = sw.lanes.map((l, i) => l.slot ? `${esc(tr(l.slot))}${l.nozzle ? " → " + esc(noz[l.nozzle]) : ""}` : esc(L("Input {0} empty", i + 1)));
-    return `<li class="swrow"><span class="slotname">${esc(L("Track Switch"))}</span><span class="what sub">${lanes.join(" · ")}</span></li>`;
-  };
-  el.innerHTML = `<h3 class="fold" id="amsfold">${T("amsTitle")} <span class="sub foldsum">${T("amsSummary", loaded)}${groups.length > 1 ? "" : humid(ams)}</span><span class="chev">›</span></h3><ul>` +
-    byPrinter((ts) => swRow(ts) + ts.filter((t) => !isExt(t)).map((t, i, a) =>
-      i && unitOf(a[i - 1]) !== unitOf(t) ? item(t).replace('<li class="', '<li class="newunit ') : item(t)).join(""), true) +
-    (ext.length ? `<li class="extrow"><details class="extfold" ${extUsed ? "open" : ""}><summary>${T("extTitle", ext.length)}</summary><ul>${byPrinter((ts) => ts.filter(isExt).map(item).join(""))}</ul></details></li>` : "") +
-    `</ul>`;
+  const units = groups.map((g) => { const ts = ams.filter((t) => t.printer === g); if (!ts.length) return "";
+    return `${groups.length > 1 ? `<div class="amsprinter">${esc(ts[0].printer_name || "")}</div>` : ""}${amsSwitch(ts)}${amsUnits(ts, true)}`; }).join("");
+  el.innerHTML = `<h3 class="fold" id="amsfold">${T("amsTitle")} <span class="sub foldsum">${T("amsSummary", loaded)}</span><span class="chev">›</span></h3><div class="foldbody">` + units +
+    (ext.length ? `<ul class="amsext"><li class="extrow"><details class="extfold" ${extUsed ? "open" : ""}><summary>${T("extTitle", ext.length)}</summary><ul>${byPrinter((ts) => ts.filter(isExt).map(item).join(""))}</ul></details></li></ul>` : "") +
+    `</div>`;
   $("#amsfold").onclick = () => { amsOpen = !amsOpen; setPref("amsOpen", amsOpen ? "1" : "0"); foldTo(el, amsOpen); };
 }
 // buttons in AMS rows, also inside the printer card (capture: before the row's own click opens the spool)
@@ -2617,7 +2656,10 @@ $("#today").addEventListener("click", (e) => {
   if (go === "prints") { statTab = "prints"; setPref("statTab", statTab); showView("statsview"); applyStatTab(); window.scrollTo(0, 0); }
   if (go === "returns") $("#returns").scrollIntoView({ behavior: "smooth", block: "center" });
   if (go.startsWith("humid:")) { const k = go.slice(6);
-    if (k === "ams") { amsOpen = true; drawAms(); $("#ams")?.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    if (k === "ams") {
+      if (!amsInPrinter() || $("#ams").getClientRects().length) { amsOpen = true; drawAms(); $("#ams")?.scrollIntoView({ behavior: "smooth", block: "start" }); }
+      else if (!$("#printer").getClientRects().length) showView("printerview");
+      else $("#printer").scrollIntoView({ behavior: "smooth", block: "start" }); }
     else { cabClosed.delete(k); drawStorage(); document.getElementById(`cab-${k}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); } }
   if (go === "printer") showView("printerview");
   if (go === "room") { climOpen = true; setPref("climOpen", "1"); loadClimate().then(() => $("#climate")?.scrollIntoView({ behavior: "smooth", block: "start" })); }
@@ -5580,7 +5622,7 @@ function fillSettings() {
   if (!cabDraft && !$("#cabeditor").contains(document.activeElement)) drawCabEditor();
   document.querySelectorAll("[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === (st.camera || "off")));
   drawTodayOpts();
-  $("#hmsquiet").checked = !!st.hms_quiet; set("#jobdoneh", String(st.job_done_h ?? 12)); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
+  $("#hmsquiet").checked = !!st.hms_quiet; set("#jobdoneh", String(st.job_done_h ?? 12)); set("#amsview", st.ams_view === "card" ? "card" : "printer"); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
   $("#calmset").checked = pref("calm", "0") === "1";
   drawStoreOpts();
   drawRegion($("#regionbox"), () => { render(); drawPrinter?.(); toast(L("Saved")); });
@@ -7440,7 +7482,7 @@ function pfull(p) {
   const tiles = [...(p.temps || []).filter((t) => t.cur != null).map((t) => detTile(esc(tr(t.label)), tv(t))), p.air ? detTile(L("Air"), esc(tr(p.air))) : ""].filter(Boolean);
   return `${showJob ? `<div class="pjob pjobnew"><div class="pjobhead"><b class="grow jobname" role="button" tabindex="0" data-file="${esc(p.file || "")}" data-project="${esc(p.project || "")}" title="${esc(L("Tap to rename"))}">${esc(p.name || L("Print job"))}${p.project ? ` <span class="pprojtag">${esc(p.project)}</span>` : ""}</b>${meta ? `<span class="sub">${esc(meta)}</span>` : ""}</div>
     ${active ? jobTiles(p) : ""}</div>` : ""}
-    ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${pext(p)}${rack.replace('<details class="rack"', '<details class="rack dfold"')}`;
+    ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${pams(p, true)}${pext(p)}${rack.replace('<details class="rack"', '<details class="rack dfold"')}`;
 }
 function pext(p) {
   const ext = (overview?.ams || []).filter((t) => isExt(t) && t.printer === p.id);
@@ -7515,7 +7557,7 @@ function drawPrinter() {
        `<button class="plight ${p.light === "on" ? "on" : ""}" data-light="${esc(p.id)}" title="${esc(L(p.light === "on" ? "Turn light off" : "Turn light on"))}" aria-pressed="${p.light === "on"}">${LIGHT_SVG}<span class="vh">${L("Lamp")}</span></button>` : "";
     return `<div class="pcard ${isOpen ? "open" : ""} ${p.connected ? "" : "off"}" data-pid="${esc(p.id)}">
       <div class="phead ${p.connected ? "fold" : ""}">${printerPic(p)}<div class="grow"><b>${title}</b><div>${pill}</div></div>${light}${p.connected ? `<span class="chev">›</span>` : ""}</div>
-      ${isOpen ? `<div class="pcamslot"></div><div class="pinfo">${pfull(p)}</div>` : pmini(p)}</div>`;
+      ${isOpen ? `<div class="pcamslot"></div><div class="pinfo">${pfull(p)}</div>` : pmini(p) + pams(p, false)}</div>`;
   }).join("");
   const slot = el.querySelector(".pcard.open .pcamslot");
   if (!big) { if (slot) slot.append(tg, box); else el.append(tg, box); } else if (slot) slot.append(tg); else el.append(tg);

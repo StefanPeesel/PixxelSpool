@@ -3771,3 +3771,33 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 .thcard .throw .threst { background: color-mix(in srgb, var(--quiet) 26%, transparent); }
 .thcard .throw .thmore { margin: 0 1px 6.5px; color: var(--quiet); font-weight: 700; line-height: 17px; }
 .thcard .thleg { flex-wrap: wrap; }
+
+/* each AMS unit in its own frame (printer card and AMS card): head with humidity, folded a row of color dots */
+.amsunit { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.amsunit + .amsunit, .amsmisc + .amsunit { margin-top: 8px; }
+.amsuh { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; cursor: pointer; user-select: none; -webkit-user-select: none;
+  font-size: 13px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.amsuh b { font-weight: 600; white-space: nowrap; }
+.amsuh .chev { font-size: 17px; line-height: 1; color: var(--quiet); transition: transform .15s; }
+.amsunit.open > .amsuh .chev { transform: rotate(90deg); }
+.amsunit.open > .amsuh { border-bottom: 1px solid var(--line); }
+.amsunit:not(.open) > ul { display: none; }
+.amsunit > ul { padding: 0 10px; }
+.amsunit .slotname { width: auto; min-width: 52px; }
+.amshum { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.amshum svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+.amstemp { white-space: nowrap; }
+.amsuh .amsn { white-space: nowrap; }
+.amsdots { display: flex; gap: 4px; }
+.amsdots .swatch { width: 14px; height: 14px; }
+.amsdots .swatch.none { background: transparent; border: 1.5px solid color-mix(in srgb, var(--quiet) 55%, transparent); }
+.amsdots .swatch.unknown { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--quiet) 60%, transparent) 0 2px, transparent 2px 4px); }
+.amsunit.open .amsdots, .amsunit:not(.open) .amstemp { display: none; }
+@media (max-width: 480px) { .amsunit:not(.open) .amsn { display: none; } }
+.ams .amsmisc { margin: 0 0 8px; }
+.amsunit + .amsmisc { margin: 8px 0 0; }
+.ams div.amsprinter { font-weight: 600; font-size: 13px; color: var(--quiet); padding: 10px 0 6px; }
+.ams .foldbody > div.amsprinter:first-child { padding-top: 0; }
+#ams:not(.open) > .foldbody { display: none; }
+#ams .amsext { margin-top: 8px; }
+.pcard .pams { margin-top: 10px; }
