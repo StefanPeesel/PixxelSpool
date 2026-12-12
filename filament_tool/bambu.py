@@ -1017,6 +1017,62 @@ def plate_of(name: str) -> int:
     return int(m.group(1)) if m else 0
 
 
+def print_file_plates(cfg: dict, path: str) -> list:
+    """The plates sliced in a print file on the printer: plate, grams, minutes and its picture (big, small)."""
+    import zipfile
+    import xml.etree.ElementTree as ET
+    z = zipfile.ZipFile(download_print_file(cfg, path=path))
+    try:
+        if z.getinfo("Metadata/slice_info.config").file_size > 5 * 1024 * 1024:
+            return []
+        root = ET.fromstring(z.read("Metadata/slice_info.config"))
+    except (KeyError, ET.ParseError):
+        return []
+    out = []
+    for p in root.findall("plate"):
+        meta = {m.get("key"): m.get("value") for m in p.findall("metadata")}
+        if not str(meta.get("index") or "").isdigit():
+            continue
+        grams = _f(meta.get("weight")) or sum(_f(x.get("used_g")) or 0.0 for x in p.findall("filament"))
+        sec = _f(meta.get("prediction"))
+        out.append({"plate": int(meta["index"]), "grams": grams or 0.0, "minutes": sec / 60 if sec else None,
+                    "png": plate_pngs(z, int(meta["index"]))})
+    return out
+
+
+# words that say nothing about what was printed
+_NO_WORDS = {"stl", "gcode", "3mf", "plate", "platte", "plaque", "placa", "plaat", "test", "final", "druck", "print", "copy",
+             "kopie", "and", "und", "the", "for", "mit", "with", "h2c", "h2d", "h2s", "x1c", "p1s", "p1p", "a1", "pla", "petg",
+             "basic", "matte", "silk", "obj", "model", "version", "new", "neu"}
+
+
+def _words(s: str) -> set:
+    s = _file_key(s).translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}))
+    return {w for w in re.split(r"[^a-z0-9]+", s) if len(w) >= 3 and w not in _NO_WORDS and not w.isdigit()}
+
+
+def match_by_content(plates: dict, name: str, grams: float, minutes: Optional[float] = None) -> Optional[tuple]:
+    """(path, plate) of the print file whose plate used as much filament as the print (and took as long, if known)
+    and shares a word with the print's name. None when nothing fits or two files fit equally well."""
+    if not grams or grams < 1:
+        return None
+    tol, want = max(0.6, 0.04 * grams), _words(name)
+    cands = []
+    for path, ps in plates.items():
+        for pl in ps:
+            if not pl["png"][0] or abs(pl["grams"] - grams) > tol:
+                continue
+            if minutes and pl["minutes"] and abs(pl["minutes"] - minutes) > max(3.0, 0.05 * minutes):
+                continue
+            cands.append((len(want & _words(path)), -abs(pl["grams"] - grams), path, pl["plate"]))
+    cands.sort(reverse=True)
+    if not cands or cands[0][0] < 1:
+        return None
+    if len(cands) > 1 and cands[1][:2] == cands[0][:2] and cands[1][2] != cands[0][2]:
+        return None             # two files fit equally well: rather no picture than a wrong one
+    return cands[0][2], cands[0][3]
+
+
 def print_file_pngs(cfg: dict, name: str = "", path: str = "", plate: int = 0) -> tuple:
     """The plate picture (big, small) of an earlier print whose file is still on the printer. The plate: the given one,
     else the only one sliced in the file, else the first."""

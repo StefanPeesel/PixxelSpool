@@ -599,7 +599,7 @@ def _thumbs_backfill() -> None:
     printing. Done for good once every printer was asked (a marker in the picture folder); a printer that was busy
     or not reachable is asked again later."""
     log = logging.getLogger("bambu")
-    done = stats.THUMBS / ".filled3"         # 3: also prints without a stored file name, all folders of the SD card
+    done = stats.THUMBS / ".filled4"         # 4: all folders of the SD card, also by filament amount and words of the name
     if done.exists():
         return
     time.sleep(90)                      # the printers connect first
@@ -607,7 +607,8 @@ def _thumbs_backfill() -> None:
     for _ in range(12):                 # at most a few hours of attempts, then again at the next start
         later = False
         with db.session() as conn:
-            rows = [dict(r) for r in conn.execute("SELECT id, task, name, file, printer FROM prints ORDER BY id DESC LIMIT 300")]
+            rows = [dict(r) for r in conn.execute("SELECT id, task, name, file, printer, grams, minutes FROM prints "
+                                                  "ORDER BY id DESC LIMIT 300")]
         first, todo = next(iter(_printers), ""), {}
         for r in rows:
             if not stats.thumb_file(r) and (r.get("file") or r.get("name")):
@@ -649,6 +650,29 @@ def _thumbs_backfill() -> None:
                     log.info("Print picture of %s: %s", r.get("name"), e)
             if missing:
                 log.debug("Print files on %s: %s", bambu.name_of(pid), " | ".join(files))
+            # no file of that name: a print's job name often is not its file's name. A plate that used as much
+            # filament and shares a word with the name is that print's (every file read once)
+            rest = [r for r in rs if (r.get("name") or r.get("file")) in missing and (r.get("grams") or 0) >= 1]
+            plates, by_amount = {}, 0
+            for path in (files if rest else []):
+                if busy(t):
+                    later = True
+                    break
+                try:
+                    plates[path] = bambu.print_file_plates(cfg, path)
+                except Exception as e:
+                    log.info("Print file %s: %s", path, e)
+                time.sleep(1)
+            for r in rest if plates else []:
+                hit = bambu.match_by_content(plates, r.get("name") or r.get("file"), r.get("grams"), r.get("minutes"))
+                if hit:
+                    pl = next(p for p in plates[hit[0]] if p["plate"] == hit[1])
+                    stats.save_thumb(r.get("task"), r.get("file"), *pl["png"], print_id=r["id"])
+                    got, by_amount = got + 1, by_amount + 1
+                    missing.remove(r.get("name") or r.get("file"))
+                    log.debug("Print picture of %s: %s plate %d (by amount)", r.get("name"), hit[0], hit[1])
+            if by_amount:
+                log.info("Print pictures, %s: %d of them by the amount of filament", bambu.name_of(pid), by_amount)
             log.info("Print pictures, %s: %d of %d read (%d print files on the printer)%s", bambu.name_of(pid), got, len(rs),
                      len(files), "; no file for: " + ", ".join(dict.fromkeys(missing)) if missing else "")
         if not later:
