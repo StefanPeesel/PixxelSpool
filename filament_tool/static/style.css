@@ -19,6 +19,12 @@
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
        background: var(--bg); color: var(--ink); }
+/* text can be marked only where copying it makes sense: fields, the log, commands and addresses, printer messages
+   (codes), values in a detail card (color code, article number …), release notes and the version. Elsewhere holding
+   the mouse and dragging marked the whole page. */
+body { -webkit-user-select: none; user-select: none; }
+input, textarea, [contenteditable], pre, code, kbd, samp, .logbox, .pmsgs, .dlist .drow:not(.tap) > dd, .upnotesbody, .about,
+#sysinfo { -webkit-user-select: text; user-select: text; }
 header { position: sticky; top: 0; z-index: 5; display: flex; gap: 16px; align-items: center;
          flex-wrap: wrap; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
 h1 { font-size: 18px; margin: 0; }
