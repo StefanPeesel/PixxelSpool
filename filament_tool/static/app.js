@@ -738,9 +738,12 @@ function ihelpPlace() {
   p.style.top = (below + h > innerHeight - 8 && r.top - h - 6 > 8 ? r.top - h - 6 : below) + scrollY + "px";
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") ihelpClose(); });
+// Esc ends the sort mode (like "Cancel") and selecting spools, not while a dialog or an explanation is open, nor while tidying up
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !SORT.on || tidyMode() === 3 || e.target.closest?.("input, textarea, select")) return;
+  if (e.key !== "Escape" || e.target.closest?.("input, textarea, select")) return;
   if (document.querySelector(".dlgwrap, #ihelpPop, #stats.open, #bell.open")) return;
+  if (selMode) { e.preventDefault(); selMode = false; sel.clear(); pick = null; markPick(); markSel(); return; }
+  if (!SORT.on || tidyMode() === 3) return;
   e.preventDefault(); sortEnd(false);
 }, true);
 // also when the list or window around the ⓘ scrolls, not only the page
@@ -3265,13 +3268,24 @@ async function tidyStart(cab = SORT.cab || "") {
     const rank = (l) => { const i = lineOrder.indexOf(l); return i < 0 ? `${String(lineOrder.length).padStart(4, "0")}${l.toLowerCase()}` : String(i).padStart(4, "0"); };
     const matList = [...new Set(lineOrder.map(matOf))], mrank = (m) => { const i = matList.indexOf(m); return i < 0 ? `${String(matList.length).padStart(4, "0")}${m}` : String(i).padStart(4, "0"); };
     const byRank = (f) => (a, b) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : 0);
-    return { lines: [...lines].sort(byRank((x) => rank(x[0]))).slice(0, 3), mats: mats.sort(byRank(mrank)).slice(0, 3) };
+    return { lines: [...lines].sort(byRank((x) => rank(x[0]))).slice(0, 3), mats: mats.sort(byRank(mrank)).slice(0, 3), all: [...lines.keys()].sort(byRank(rank)) };
   };
   // "first all PLA Basic, then all PLA Matte" (examples when the storage is still empty)
   const TH_EG_LINES = ["PLA Basic", "PLA Matte"], TH_EG_MATS = ["PLA", "PETG"];
   const firstThen = (xs) => xs.map((x, i) => i ? L("then all {0}", x) : L("first all {0}", x)).join(", ");
   const draw = () => {
     const lv = live();
+    // the examples in the texts from the chosen storage: its materials (the ones it takes), the lines of its first material;
+    // a storage with one material only: "all mixed" gives the same as "per material" there and is left out
+    const exMat = (l) => tidyMat(l) || matOf(l), cabSel = st.cab ? CABS().find((c) => c.key === st.cab) : null;
+    const takes = (cabSel?.mats || []).filter((m) => m !== "SUP" && m !== "OTHER");
+    const here = [...new Set(lv.all.map(exMat))].filter((m) => !["OTHER", "SUP", "SUPPORT", "SONSTIGES"].includes(m));
+    const single = !cabSel ? "" : cabSel.mats?.length === 1 ? cabSel.mats[0] : !cabSel.mats?.length && here.length === 1 ? here[0] : "";
+    if (single && st.by === "mix") st.by = "color";
+    const exMats = [...new Set([...here, ...takes])].slice(0, 3);
+    for (const m of ["PLA", "PETG", "ABS"]) if (exMats.length < 2 && !exMats.includes(m)) exMats.push(m);
+    const m0 = here[0] || single || "PLA", short = (l) => l.split(/\s+/).filter((w) => !tidyMat(w)).join(" ") || l;
+    const lines0 = [...new Set(lv.all.filter((l) => exMat(l) === m0).map(short))].slice(0, 2);
     const tightNames = st.tight.join(", ");
     // the looks counted: what is in the storage, and what comes in from the reserve when that is switched on
     const spools = [...inCab(st.cab), ...(st.res ? allSpools().filter((x) => waitHome[x.id] && (!st.cab || waitHome[x.id] === st.cab)) : [])], looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
@@ -3293,9 +3307,15 @@ async function tidyStart(cab = SORT.cab || "") {
           <b>${L("Line by line")}</b><span class="sub">${esc(st.hue ? L("Each line stays on its own, one after the other: {0} … Within a line the colors stand as a rainbow.", firstThen(lv.lines.length ? lv.lines.map((x) => x[0]) : TH_EG_LINES))
             : L("Each line stays on its own, one after the other: {0} … Within a line the colors stand by Bambu number.", firstThen(lv.lines.length ? lv.lines.map((x) => x[0]) : TH_EG_LINES)))}</span></button>
         <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${pic.right}
-          <b>${L("By color, per material")}</b><span class="sub">${esc(L("Stays with the material but mixes the lines: Basic Red, Matte Red and Silk Red stand together. Materials are not mixed: {0} …", firstThen(lv.mats.length ? lv.mats : TH_EG_MATS)))}</span></button>
-        <button type="button" class="thcard wide${st.by === "mix" ? " on" : ""}" data-thby="mix">${pic.mix}
-          <b>${L("By color, all mixed")}</b><span class="sub">${L("Mixes everything, lines and materials: PLA Red, PETG Red and ABS Red stand together. Only the color counts.")}</span></button>
+          <b>${L("By color, per material")}</b><span class="sub">${esc(single
+            ? (lines0.length > 1 ? L("Mixes the lines: {0} Red and {1} Red stand together. Only the color counts.", ...lines0) : L("Mixes the lines: the same colors of all lines stand together. Only the color counts."))
+            : lines0.length > 1 ? L("Stays with the material but mixes the lines: {1} Red and {2} Red stand together. Materials are not mixed: {0} …", firstThen(lv.mats.length ? lv.mats : TH_EG_MATS), ...lines0)
+            : L("Stays with the material but mixes the lines: Basic Red, Matte Red and Silk Red stand together. Materials are not mixed: {0} …", firstThen(lv.mats.length ? lv.mats : TH_EG_MATS)))}</span></button>
+        ${single ? `<p class="thnote">${esc((cabSel.mats?.length === 1 ? L("{0} only takes {1}: “{2}” gives the same here as “{3}”.", cabName(st.cab), single, L("By color, all mixed"), L("By color, per material"))
+          : L("Only {1} lies in {0}: “{2}” gives the same here as “{3}”.", cabName(st.cab), single, L("By color, all mixed"), L("By color, per material"))))}</p>`
+        : `<button type="button" class="thcard wide${st.by === "mix" ? " on" : ""}" data-thby="mix">${pic.mix}
+          <b>${L("By color, all mixed")}</b><span class="sub">${esc(exMats.length > 2 ? L("Mixes everything, lines and materials: {0} Red, {1} Red and {2} Red stand together. Only the color counts.", ...exMats)
+            : L("Mixes everything, lines and materials: {0} Red and {1} Red stand together. Only the color counts.", ...exMats))}</span></button>`}
       </div>
       ${cabs.length > 1 ? `<h4>${L("Which storage?")}</h4><div class="seg on-always thcab" role="group">${[["", L("All storages")], ...cabs.map((c) => [c.key, cabName(c.key)])].map(([k, t]) =>
         `<button type="button" data-thcab="${esc(k)}" class="${st.cab === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}

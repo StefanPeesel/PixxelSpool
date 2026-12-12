@@ -1413,6 +1413,9 @@ button.primary, a.btn.primary, .selbtn.on { border-color: transparent !important
 .lrow:first-child { border-top: 0; }
 .lrow:hover { background: var(--lg-track); }
 .lrow.hl, .lrow.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* selected in the list: a calm tint, a bar on the left and a ring around the color (no frame around every row) */
+#storage .lrow.sel { outline: none; box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+#storage .lrow.sel .swatch { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
 .lrow .swatch { width: 22px; height: 22px; }
 .lname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lname .sub { display: block; font-size: 12px; }
@@ -3986,6 +3989,10 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
   border: 1.5px solid color-mix(in srgb, var(--warn) 75%, transparent); }
 /* tidy up, step 1: a warning under a switch; the number of free slots next to it */
 .tgl .sub.warntxt { color: var(--warn); }
-.tgl .tglnum { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; align-self: center; }
+.tgl .tglnum { display: inline-flex; align-items: center; gap: 6px; margin-left: 14px; align-self: center; }
 .tgl .tglnum button { width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 50%; justify-content: center; font-size: 16px; }
 .tgl .tglnum b { min-width: 14px; text-align: center; font-variant-numeric: tabular-nums; }
+/* tidy up: a storage with one material only, in place of "all mixed" */
+.thnote { grid-column: 1 / -1; display: flex; align-items: center; padding: 12px 14px; border-radius: 16px; border: 1.5px dashed var(--line);
+  font-size: 12.5px; line-height: 1.4; color: var(--quiet); margin: 0; }
+@media (min-width: 960px) { .thnote { grid-column: auto; grid-row: span 3; } }
