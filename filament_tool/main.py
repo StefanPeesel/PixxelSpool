@@ -2930,7 +2930,8 @@ def _printer_card(pid: str, t) -> dict:
                 if r:
                     names[fid] = r["name"]
         for n in pv["mounted"] + pv["rack"]:
-            n["filament"] = names.get(n.get("filament_id"), n.get("filament_id") or "")
+            fid = n.get("filament_id") or ""
+            n["filament"] = names.get(fid) or bambu.generic_name(fid) or fid
     pv["model"] = pv.get("model") or bambu.model_name(t._serial)
     # #192: readable name, or the one given while it ran; "file" is what the printer reports (renaming is keyed by it)
     pv["file"] = pv.get("name") or ""

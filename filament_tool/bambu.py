@@ -722,6 +722,11 @@ GENERIC = {"PLA": ("GFL99", 190, 240), "PETG": ("GFG99", 220, 260), "PET": ("GFG
            "TPU": ("GFU99", 200, 250), "PA": ("GFN99", 260, 300), "PC": ("GFC99", 260, 290), "PVA": ("GFS99", 190, 240)}
 
 
+def generic_name(fid: str) -> str:
+    """Bambu's id of a generic profile as Bambu names it (GFL99 -> "Generic PLA"), else ""."""
+    return next((f"Generic {m}" for m, g in GENERIC.items() if g[0] == fid and m != "PET"), "")
+
+
 def filament_setting(material: str, hex_: str, material_id: str = "") -> dict:
     """What "ams_filament_setting" needs for a spool: type, filament id, color (RRGGBBAA), nozzle range."""
     m = (material or "PLA").upper()
