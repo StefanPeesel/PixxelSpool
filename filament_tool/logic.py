@@ -604,7 +604,8 @@ def tidy_plan(conn: sqlite3.Connection, cab: str = "", keep_manual: bool = False
             "ordered": ordered, "on_order": len(_on_order(conn)),
             "reserve": sum(1 for sid in target if not spools[sid]["in_cabinet"]), "left": len(left),
             "waiting": len(_waiting(conn)),
-            "waiting_home": {str(w["id"]): db.home_cabinet(w["line"]) for w in _waiting(conn)}}
+            "waiting_home": {str(w["id"]): db.home_cabinet(w["line"]) for w in _waiting(conn)},
+            "line_order": db.LINE_ORDER}
 
 
 def _multi_slot(conn: sqlite3.Connection, product_id: int, line: str) -> Optional[str]:

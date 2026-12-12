@@ -2844,8 +2844,8 @@ async function tidySuggest(cab, h = SORT.how) {
 async function tidyStart(cab = SORT.cab || "") {
   const cabs = CABS().filter((c) => overview.slots.some((x) => x.kind === "cabinet" && x.cabinet === c.key && x.spools.length));
   const inCab = (k) => overview.slots.filter((x) => x.kind === "cabinet" && (!k || x.cabinet === k)).flatMap((x) => x.spools);
-  let waiting = 0, onOrder = 0, waitHome = {};
-  try { const r0 = await api(tidyQuery(cab, { by: "line" })); waiting = r0.waiting || 0; onOrder = r0.on_order || 0; waitHome = r0.waiting_home || {}; } catch (e) {}
+  let waiting = 0, onOrder = 0, waitHome = {}, lineOrder = [];
+  try { const r0 = await api(tidyQuery(cab, { by: "line" })); waiting = r0.waiting || 0; onOrder = r0.on_order || 0; waitHome = r0.waiting_home || {}; lineOrder = r0.line_order || []; } catch (e) {}
   const rowsOf = (k) => (k ? cabs.filter((c) => c.key === k) : cabs).some((c) => c.line_rows);
   const st = { cab, by: TIDY_HOW.by || "line", groups: new Set(TIDY_HOW.groups || []), gap: !!TIDY_HOW.gap, rows: rowsOf(cab),
     hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
@@ -2862,7 +2862,11 @@ async function tidyStart(cab = SORT.cab || "") {
       const h = (x.hex || "").slice(0, 7); if (h && lines.get(x.line).length < 7 && !lines.get(x.line).includes(h)) lines.get(x.line).push(h);
       const m = matOf(x.line); if (m && !mats.includes(m)) mats.push(m);
     }
-    return { lines: [...lines].slice(0, 3), mats: mats.slice(0, 3) };
+    // in the order they get after tidying up (as on the server): known lines first, others by name; materials likewise
+    const rank = (l) => { const i = lineOrder.indexOf(l); return i < 0 ? `${String(lineOrder.length).padStart(4, "0")}${l.toLowerCase()}` : String(i).padStart(4, "0"); };
+    const matList = [...new Set(lineOrder.map(matOf))], mrank = (m) => { const i = matList.indexOf(m); return i < 0 ? `${String(matList.length).padStart(4, "0")}${m}` : String(i).padStart(4, "0"); };
+    const byRank = (f) => (a, b) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : 0);
+    return { lines: [...lines].sort(byRank((x) => rank(x[0]))).slice(0, 3), mats: mats.sort(byRank(mrank)).slice(0, 3) };
   };
   const draw = () => {
     const lv = live(), then = ", " + L("then") + " ";
