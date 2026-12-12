@@ -1654,6 +1654,12 @@ header img.logo, header h1 { cursor: pointer; -webkit-tap-highlight-color: trans
 .dlg .dlgpick button { display: flex; align-items: center; justify-content: center; min-height: 46px; margin: 0; border-radius: 14px; font-weight: 600; }
 .dlg .dlgpick button.on { background: var(--accent); border-color: transparent; color: #fff; }
 .dlg .dlgpick button.on::after { content: "✓"; margin-left: 8px; }
+/* a choice with a line of text below (and a "recommended" mark) */
+.dlg .dlgpick button:has(.dpt) { justify-content: flex-start; padding: 12px 14px; text-align: left; }
+.dlg .dlgpick .dpt { display: flex; flex-direction: column; gap: 4px; }
+.dlg .dlgpick .dpt small { font-weight: 400; font-size: 13px; line-height: 1.4; color: var(--quiet); }
+.dlg .dlgpick .dprec { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 600;
+  background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); vertical-align: 1px; }
 .dlg.askdlg.simple .actions > button { min-height: 46px; margin: 0; border-radius: 14px; font-weight: 600; justify-content: center; }
 .dlg.askdlg.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--lg-edge)); }
 .dlg.askdlg.warn.red { border-color: color-mix(in srgb, var(--bad) 45%, var(--lg-edge)); }
@@ -3669,6 +3675,9 @@ body.sorting .slot.picked { outline: 4px solid var(--ink); outline-offset: -4px;
   .sortbar.work .tpath, .sortbar.work .tcard > button, .sortbar.work .twait { grid-column: 1 / -1; } .sortbar.work .tcard > button { width: 100%; } }
 .slot.tfrom { outline: 3px solid var(--warn); outline-offset: -3px; animation: tpulse 1.3s ease-in-out infinite; z-index: 1; }
 .slot.tto { outline: 3px dashed var(--accent); outline-offset: -3px; }
+/* tidying up: the spools to take out first (emptied first), and the ones already where they belong (grey) */
+.slot.tout { outline: 3px solid var(--warn); outline-offset: -3px; z-index: 1; }
+.slot.tstay { opacity: .32; filter: grayscale(.7); }
 @keyframes tpulse { 50% { transform: scale(.92); } }
 @media (prefers-reduced-motion: reduce) { .slot.tfrom { animation: none; } }
 /* left for later: a pill above the tab bar leads back */

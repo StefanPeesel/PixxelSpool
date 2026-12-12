@@ -2771,7 +2771,7 @@ function drawModeBar() {
   let pill = $("#tidypill");
   if (!pill) { pill = document.createElement("button"); pill.type = "button"; pill.id = "tidypill"; pill.className = "tidypill"; pill.dataset.tidyopen = ""; document.body.append(pill); }
   pill.hidden = !TIDY || TIDY_OPEN || SORT.on;
-  if (TIDY && !pill.hidden) pill.innerHTML = `<span class="dot"></span><b>${esc(L("Move the spools"))}</b><span>${esc(L("{0} of {1} done", TIDY.done.length, TIDY.steps.length))}</span><span class="chev">›</span>`;
+  if (TIDY && !pill.hidden) pill.innerHTML = `<span class="dot"></span><b>${esc(L("Move the spools"))}</b><span>${esc(TIDY.mode === "empty" ? L("{0} of {1} put away", TIDY.placed.length, TIDY.fin.length) : L("{0} of {1} done", TIDY.done.length, TIDY.steps.length))}</span><span class="chev">›</span>`;
 }
 function drawSortBar() {
   document.body.classList.toggle("sorting", SORT.on);
@@ -3216,17 +3216,42 @@ async function tidyGo() {
   const steps = (SORT.plan || []).map((st) => ({ id: st.spool.id, from: st.from, to: st.to, hold: !!st.hold, park: st.park || null, ams: !!st.ams,
     sp: { id: st.spool.id, line: st.spool.line, color_name: st.spool.color_name, name_en: st.spool.name_en, name_de: st.spool.name_de,
       hex: st.spool.hex, colors: st.spool.colors, swatch: st.spool.swatch, kind: st.spool.kind, bambu_no: st.spool.bambu_no } }));
+  // how to work: in the filled storage (along the list, spools in each other's way held in the hand) or first take out
+  // all spools that move and put them back one by one (on the reader PixxelSpool shows the slot); recommended when many move
+  const ids = [...new Set(steps.map((s) => s.id))];
+  let mode = "live";
+  if (ids.length) {
+    const all = overview.slots.filter((x) => x.kind === "cabinet" && (!SORT.cab || x.cabinet === SORT.cab)).reduce((n, x) => n + x.spools.length, 0);
+    const many = ids.length > 30 || ids.length * 3 > all;
+    const v = await ask(Lp(ids.length, "{0} spool moves.", "{0} spools move."), { title: L("How do you want to tidy up?"), cls: "stack", choices: [
+      { label: L("In the filled storage"), value: "live", rec: !many,
+        sub: L("You work through the list from the top. Spools that are in each other's way you hold in your hand for a moment. Good for few changes.") },
+      { label: L("Empty first, then scan"), value: "empty", rec: many,
+        sub: L("You take out all spools that move. Then you hold one after the other to the reader and PixxelSpool shows its slot. The order does not matter. Good for many changes.") }] });
+    if (!v) return;
+    mode = v;
+  }
   TIDY = steps.length ? { steps, done: [] } : null;
+  if (TIDY && mode === "empty") {
+    // per spool: its slot at the end (its last move), whether it comes out of the storage first (out), in the AMS (ams)
+    const fin = ids.map((id) => {
+      const mine = steps.filter((s) => s.id === id), last = [...mine].reverse().find((s) => !s.hold), ams = mine.some((s) => s.ams);
+      return last && { id, to: last.to, sp: last.sp, ams, park: mine.find((s) => s.hold)?.park || null,
+        out: !ams && overview.slots.find((x) => x.id === mine[0].from)?.kind === "cabinet" };
+    }).filter(Boolean);
+    Object.assign(TIDY, { mode: "empty", phase: "out", fin, placed: [] });
+  }
   // spools in the AMS are out of the storage already: their first step ("take it out") is done by itself
-  if (TIDY) steps.forEach((st, i) => { if (st.ams && st.hold) { TIDY.done.push(i); TIDY.held = [...(TIDY.held || []), st.id]; } });
+  if (TIDY && TIDY.mode !== "empty") steps.forEach((st, i) => { if (st.ams && st.hold) { TIDY.done.push(i); TIDY.held = [...(TIDY.held || []), st.id]; } });
   tidySave();
   SORT.on = false; SORT.ops = []; SORT.target = null; SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.sel = null; drawSortBar();
   TIDY_OPEN = !!TIDY; TIDY_LIST = false; await refresh(); if (TIDY) { drawStorage(); drawSortBar(); tidyShow(); }
+  if (TIDY?.mode === "empty" && !TIDY.fin.some((x) => x.out)) await tidyOut();      // nothing to take out (from the reserve, the AMS)
 }
 const slotOf = (id) => overview?.slots.find((sl) => sl.spools.some((x) => x.id === id));
 // the next open step of a spool, and whether it can be done now (spool where the step starts, target free)
 function tidyStepOf(id) {
-  if (!TIDY) return -1;
+  if (!TIDY || TIDY.mode === "empty") return -1;
   return TIDY.steps.findIndex((st, i) => st.id === id && !TIDY.done.includes(i));
 }
 // a ring (each spool waits for the next one's slot): one spool comes out and is held in the hand ("hold" step);
@@ -3263,7 +3288,8 @@ async function tidyDo(i) {
   if (panel?.kind === "spool" && panel.spool.id === st.id) { panel.spool = { ...panel.spool, slot_id: st.to }; render(); }
 }
 async function tidyEnd() {
-  if (TIDY && TIDY.done.length < TIDY.steps.length && !await ask(L("The spools already moved stay where they are, the rest stays as it is."),
+  const emptied = TIDY?.mode === "empty" && TIDY.phase === "in", busy = TIDY && (TIDY.mode === "empty" ? emptied : TIDY.done.length < TIDY.steps.length);
+  if (busy && !await ask(emptied ? L("The spools already put away stay where they are, the others stay in the reserve.") : L("The spools already moved stay where they are, the rest stays as it is."),
     { title: L("Stop tidying?"), ok: L("Stop tidying"), cancel: L("Go on") })) return;
   TIDY = null; TIDY_OPEN = false; TIDY_LIST = false; tidySave(); drawStorage(); drawSortBar(); refresh();
 }
@@ -3281,20 +3307,85 @@ function tidyNav(d) {
 }
 function tidyOpen() { TIDY_OPEN = true; TIDY_LIST = false; panel = null; render(); if (view !== "storage") showView("storage"); drawStorage(); drawSortBar(); tidyShow(); }
 function markTidy() {
-  document.querySelectorAll("#storage .tfrom, #storage .tto").forEach((t) => t.classList.remove("tfrom", "tto"));
+  document.querySelectorAll("#storage .tfrom, #storage .tto, #storage .tout, #storage .tstay").forEach((t) => t.classList.remove("tfrom", "tto", "tout", "tstay"));
   if (tidyMode() !== 3) return;
-  const st = TIDY.steps[tidyCur()]; if (!st) return;
   const at = (x) => x && x !== "hand" ? document.querySelector(`#storage .slot[data-slot="${CSS.escape(x)}"]`) : null;
+  // spools that are where they belong already (they stay, or are done) are grey
+  const left = TIDY.mode === "empty" ? new Set(TIDY.fin.filter((x) => !TIDY.placed.includes(x.id)).map((x) => x.id)) : null;
+  document.querySelectorAll("#storage .slot[data-spool]").forEach((t) => { if (left ? !left.has(+t.dataset.spool) : tidyStepOf(+t.dataset.spool) < 0) t.classList.add("tstay"); });
+  if (TIDY.mode === "empty") {
+    if (TIDY.phase === "out") TIDY.fin.forEach((x) => x.out && at(slotOf(x.id)?.id)?.classList.add("tout"));
+    else at(TIDY.fin.find((x) => x.id === TIDY.focus && left.has(x.id))?.to)?.classList.add("tto");
+    return;
+  }
+  const st = TIDY.steps[tidyCur()]; if (!st) return;
   at(slotOf(st.id)?.id)?.classList.add("tfrom");
   if (!st.hold) at(st.to)?.classList.add("tto");
 }
 function tidyShow() {       // the spool to take, in view above the card
-  const t = $("#storage .slot.tfrom") || $("#storage .slot.tto"); if (!t) return;
+  const t = $("#storage .slot.tfrom") || $("#storage .slot.tto") || $("#storage .slot.tout"); if (!t) return;
   const r = t.getBoundingClientRect(), bottom = innerHeight - ($("#sortbar")?.offsetHeight || 0) - 30;
   if (r.top < (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--headh")) || 64) + 10 || r.bottom > bottom)
     t.scrollIntoView({ block: "center", behavior: CALM.matches ? "auto" : "smooth" });
 }
+// emptied first: take out the marked spools ("Emptied"), then put them back one by one; a scanned spool shows its slot
+function tidyCardEmpty() {
+  const f = TIDY.fin, left = f.filter((x) => !TIDY.placed.includes(x.id)), d = f.length - left.length;
+  if (TIDY.phase === "out") {
+    const n = f.filter((x) => x.out).length;
+    return `<div class="tcard"><span class="tname"><b>${esc(Lp(n, "Take out {0} spool", "Take out {0} spools"))}</b><span class="sub">${esc(L("They are marked in the storage. The grey ones stay where they are."))}</span></span>
+      <button class="primary" data-tidyout>${L("Emptied")}</button></div>`;
+  }
+  const cur = left.find((x) => x.id === TIDY.focus);
+  const card = cur ? `<div class="tcard">${sw(cur.sp)}<span class="tname"><b>${title(cur.sp)}</b><span class="sub">${esc(cur.sp.bambu_no ?? "")}</span></span>
+      <span class="tpath"><span class="arr">→</span><b>${esc(cur.to)}</b></span><button class="primary" data-tidyput="${cur.id}">${L("Put away")}</button></div>`
+    : `<div class="tcard"><span class="tname"><span class="sub">${esc(L("Hold a spool to the reader or pick it in the list."))}</span></span></div>`;
+  const list = TIDY_LIST ? `<div class="tlist"><p class="sub">${esc(L("Still out: tap one to see its slot."))}</p>
+      <div class="actions"><button class="small" data-tidyall>${L("All done")}</button></div>
+      <ol class="reorg tidylist">${left.map((x) => `<li data-tfocus="${x.id}" class="${x.id === TIDY.focus ? "cur" : ""}">${sw(x.sp)}<span>${title(x.sp)}<br><span class="sub">${esc(x.sp.bambu_no ?? "")}${x.out ? "" : " · " + esc(L("from the reserve"))}</span></span>
+        <span class="path">→ ${esc(x.to)}</span><button class="primary small" data-tidyput="${x.id}">${L("Put away")}</button></li>`).join("")}</ol></div>` : "";
+  return `${list}${card}
+    <div class="tnav"><span class="tprog"><span class="dbar"><i style="width:${Math.round(d / f.length * 100)}%"></i></span><span class="sub">${esc(L("{0} of {1} put away", d, f.length))}</span></span>
+      <button type="button" class="small${TIDY_LIST ? " on" : ""}" data-tlist aria-expanded="${TIDY_LIST}">${L("List")}</button></div>`;
+}
+// the marked spools are out: in the data they go to the reserve in one go; spools in the AMS get their new slot right away
+async function tidyOut() {
+  const f = TIDY.fin, moves = [...f.filter((x) => x.out).map((x) => ({ id: x.id, reserve: true })),
+    ...f.filter((x) => x.ams && x.park && slotOf(x.id)?.kind === "cabinet").map((x) => ({ id: x.id, slot_id: x.park })),
+    ...f.filter((x) => x.ams).map((x) => ({ id: x.id, slot_id: x.to }))];
+  try { if (moves.length) await api("api/spools/moves", { method: "POST", body: { moves } }); } catch (err) { toast(tr(err.message)); return; }
+  TIDY.phase = "in"; TIDY.placed = f.filter((x) => x.ams).map((x) => x.id); TIDY.focus = null;
+  if (TIDY.placed.length >= f.length) { TIDY = null; TIDY_OPEN = TIDY_LIST = false; toast(L("Storage tidied up.")); }
+  tidySave(); await refresh(); drawStorage(); drawSortBar();
+}
+// one spool is in its slot (quiet: when the next one is scanned)
+async function tidyPut(id, quiet = false) {
+  const f = TIDY?.fin?.find((x) => x.id === id); if (!f || TIDY.placed.includes(id)) return;
+  try { await api(`api/spools/${id}/move`, { method: "POST", body: { slot_id: f.to } }); } catch (err) { toast(tr(err.message)); return; }
+  TIDY.placed.push(id); if (TIDY.focus === id) TIDY.focus = null;
+  if (TIDY.placed.length >= TIDY.fin.length) { TIDY = null; TIDY_OPEN = TIDY_LIST = false; toast(L("Storage tidied up.")); }
+  else if (!quiet) toast(T("movedTo", f.to));
+  tidySave();
+}
+// a spool on the reader: the one shown before is in its slot by now, this one shows where it goes
+async function tidyScanEmpty(sp) {
+  if (view !== "storage") showView("storage");
+  if (TIDY.phase === "out") { toast(L("First take out the marked spools, then press “Emptied”.")); return; }
+  if (!TIDY.fin.some((x) => x.id === sp.id && !TIDY.placed.includes(x.id))) { toast(L("{0} stays where it is.", cname(sp))); return; }
+  if (TIDY.focus != null && TIDY.focus !== sp.id) await tidyPut(TIDY.focus, true);
+  if (TIDY) { TIDY.focus = sp.id; tidySave(); }
+  await refresh(); drawStorage(); drawSortBar(); tidyShow();
+}
+document.addEventListener("click", async (e) => {
+  if (!TIDY || TIDY.mode !== "empty") return;
+  if (e.target.closest("[data-tidyout]")) { e.target.closest("button").disabled = true; tidyOut(); return; }
+  const b = e.target.closest("[data-tidyput]");
+  if (b) { b.disabled = true; await tidyPut(+b.dataset.tidyput); await refresh(); drawStorage(); drawSortBar(); return; }
+  const li = e.target.closest("[data-tfocus]");
+  if (li) { TIDY.focus = +li.dataset.tfocus; TIDY_LIST = false; tidySave(); drawStorage(); drawSortBar(); tidyShow(); }
+});
 function tidyCard() {
+  if (TIDY.mode === "empty") return tidyCardEmpty();
   const n = TIDY.steps.length, d = TIDY.done.length, open = tidyOpenSteps(), ci = tidyCur(), st = TIDY.steps[ci];
   const lost = open.length && !open.some((i) => tidyReady(i));
   const card = st ? `<div class="tcard">${sw(st.sp)}<span class="tname"><b>${title(st.sp)}</b><span class="sub">${esc(st.sp.bambu_no ?? "")}</span></span>
@@ -3302,7 +3393,7 @@ function tidyCard() {
         : `<span>${esc(tidyPlace(st.from, st))}</span><span class="arr">→</span><b>${esc(tidyPlace(st.to, st))}</b>`}</span>
       ${tidyReady(ci) ? `<button class="primary" data-tidystep="${ci}">${T("done")}</button>` : `<span class="sub twait">${esc(L("First the step before it in the list."))}</span>`}</div>` : "";
   const list = TIDY_LIST ? `<div class="tlist">
-      <p class="sub">${esc(L("Take a spool out and hold it to the reader: PixxelSpool shows where it goes. Or work through the list from the top."))} ${d || n < 15 ? "" : esc(L("Quicker with many spools: take them all out, fill the storage along the list and then press “All done”."))}</p>
+      <p class="sub">${esc(L("Take a spool out and hold it to the reader: PixxelSpool shows where it goes. Or work through the list from the top."))}</p>
       <div class="actions"><button class="small" data-tidyall>${L("All done")}</button><button class="small${lost ? " primary" : ""}" data-tidyredo>${L("Work out again")}</button></div>
       <ol class="reorg tidylist">${open.map((i) => { const x = TIDY.steps[i]; return `<li data-tpick="${i}" class="${tidyReady(i) ? "" : "wait"}${i === ci ? " cur" : ""}">
         ${sw(x.sp)}<span>${title(x.sp)}<br><span class="sub">${esc(x.sp.bambu_no ?? "")}${x.hold ? " · " + esc(L("take it out and hold it for a moment")) : ""}</span></span>
@@ -3317,6 +3408,16 @@ function tidyCard() {
 }
 // everything was put away in one go (a big clean-up: all spools out, then filled along the list): all steps at once
 async function tidyAll() {
+  if (TIDY.mode === "empty") {
+    const left = TIDY.fin.filter((x) => !TIDY.placed.includes(x.id));
+    if (TIDY.phase !== "in" || !left.length || !await ask(L("Have you put all spools where the list says? PixxelSpool then notes the new places."),
+      { title: L("Everything done?"), ok: L("Yes, all done"), cancel: L("Not yet") })) return;
+    try {
+      await api("api/spools/moves", { method: "POST", body: { moves: left.map((x) => ({ id: x.id, slot_id: x.to })) } });
+      TIDY = null; TIDY_OPEN = TIDY_LIST = false; toast(L("Storage tidied up."));
+    } catch (err) { toast(tr(err.message)); }
+    tidySave(); await refresh(); return;
+  }
   const open = TIDY.steps.map((st, i) => [st, i]).filter(([, i]) => !TIDY.done.includes(i));
   if (!open.length || !await ask(L("Have you put all spools where the list says? PixxelSpool then notes the new places."),
     { title: L("Everything done?"), ok: L("Yes, all done"), cancel: L("Not yet") })) return;
@@ -3959,7 +4060,7 @@ function ask(text, o = {}) {
     const wrap = document.createElement("div"); wrap.className = "dlgwrap";
     const inp = o.input ? `<div class="dlgin"><input id="dlginput" type="${o.input.type || "text"}" ${o.input.inputmode ? `inputmode="${o.input.inputmode}"` : ""}${o.input.money ? " data-money" : ""} value="${esc(o.input.value ?? "")}" placeholder="${esc(o.input.placeholder ?? "")}" autocomplete="${o.input.type === "password" ? "current-password" : "off"}">${o.input.suffix ? `<span>${esc(o.input.suffix)}</span>` : ""}</div>` : "";
     const warnIco = o.warn ? `<span class="dlgwarn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21.5h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.5"/><path d="M12 17.5h.01"/></svg></span>` : "";
-    wrap.innerHTML = `<div class="dlg askdlg${o.block ? "" : " simple"}${o.cls ? " " + o.cls : ""}${o.warn ? " warn" : ""}${o.red ? " red" : ""}" role="dialog" aria-modal="true">${warnIco}${o.title ? `<h3>${esc(o.title)}</h3>` : ""}${o.block ? text : `<p>${o.html ? text : esc(text)}</p>`}${inp}${o.choices ? `<div class="dlgpick">${o.choices.map((x, i) => `<button data-dp="${i}" aria-pressed="${!!x.on}"${x.on || x.danger ? ` class="${x.on ? "on" : "danger"}"` : ""}>${x.ico || ""}${esc(x.label)}</button>`).join("")}</div>` : ""}
+    wrap.innerHTML = `<div class="dlg askdlg${o.block ? "" : " simple"}${o.cls ? " " + o.cls : ""}${o.warn ? " warn" : ""}${o.red ? " red" : ""}" role="dialog" aria-modal="true">${warnIco}${o.title ? `<h3>${esc(o.title)}</h3>` : ""}${o.block ? text : `<p>${o.html ? text : esc(text)}</p>`}${inp}${o.choices ? `<div class="dlgpick">${o.choices.map((x, i) => `<button data-dp="${i}" aria-pressed="${!!x.on}"${x.on || x.danger ? ` class="${x.on ? "on" : "danger"}"` : ""}>${x.ico || ""}${x.sub || x.rec ? `<span class="dpt"><b>${esc(x.label)}${x.rec ? ` <span class="dprec">${esc(L("recommended"))}</span>` : ""}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span>` : esc(x.label)}</button>`).join("")}</div>` : ""}
       <div class="actions">${(o.extra || []).map((x, i) => x.hidden ? "" : `<button data-dx="${i}"${x.danger ? ' class="danger"' : ""}>${esc(x.label)}</button>`).join("")}<span class="grow"></span>
       ${o.noCancel ? "" : `<button data-dc>${esc(o.cancel || L("Cancel"))}</button>`}${o.choices ? "" : `<button data-dok class="${o.danger || o.red ? "danger solid" : o.warn ? "warnbtn" : "primary"}">${esc(o.ok || L("OK"))}</button>`}</div></div>`;
     document.body.append(wrap);
@@ -4694,6 +4795,7 @@ function showScan(r) {
   pick = null; markPick();
   // tidying up: a scanned spool stays in the list, its step comes to the top with where it goes
   if (TIDY && TIDY_OPEN && (r.kind === "known" || r.kind === "linked") && r.spool) {
+    if (TIDY.mode === "empty") { tidyScanEmpty(r.spool); return; }
     const i = tidyStepOf(r.spool.id);
     TIDY.focus = i >= 0 ? r.spool.id : null; tidySave();
     if (i < 0) toast(L("{0} stays where it is.", cname(r.spool)));

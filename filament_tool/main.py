@@ -3205,16 +3205,20 @@ def spools_bulk(payload: dict = Body(...)):
 
 @app.post("/api/spools/moves")
 def spools_moves(payload: dict = Body(...)):
-    """Several moves in one go and in this order, e.g. "All done" after tidying up: {"moves": [{"id", "slot_id"}]}.
+    """Several moves in one go and in this order, e.g. "All done" after tidying up: {"moves": [{"id", "slot_id"}]}
+    ({"id", "reserve": true}: into the reserve).
     All or none: when one cannot be made, the others are undone as well. One backup before, one refresh after."""
     items = payload.get("moves")
     if not isinstance(items, list) or not items or len(items) > 5000 \
-            or not all(isinstance(x, dict) and "id" in x and "slot_id" in x for x in items):
+            or not all(isinstance(x, dict) and "id" in x and ("slot_id" in x or x.get("reserve") is True) for x in items):
         raise logic.InventoryError("Invalid request")
     db.backup("before-tidy", series=False)
     with db.session() as conn:
-        for x in items:
-            logic.move(conn, int(x["id"]), str(x["slot_id"]))
+        for x in items:         # {"id", "reserve": true}: into the reserve of its storage (tidying up: emptied first)
+            if x.get("reserve") is True:
+                logic.to_reserve(conn, int(x["id"]))
+            else:
+                logic.move(conn, int(x["id"]), str(x["slot_id"]))
     broadcast({"type": "changed"})
     return {"ok": True, "count": len(items)}
 
