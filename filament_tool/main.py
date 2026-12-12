@@ -1190,6 +1190,13 @@ def print_delete(print_id: int):
     return {"ok": True}
 
 
+@app.get("/api/prints/trash")
+def prints_trash():
+    """Removed prints of the last 30 days (Statistics › Recent prints › Deleted)."""
+    with db.session() as conn:
+        return stats.trash(conn)
+
+
 @app.post("/api/prints/{print_id}/restore")
 def print_restore(print_id: int):
     """Undo the removal of a print: back from the trash (or, removed before there was one, from the newest backup)."""

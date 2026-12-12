@@ -255,7 +255,7 @@ def delete_print(conn: sqlite3.Connection, print_id: int) -> bool:
     r = conn.execute("SELECT * FROM prints WHERE id = ?", (print_id,)).fetchone()
     if not r:
         return False
-    conn.execute("DELETE FROM prints_trash WHERE ts < datetime('now', 'localtime', '-30 days')")
+    conn.execute("DELETE FROM prints_trash WHERE ts < datetime('now', 'localtime', ?)", (TRASH_DAYS,))
     conn.execute("INSERT OR REPLACE INTO prints_trash (id, row) VALUES (?, ?)", (print_id, json.dumps(dict(r))))
     conn.execute("DELETE FROM prints WHERE id = ?", (print_id,))
     return True
@@ -274,6 +274,19 @@ def restore_print(conn: sqlite3.Connection, print_id: int, row: Optional[dict] =
     conn.execute(f"INSERT INTO prints ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", [row[c] for c in cols])
     conn.execute("DELETE FROM prints_trash WHERE id = ?", (print_id,))
     return True
+
+
+TRASH_DAYS = "-30 days"
+
+
+def trash(conn: sqlite3.Connection) -> list:
+    """Removed prints of the last 30 days, last removed first: what "Undo" can still bring back."""
+    conn.execute("DELETE FROM prints_trash WHERE ts < datetime('now', 'localtime', ?)", (TRASH_DAYS,))
+    out = []
+    for r in conn.execute("SELECT id, ts, row FROM prints_trash ORDER BY ts DESC, id DESC"):
+        p = json.loads(r["row"])
+        out.append({**{k: p.get(k) for k in ("name", "ts", "state", "grams", "cost", "printer", "project")}, "id": r["id"], "deleted": r["ts"]})
+    return out
 
 
 def print_from_backups(print_id: int) -> Optional[dict]:
@@ -417,6 +430,7 @@ def overview(conn: sqlite3.Connection, frm: str = "", to: str = "", printer: str
         "this_month": dict(conn.execute("SELECT COUNT(*) AS prints, COALESCE(SUM(grams), 0) AS grams, SUM(cost) AS cost FROM prints "
                                         "WHERE ts >= datetime('now', 'localtime', '-30 days')" + w, a).fetchone()),
         "prints_all": dict(conn.execute("SELECT COUNT(*) AS count, SUM(cost) AS cost FROM prints WHERE 1" + w, a).fetchone()),
+        "trash": conn.execute("SELECT COUNT(*) FROM prints_trash WHERE ts >= datetime('now', 'localtime', ?)", (TRASH_DAYS,)).fetchone()[0],
         # two printers: printers that printed anything (for the filter), the first one also for prints without a name
         "printers": sorted({r[0] or first for r in conn.execute("SELECT DISTINCT printer FROM prints")} - {""}),
         "printer": printer,

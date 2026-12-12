@@ -3902,3 +3902,9 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 }
 /* country, store and date format: label and list in one line (the list only as wide as it needs) */
 #regionbox .optrow > select, .wizregion .optrow > select { width: auto; max-width: 60%; min-width: 0; margin-top: 0; flex: 0 1 auto; }
+
+/* Statistics › Recent prints: removed prints of the last 30 days, quiet at the end of the list */
+.ptrash { margin: 10px 0 0; text-align: right; }
+.ptrash button { background: none; border: 0; padding: 4px 2px; min-height: 0; color: var(--quiet); font: inherit; font-size: 13px; cursor: pointer; }
+.ptrash button:hover { color: var(--accent); }
+.ptrashdlg li button { min-height: 0; padding: 4px 12px; font-size: 13px; margin-left: 10px; }

@@ -8420,7 +8420,8 @@ function drawStatsView() {
     ${(d.projects || []).length ? `<div class="tool" data-sv="prints"><h3>${L("Projects")}</h3><p class="sub">${L("Prints you put into a project (open a print below), added up.")}</p>
       <ul class="shop projects">${d.projects.map((x) => `<li><span class="grow">${esc(x.name)}<span class="sub">${Lp(x.count, "{0} print", "{0} prints")} · ${esc(dateShort(x.first))}${x.first.slice(0, 10) !== x.last.slice(0, 10) ? " – " + esc(dateShort(x.last)) : ""}</span></span><b>${gkg(x.grams)}</b><span class="pcost">${x.cost != null ? money(x.cost) : "–"}</span></li>`).join("")}</ul></div>` : ""}
     <div class="tool" data-sv="prints"><h3>${L("Recent prints")}</h3>${d.prints.length ? `<p class="sub costnote">${L("Costs are estimates from the information available (filament used and spool prices). Electricity, purge waste (flushing) and the prime tower are not included.")}</p>` : ""}${d.prints.length ? `<ul class="shop prints">${d.prints.map((p) => printLi(p, d.by_printer.length)).join("")}</ul>`
-      : `<p class="sub">${L("From now on every finished print is recorded with usage and cost (needs the direct printer connection).")}</p>`}</div>`;
+      : `<p class="sub">${L("From now on every finished print is recorded with usage and cost (needs the direct printer connection).")}</p>`}${d.trash ? `<p class="ptrash"><button type="button" data-ptrash>${esc(L("Deleted ({0})", d.trash))}</button></p>` : ""}</div>`;
+  const tb = box.querySelector("[data-ptrash]"); if (tb) tb.onclick = printTrash;
   box.querySelectorAll("[data-statprn]").forEach((b) => (b.onclick = () => { statPrinter = b.dataset.statprn; setPref("statPrinter", statPrinter); loadStatsView(); }));
   box.querySelectorAll(".months.pick [data-month]").forEach((b) => (b.onclick = b.onkeydown = (e) => {
     if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
@@ -8703,6 +8704,31 @@ async function removePrint(p) {
     document.querySelector(".monthdlg")?.parentElement.redraw?.(); loadStatsView();
   } });
   return true;
+}
+// prints removed in the last 30 days, each with "Restore" (for when the "Undo" note was missed)
+async function printTrash() {
+  let list; try { list = await api("api/prints/trash"); } catch (e) { toast(tr(e.message)); return; }
+  const wrap = document.createElement("div"); wrap.className = "dlgwrap";
+  const rows = () => list.map((p) => `<li><span class="grow">${esc(p.name || L("Print job"))}<span class="sub">${esc(dateShort(p.ts))}${p.printer ? " · " + esc(p.printer) : ""} · ${esc(L("deleted {0}", dateShort(p.deleted)))}</span></span>`
+    + `<b>${p.grams ? gkg(p.grams) : "–"}</b><button type="button" data-prestore="${p.id}">${esc(L("Restore"))}</button></li>`).join("");
+  wrap.innerHTML = `<div class="dlg monthdlg ptrashdlg" role="dialog" aria-modal="true"><h3>${esc(L("Deleted prints"))}</h3><p class="sub">${esc(L("Deleted prints stay here for 30 days."))}</p>
+    <ul class="shop prints">${rows()}</ul><div class="actions"><span class="grow"></span><button class="primary" data-dok>${esc(L("Close"))}</button></div></div>`;
+  const close = () => { wrap.classList.remove("in"); setTimeout(() => wrap.remove(), 180); };
+  wrap.onclick = async (e) => {
+    const b = e.target.closest("[data-prestore]");
+    if (b) {
+      b.disabled = true;
+      try { await api(`api/prints/${b.dataset.prestore}/restore`, { method: "POST" }); } catch (err) { b.disabled = false; toast(tr(err.message)); return; }
+      list = list.filter((p) => p.id !== +b.dataset.prestore); toast(L("Print restored")); loadStatsView();
+      if (!list.length) return close();
+      wrap.querySelector("ul.prints").innerHTML = rows(); return;
+    }
+    if (e.target === wrap || e.target.closest("[data-dok]")) close();
+  };
+  wrap.onkeydown = (e) => { if (e.key === "Escape") close(); };
+  document.body.append(wrap);
+  requestAnimationFrame(() => wrap.classList.add("in"));
+  wrap.querySelector("[data-dok]").focus();
 }
 // all prints of one month (tap on a bar); a tap on one opens its card (rename, remove)
 async function monthPrints(month) {
