@@ -2922,9 +2922,9 @@ async function tidyStart(cab = SORT.cab || "") {
     hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
   const tgl = (k, on, label, sub = "") => `<label class="tgl"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}><span class="tglui" aria-hidden="true"></span><span>${esc(label)}${sub ? `<br><span class="sub">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.slice(1))}` : esc(sub)}</span>` : ""}</span></label>`;
   // small pictures of the two ways: framed groups with a name, the dots inside carry B / M (Basic, Matte)
-  const grp = (name, cols) => `<span class="thgrp"><small>${esc(name)}</small><span>${cols.map(([c, t]) => `<i style="background:${c}${t ? `;color:${textOn(c)}` : ""}">${t || ""}</i>`).join("")}</span></span>`;
+  const grp = (name, cols) => `<span class="thgrp"><small>${esc(name) || "&nbsp;"}</small><span>${cols.map(([c, t]) => `<i style="background:${c}${t ? `;color:${textOn(c)}` : ""}">${t || ""}</i>`).join("")}</span></span>`;
   const dots = (...g) => `<span class="thdots" aria-hidden="true">${g.join("")}</span>`;
-  const keys = tidyKeys(lineOrder), BR = `<span class="thbr"></span>`, FREE = `<i class="thfree"></i>`, MORE = `<span class="thmore">…</span>`;
+  const keys = tidyKeys(lineOrder), MORE = `<span class="thmore">…</span>`;
   // the two pictures show the order with the settings below: color order, blocks of their own, a free slot, a new level
   const pics = (spools) => {
     const seen = new Set(), items = [];
@@ -2938,8 +2938,32 @@ async function tidyStart(cab = SORT.cab || "") {
       if (!l) { if (lines.length === 3) continue; lines.push(l = { name: x.line, c: [] }); }
       l.c.push(x);
     }
-    const capL = st.rows ? 7 : 5;
-    const left = lines.map((l, i) => (st.rows && i ? BR : "") + grp(l.name, l.c.slice(0, capL).map((x) => [x.hex || "#888888"])) + (l.c.length > capL ? MORE : "") + (st.gap ? FREE : "")).join("");
+    // the pictures as small storage levels of w slots, laid out as the storage does it: "new level" → a block starts on a
+    // new level and the rest of the level stays empty, "free slot" → one after each block; a long block goes on below
+    const levels = (blocks, w, max) => {
+      const rows = [[]]; let col = 0, full = false;
+      const put = (c) => { if (full) return; if (col === w) { if (rows.length === max) { full = true; return; } rows.push([]); col = 0; } rows[rows.length - 1].push(c); col++; };
+      blocks.forEach((b, bi) => {
+        if (st.rows && col) while (col < w) { rows[rows.length - 1].push({ rest: true }); col++; }
+        b.cells.forEach((c) => put({ ...c, b: bi })); if (b.more) put({ more: true }); if (st.gap) put({ free: true });
+      });
+      if (st.rows && !full) while (col < w) { rows[rows.length - 1].push({ rest: true }); col++; }
+      const seen = new Set();
+      return rows.map((r) => {
+        let out = "", seg = null;
+        const flush = () => { if (!seg) return; const k = `${seg.b}|${seg.fam}`, first = !seen.has(k); seen.add(k);
+          out += grp(first ? seg.fam : "", seg.cells.map((c) => [c.hex || "#888888", c.t])); seg = null; };
+        for (const c of r) {
+          if (c.rest || c.free || c.more) { flush(); out += c.more ? MORE : `<i class="${c.free ? "thfree" : "threst"}"></i>`; continue; }
+          if (seg && (seg.b !== c.b || seg.fam !== c.fam)) flush();
+          if (!seg) seg = { b: c.b, fam: c.fam, cells: [] };
+          seg.cells.push(c);
+        }
+        flush();
+        return `<span class="throw">${out}</span>`;
+      }).join("");
+    };
+    const left = levels(lines.map((l) => ({ cells: l.c.slice(0, 5).map((x) => ({ hex: x.hex, fam: l.name })), more: l.c.length > 5 })), 8, 3);
     // by color: the first material, its plain colors in their families, then the looks chosen as blocks of their own
     const byCol = sorted((x) => keys.color(x, st.hue, st.groups)), mat0 = tidyMat(byCol[0].line) || byCol[0].line;
     const inMat = byCol.filter((x) => (tidyMat(x.line) || x.line) === mat0);
@@ -2954,11 +2978,10 @@ async function tidyStart(cab = SORT.cab || "") {
       }
       return letters.get(line)[0];
     };
-    const fams = [];
-    for (const x of plain) { const f = tidyFam(tidyHue(x.hex, x.name_en || "")), last = fams[fams.length - 1]; if (last && last.name === f) last.c.push(x); else fams.push({ name: f, c: [x] }); }
-    const maxF = own.length ? 4 : 6, capO = st.rows ? 6 : 4;
-    const right = fams.slice(0, maxF).map((f) => grp(f.name, f.c.slice(0, 3).map((x) => [x.hex || "#888888", letter(x.line)]))).join("") + (fams.length > maxF ? MORE : "") + (plain.length && st.gap ? FREE : "")
-      + own.map(([t, xs], i) => ((st.rows && (plain.length || i)) ? BR : "") + grp(t, xs.slice(0, capO).map((x) => [x.hex || "#888888", letter(x.line)])) + (xs.length > capO ? MORE : "") + (st.gap ? FREE : "")).join("");
+    const capP = own.length ? 7 : 13;
+    const right = levels([
+      ...(plain.length ? [{ cells: plain.slice(0, capP).map((x) => ({ hex: x.hex, t: letter(x.line), fam: tidyFam(tidyHue(x.hex, x.name_en || "")) })), more: plain.length > capP }] : []),
+      ...own.map(([t, xs]) => ({ cells: xs.slice(0, 4).map((x) => ({ hex: x.hex, t: letter(x.line), fam: t })), more: xs.length > 4 }))], 6, 4);
     const legend = `<span class="thleg" aria-hidden="true">${[...letters.values()].map(([t, n]) => `<i>${esc(t)}</i> ${esc(n)}`).join(" ")}</span>`;
     return { left: dots(left), right: dots(right) + legend };
   };
