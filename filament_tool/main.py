@@ -599,7 +599,7 @@ def _thumbs_backfill() -> None:
     printing. Done for good once every printer was asked (a marker in the picture folder); a printer that was busy
     or not reachable is asked again later."""
     log = logging.getLogger("bambu")
-    done = stats.THUMBS / ".filled2"         # 2: also prints without a stored file name, all folders of the SD card
+    done = stats.THUMBS / ".filled3"         # 3: also prints without a stored file name, all folders of the SD card
     if done.exists():
         return
     time.sleep(90)                      # the printers connect first
@@ -647,6 +647,8 @@ def _thumbs_backfill() -> None:
                 except Exception as e:
                     later = True
                     log.info("Print picture of %s: %s", r.get("name"), e)
+            if missing:
+                log.debug("Print files on %s: %s", bambu.name_of(pid), " | ".join(files))
             log.info("Print pictures, %s: %d of %d read (%d print files on the printer)%s", bambu.name_of(pid), got, len(rs),
                      len(files), "; no file for: " + ", ".join(dict.fromkeys(missing)) if missing else "")
         if not later:
