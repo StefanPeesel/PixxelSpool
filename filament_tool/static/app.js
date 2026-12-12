@@ -4251,17 +4251,20 @@ function highlight(slotId, scroll = true, spoolId = null) {
   const list = !$("#spoollist").hidden;   // list view: mark the spool's row instead of the slot in the grid
   const el = list ? (spoolId != null && $("#spoollist").querySelector(`[data-spool="${spoolId}"]`)) || (slotId && $("#spoollist").querySelector(`[data-lslot="${CSS.escape(slotId)}"]`))
     : slotId && document.querySelector(`[data-slot="${CSS.escape(slotId)}"]`);
-  if (el) { el.classList.add("hl"); if (scroll && view === "storage") el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  // a tile already in view stays where it is (tapping one did not move the page each time); the sheet on a phone covers the
+  // lower half, there it is always brought to the middle
+  const inView = (r) => r.top >= (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--headh")) || 64) && r.bottom <= innerHeight - 8;
+  if (el) { el.classList.add("hl"); if (scroll && view === "storage" && (sheetMode($("#panel")) || !inView(el.getBoundingClientRect()))) el.scrollIntoView({ behavior: "smooth", block: "center" }); }
   // shelves hold several spools: mark the spool itself, not only the shelf
   if (!list && spoolId != null) $("#overflow").querySelector(`.chip[data-spool="${spoolId}"]`)?.classList.add("hl");
 }
 function markPick() {
   document.querySelectorAll(".target, .swaptarget").forEach((e) => e.classList.remove("target", "swaptarget"));   // #136: the orange swap marks too
-  $("#pickhint").hidden = !pick;
+  if (!pick) fadeHide($("#pickhint")); else fadeShow($("#pickhint"));
   document.body.classList.toggle("picking", !!pick);   // phones: the spool card steps aside so the slots can be tapped
   if (cabMode === "list" && $("#spoollist").hidden === !pick) return drawStorage();   // grid while picking a slot, list again after
   if (!pick) return;
-  $("#pickhint").innerHTML = `<span>${esc(pick.label)}</span><button id="pickcancel">${T("cancel")}</button>`;
+  $("#pickhint").innerHTML = `<b>${esc(pick.label)}</b><button id="pickcancel">${T("cancel")}</button>`;
   $("#pickcancel").onclick = () => { pick = null; markPick(); };
   document.querySelectorAll(".slot.free, .shelf").forEach((e) => e.classList.add("target"));
   // moving a spool: occupied rod slots can be picked too, to swap the two spools
@@ -4510,25 +4513,22 @@ function render() {
   const r0 = el.getBoundingClientRect(), cs0 = getComputedStyle(el), inFlow = cs0.position !== "fixed";
   // another spool (scanned, or tapped) while a card is open: its content fades in instead of jumping
   const key = panel ? [panel.kind, panel.spool?.id, panel.product?.id, panel.tag?.tray_uid].join("|") : "", swap = had && panel && el._key !== key && !calm;
-  // the old card stays as a copy on top and fades out while the card grows or shrinks to the new one
+  // the old card stays as a copy on top and fades out, the new one fades in: only opacity, which the graphics chip does
+  // on its own (growing the glass card with the page measured anew in every frame was too slow)
   const ghost = swap ? Object.assign(document.createElement("div"), { className: "panelghost", inert: true }) : null;
-  if (ghost) { ghost.append(...[...el.children].filter((x) => !x.matches(".sheetclose")).map((x) => x.cloneNode(true))); ghost.scrollTop = el.scrollTop; }
+  if (ghost) ghost.append(...[...el.children].filter((x) => !x.matches(".sheetclose")).map((x) => x.cloneNode(true)));
+  const top0 = el.scrollTop;
   paint(); el._card = !!panel; el._key = key;
   if (!had && panel && inFlow && sheetMode(el)) holdPlace(el, r0.height, cs0);
   if (!had && panel && !calm) enterCard(el);
   else if (swap) {
-    const h1 = el.getBoundingClientRect().height, ease = "cubic-bezier(.2,.8,.3,1)";
-    ghost.style.cssText = `position:absolute;inset:0 0 auto 0;padding:${cs0.padding};pointer-events:none;z-index:2`;
-    if (getComputedStyle(el).position === "static") { el.style.position = "relative"; setTimeout(() => (el.style.position = ""), 320); }
-    el.append(ghost);
-    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
-    setTimeout(() => { ghost.remove(); el.style.overflow = ""; }, 600);      // also when the page runs no animations (in the background)
+    ghost.style.cssText = `position:absolute;inset:0;overflow:hidden;padding:${cs0.padding};pointer-events:none;z-index:2`;
+    if (getComputedStyle(el).position === "static") ghost.style.cssText = "display:none";
+    el.append(ghost); ghost.scrollTop = top0;
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: "ease-out", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
+    setTimeout(() => ghost.remove(), 500);      // also when the page runs no animations (in the background)
     [...el.children].filter((x) => x !== ghost && !x.matches(".sheetclose")).forEach((x) =>
-      x.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: 90, easing: ease, fill: "backwards" }));
-    if (Math.abs(h1 - r0.height) > 2) {
-      el.style.overflow = "hidden";
-      el.animate([{ height: r0.height + "px" }, { height: h1 + "px" }], { duration: 300, easing: ease }).finished.then(() => (el.style.overflow = ""), () => (el.style.overflow = ""));
-    }
+      x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 40, easing: "ease-out", fill: "backwards" }));
   }
 }
 const sheetMode = (el) => getComputedStyle(el).position === "fixed";
