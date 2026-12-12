@@ -3703,12 +3703,10 @@ body.arranging .cabtools .selbtn, body.arranging .cabtools .moremenu { display: 
 .thlooks .chipbtn:not(.on) { opacity: .75; }
 /* all frames sit inside the tile, so neighbours never overlap; while arranging the AMS has its badge only, blue means "moved" */
 body.arranging .slot.ams:not(.sorted):not(.blk):not(.picked) { outline: none; }
-/* preview with "Keep the slots you chose yourself": those spools are fixed to their slot */
-/* kept (lock) and placed by you (pin): a small badge top right, where the "not scanned" dot sits otherwise; the AMS badge stays free */
-body.sorting .slot:is(.kept, .pinned)::after { content: ""; position: absolute; top: 4px; right: 4px; width: 18px; height: 18px; border-radius: 50%;
+/* placed by you in the preview (pin): a small badge top right, where the "not scanned" dot sits otherwise; the AMS badge stays free */
+body.sorting .slot.pinned::after { content: ""; position: absolute; top: 4px; right: 4px; width: 18px; height: 18px; border-radius: 50%;
   background: rgba(0,0,0,.6) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Crect x='5' y='11' width='14' height='10' rx='2' fill='white'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E") center / 11px no-repeat; box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
 body.sorting .slot.pinned::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Ccircle cx='12' cy='8' r='5'/%3E%3Cpath d='M11 12h2v10h-2z'/%3E%3C/svg%3E"); background-color: var(--accent); }
-body.tidyprev .slot.kept { filter: saturate(.85); }
 /* step 1: the pictures on the two cards, framed groups with their name */
 .thcard .thdots { display: flex; flex-wrap: wrap; gap: 6px; }
 .thcard .thgrp { display: inline-flex; flex-direction: column; gap: 3px; padding: 4px 6px 6px; border-radius: 9px; border: 1.5px solid var(--line); }
@@ -3754,3 +3752,12 @@ body.lockview #cabs .slot:not(.lk) { opacity: .22; filter: saturate(.4); }
 body.lockview #cabs .slot.lk { outline: 3px solid var(--accent); outline-offset: -3px; }
 .menu #lockview.on::after { content: "✓"; position: absolute; right: 14px; top: 12px; color: var(--accent); font-weight: 700; }
 .menu #lockview { position: relative; }
+.sortbar [data-thlock] .lockico { width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; }
+.askdlg .noask { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 10px 0 0; font-size: 13px; color: var(--quiet); cursor: pointer; }
+.askdlg .noask input { width: 16px; height: 16px; margin: 0; }
+.askdlg .wmode { display: flex; width: fit-content; margin: 0 auto 12px; }
+.askdlg .wm-gross[hidden], .askdlg .wm-net[hidden] { display: none; }
+.dlg .dlgpick button .contico { width: 15px; height: 15px; margin-right: 8px; }
+/* touch drag in "Move": the spool held under the finger */
+.tghost { position: fixed; z-index: 400; pointer-events: none; opacity: .92; transform: scale(1.08); box-shadow: 0 12px 32px rgba(0,0,0,.45); border-radius: 12px; }
+body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }

@@ -1403,6 +1403,7 @@ $("#onlyowned").onchange = drawCatalog;
 $("#hmsquiet").onchange = async () => { await saveSettings({ hms_quiet: $("#hmsquiet").checked }); };
 $("#jobdoneh").onchange = async () => { await saveSettings({ job_done_h: +$("#jobdoneh").value }); };
 $("#fitwarn").onchange = async () => { await saveSettings({ fit_warn: $("#fitwarn").checked }); };
+$("#askempty").onchange = async () => { await saveSettings({ ask_empty: $("#askempty").checked }); };
 $("#spacewarn").onchange = async () => { await saveSettings({ space_warn: $("#spacewarn").checked }); };
 $("#calmset").onchange = () => { setPref("calm", $("#calmset").checked ? "1" : "0"); applyCalm(); };
 $("#showreach").onchange = async () => { await saveSettings({ show_reach: $("#showreach").checked }); if (panel) render(); drawInsights(); };
@@ -2746,19 +2747,17 @@ function drawSortBar() {
     return;
   }
   const fixedN = Object.keys(SORT.pin || {}).length + (SORT.hold || []).length, tightNames = (SORT.tight || []).join(", ");
-  const keptN = SORT.how?.keep ? overview.slots.filter((x) => x.kind === "cabinet" && (!SORT.cab || x.cabinet === SORT.cab)).flatMap((x) => x.spools).filter((x) => x.manual_place).length : 0;
   const notes = [
     selSp ? `<b>${esc(cname(selSp))}</b> ${esc(L("selected: tap the slot where it should go."))}` : "",
     !selSp && !SORT.before && fixedN ? esc(Lp(fixedN, "{0} spool placed by you.", "{0} spools placed by you.")) : "",
     SORT.tight?.length ? esc(L("{0}: not enough levels for one line each, lines share levels there.", tightNames)) : "",
-    keptN ? "🔒 " + esc(Lp(keptN, "{0} spool stays on the slot you chose.", "{0} spools stay on the slots you chose.")) : "",
     SORT.res ? esc(Lp(SORT.res, "{0} of them comes from the reserve.", "{0} of them come from the reserve.")) : "",
   ].filter(Boolean);
   bar.innerHTML = `${notes.length ? `<div class="gnotes sub">${notes.join("<br>")}</div>` : ""}
     <span class="seg on-always tbab" role="group"><button type="button" data-thab="1" class="${SORT.before ? "on" : ""}">${L("Before")}</button><button type="button" data-thab="0" class="${SORT.before ? "" : "on"}">${L("After")}</button></span>
     <span class="grow"><b>${n ? esc(Lp(n, "{0} spool moves.", "{0} spools move.")) : esc(L("Everything is already in order."))}</b>
       <span class="sub">${esc(SORT.before ? L("This is how it looks now.") : L("Not quite right? Tap a spool, then the slot where it should go."))}</span></span>
-    ${selSp ? `<button class="small" data-thhold>${(SORT.hold || []).includes(selSp.id) || SORT.pin?.[selSp.id] ? L("Let it move again") : L("Keep it here")}</button>` : ""}
+    ${selSp ? tidySelBtn(selSp) : ""}
     <button type="button" class="small iconbtn" data-thset title="${esc(L("Settings"))}" aria-label="${esc(L("Settings"))}">${GEAR_SVG}</button>`;
 }
 async function sortEnd(apply) {
@@ -2802,6 +2801,7 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-tidygo]")) tidyGo();
   if (e.target.closest("[data-thset]")) tidyStart(SORT.cab || "");
   if (e.target.closest("[data-thhold]")) tidyHoldSel();
+  if (e.target.closest("[data-thlock]")) tidyLockSel();
   const ab = e.target.closest("[data-thab]"); if (ab) { SORT.before = ab.dataset.thab === "1"; SORT.sel = null; refresh().then(drawSortBar); }
 });
 document.addEventListener("change", (e) => {
@@ -2827,6 +2827,9 @@ const tidySave = () => setPref("tidy", TIDY ? JSON.stringify(TIDY) : "");
 let TIDY_HOW = (() => { try { return JSON.parse(pref("tidyHow", "") || "{}") || {}; } catch (e) { return {}; } })();
 const tidyLooks = () => [["clear", L("Translucent")], ["silk", L("Silk")], ["sparkle", L("Galaxy & glitter")], ["metal", L("Metal")], ["multi", L("Multi-color")], ["glow", L("Glow")], ["wood", L("Wood & marble")]];
 function lookOf(sp) {      // the same as _look in logic.py
+  const own = sp.look_p || sp.look_l;      // other brands: set for the color or its line ("plain" = none)
+  if (own === "plain") return "";
+  if (own && tidyLooks().some((x) => x[0] === own)) return own;
   const line = sp.line || "", name = sp.name_en || sp.color_name || "", low = (line + " " + name).toLowerCase();
   if (/translucent|transparent|\bclear\b/.test(low)) return "clear";
   if ((sp.kind || "single") !== "single" || /multi-color|gradient|dynamic/.test(low)) return "multi";
@@ -2843,7 +2846,7 @@ const tidyQuery = (cab, h) => `api/tidy?cab=${encodeURIComponent(cab || "")}${h.
 async function tidySuggest(cab, h = SORT.how) {
   try {
     if (!h) {       // without step 1 (new spools from the reserve): the remembered way, the storage's settings
-      h = { by: TIDY_HOW.by || "line", groups: TIDY_HOW.groups || [], gap: !!TIDY_HOW.gap, rows: null, hue: null, keep: false, res: !SORT.noRes, orders: TIDY_HOW.orders !== false };
+      h = { by: TIDY_HOW.by || "color", groups: TIDY_HOW.groups || [], gap: !!TIDY_HOW.gap, rows: null, hue: null, keep: false, res: !SORT.noRes, orders: TIDY_HOW.orders !== false };
       SORT.pin = {}; SORT.hold = [];
     }
     const r = await api(tidyQuery(cab, h));
@@ -2859,7 +2862,7 @@ async function tidyStart(cab = SORT.cab || "") {
   let waiting = 0, onOrder = 0, waitHome = {}, lineOrder = [];
   try { const r0 = await api(tidyQuery(cab, { by: "line" })); waiting = r0.waiting || 0; onOrder = r0.on_order || 0; waitHome = r0.waiting_home || {}; lineOrder = r0.line_order || []; } catch (e) {}
   const rowsOf = (k) => (k ? cabs.filter((c) => c.key === k) : cabs).some((c) => c.line_rows);
-  const st = { cab, by: TIDY_HOW.by || "line", groups: new Set(TIDY_HOW.groups || []), gap: !!TIDY_HOW.gap, rows: rowsOf(cab),
+  const st = { cab, by: TIDY_HOW.by || "color", groups: new Set(TIDY_HOW.groups || []), gap: !!TIDY_HOW.gap, rows: rowsOf(cab),
     hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
   const tgl = (k, on, label, sub = "") => `<label class="tgl"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}><span class="tglui" aria-hidden="true"></span><span>${esc(label)}${sub ? `<br><span class="sub">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.slice(1))}` : esc(sub)}</span>` : ""}</span></label>`;
   // small pictures of the two ways: framed groups with a name, the dots inside carry B / M (Basic, Matte)
@@ -2884,7 +2887,8 @@ async function tidyStart(cab = SORT.cab || "") {
     const lv = live(), then = ", " + L("then") + " ";
     // the looks counted: what is in the storage, and what comes in from the reserve when that is switched on
     const spools = [...inCab(st.cab), ...(st.res ? allSpools().filter((x) => waitHome[x.id] && (!st.cab || waitHome[x.id] === st.cab)) : [])], looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
-    const manual = spools.filter((x) => x.manual_place).length;
+    // locked slots (by you, not the storage option) stay as they are
+    const nLocked = overview.slots.filter((x) => x.kind === "cabinet" && x.lock && !x.lock.auto && (!st.cab || x.cabinet === st.cab)).length;
     return `<div class="tidyset">${tidySteps(1)}
       ${cabs.length > 1 ? `<h4>${L("Which storage?")}</h4><div class="seg on-always thcab" role="group">${[["", L("All storages")], ...cabs.map((c) => [c.key, cabName(c.key)])].map(([k, t]) =>
         `<button type="button" data-thcab="${esc(k)}" class="${st.cab === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}
@@ -2909,8 +2913,7 @@ async function tidyStart(cab = SORT.cab || "") {
       ${tgl("gap", st.gap, st.by === "color" ? L("A free slot after each block") : L("A free slot after each line"), L("Room for the next new color."))}
       ${waiting ? tgl("res", st.res, Lp(waiting, "Sort in {0} spool from the reserve", "Sort in {0} spools from the reserve"), L("Colors that have no place in the storage yet.")) : ""}
       ${onOrder ? tgl("orders", st.orders, Lp(onOrder, "Keep a slot for {0} ordered color", "Keep slots for {0} ordered colors"), L("Colors on the way that have no place yet: their slot stays free.")) : ""}
-      ${manual ? tgl("keep", st.keep, L("Keep the slots you chose yourself"), st.keep ? Lp(manual, "You placed {0} spool yourself. It stays where it is.", "You placed {0} spools yourself. They stay where they are.")
-        : Lp(manual, "You placed {0} spool yourself. PixxelSpool may give it a new slot as well.", "You placed {0} spools yourself. PixxelSpool may give them new slots as well.")) : ""}
+      ${nLocked ? `<p class="sub">${withI(esc(Lp(nLocked, "{0} locked slot stays as it is.", "{0} locked slots stay as they are.")), ihelp(L("Should a spool keep its slot when tidying up? Lock its slot: tap the spool, then “…” › Lock slot. In the preview you can also select it and tap “Lock slot”.")))}</p>` : ""}
     </div>`;
   };
   const on = (e) => {
@@ -2920,7 +2923,7 @@ async function tidyStart(cab = SORT.cab || "") {
     else if (b.dataset.thby) st.by = b.dataset.thby;
     else if (b.dataset.thlook) st.groups.has(b.dataset.thlook) ? st.groups.delete(b.dataset.thlook) : st.groups.add(b.dataset.thlook);
     else if (b.dataset.thhue) st.hue = b.dataset.thhue === "1";
-    else if (e.type === "change") { const k = b.dataset.th; st[k] = b.checked; if (k === "rows") st.rowsSet = true; else if (k !== "keep" && k !== "res") return; }
+    else if (e.type === "change") { const k = b.dataset.th; st[k] = b.checked; if (k === "rows") st.rowsSet = true; else if (k !== "res") return; }
     else return;
     box.outerHTML = draw();
   };
@@ -2932,7 +2935,7 @@ async function tidyStart(cab = SORT.cab || "") {
   SORT.noRes = !st.res; SORT.pin = {}; SORT.hold = []; SORT.sel = null;
   if (!SORT.on) { SORT.on = true; SORT.start = new Map(overview.slots.flatMap((sl) => sl.spools.map((x) => [x.id, sl.id]))); }
   if (view !== "storage") showView("storage");
-  await tidySuggest(st.cab, { by: st.by, groups: [...st.groups], gap: st.gap, rows: st.rowsSet ? st.rows : null, hue: st.hue, keep: st.keep, res: st.res, orders: st.orders && onOrder > 0 });
+  await tidySuggest(st.cab, { by: st.by, groups: [...st.groups], gap: st.gap, rows: st.rowsSet ? st.rows : null, hue: st.hue, keep: false, res: st.res, orders: st.orders && onOrder > 0 });
   return true;
 }
 // step 2, the preview: tap a spool, then the slot where it should go (a spool there swaps); "Keep here" holds it
@@ -2954,6 +2957,21 @@ async function tidyPinTo(id, slot) {
   if (other) SORT.pin[other.id] = here.kind === "cabinet" ? here.id : SORT.start.get(other.id);
   SORT.hold = (SORT.hold || []).filter((x) => x !== id && x !== other?.id);
   SORT.sel = null; await tidySuggest(SORT.cab || "");
+}
+// the button for the spool selected in the preview: placed by you -> let it move again; on a storage slot -> lock that
+// slot (a locked slot stays as it is, also next time); from the reserve -> leave it there this time
+function tidySelBtn(sp) {
+  const from = SORT.start?.get(sp.id), fromSl = from && slotById(from);
+  if (SORT.pin?.[sp.id] || (SORT.hold || []).includes(sp.id)) return `<button class="small" data-thhold>${L("Let it move again")}</button>`;
+  if (fromSl?.kind === "cabinet") return fromSl.lock ? "" : `<button class="small" data-thlock>${LOCK_ICO}${L("Lock slot")}</button>`;
+  return `<button class="small" data-thhold>${L("Leave it in the reserve")}</button>`;
+}
+async function tidyLockSel() {
+  const id = SORT.sel, from = id != null && SORT.start?.get(id); if (!from) return;
+  try { await api("api/slots/lock", { method: "POST", body: { slots: [from], for: "color" } }); } catch (e) { return toast(tr(e.message)); }
+  const sp = allSpools().find((x) => x.id === id);
+  toast(L("{0} is now locked for {1}: the spool stays there.", from, sp ? `${sp.line} ${cname(sp)}` : ""));
+  SORT.sel = null; await refresh(); await tidySuggest(SORT.cab || "");
 }
 async function tidyHoldSel() {
   const id = SORT.sel; if (id == null) return;
@@ -3117,6 +3135,44 @@ document.addEventListener("drop", (e) => {
   const t = e.target.closest?.(".slot[data-slot], .shelf[data-slot]"); if (dragId == null || !t || !SORT.on) return;
   e.preventDefault(); sortDropOn(t, dragId);
 });
+// touch screens: hold a spool for a moment, then drag it onto its new slot (tapping spool, then slot works as well)
+{
+  let tid = null, timer = null, x0 = 0, y0 = 0, ghost = null, src = null, eatClick = 0;
+  const target = (x, y) => document.elementFromPoint(x, y)?.closest?.(".slot[data-slot], .shelf[data-slot]");
+  const stop = () => { clearTimeout(timer); timer = null; ghost?.remove(); ghost = null; src?.classList.remove("dragging"); src = null; tid = null;
+    document.body.classList.remove("dnd"); document.querySelectorAll(".dropok").forEach((x) => x.classList.remove("dropok")); };
+  document.addEventListener("touchstart", (e) => {
+    if (DRAG.matches || !SORT.on || SORT.target || SORT.before || e.touches.length !== 1) return;
+    const el = e.target.closest?.(".slot[data-spool], .shelf .chip[data-spool]"); if (!el) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; src = el; tid = +el.dataset.spool;
+    timer = setTimeout(() => {     // held long enough: the spool lifts off and follows the finger
+      timer = null; const r = el.getBoundingClientRect();
+      ghost = el.cloneNode(true); ghost.classList.add("tghost"); ghost.removeAttribute("data-slot"); ghost.removeAttribute("data-spool");
+      Object.assign(ghost.style, { width: r.width + "px", height: r.height + "px", left: x0 - r.width / 2 + "px", top: y0 - r.height / 2 + "px" });
+      document.body.append(ghost); el.classList.add("dragging"); document.body.classList.add("dnd"); navigator.vibrate?.(10);
+    }, 350);
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (tid == null) return;
+    const t0 = e.touches[0];
+    if (!ghost) { if (Math.hypot(t0.clientX - x0, t0.clientY - y0) > 10) stop(); return; }     // moved early: it is a scroll
+    e.preventDefault();
+    ghost.style.left = t0.clientX - ghost.offsetWidth / 2 + "px"; ghost.style.top = t0.clientY - ghost.offsetHeight / 2 + "px";
+    const t = target(t0.clientX, t0.clientY);
+    document.querySelectorAll(".dropok").forEach((x) => x !== t && x.classList.remove("dropok"));
+    if (t && +t.dataset.spool !== tid) t.classList.add("dropok");
+  }, { passive: false });
+  document.addEventListener("touchend", (e) => {
+    if (tid == null) return;
+    if (!ghost) { stop(); return; }           // a short tap: the tap flow (select, then slot) takes it
+    const t1 = e.changedTouches[0], t = target(t1.clientX, t1.clientY), id = tid;
+    stop(); eatClick = Date.now();
+    if (t && +t.dataset.spool !== id) sortDropOn(t, id);
+  });
+  document.addEventListener("touchcancel", () => tid != null && stop());
+  // the click that follows a drag must not also select the spool
+  document.addEventListener("click", (e) => { if (Date.now() - eatClick < 500) { e.stopPropagation(); e.preventDefault(); eatClick = 0; } }, true);
+}
 // "Move": a spool dragged (mouse) or tapped and then its new slot tapped (touch) goes there; a spool there swaps
 async function sortDropOn(t, id) {
   const other = t.dataset.spool ? +t.dataset.spool : null, slot = t.dataset.slot;
@@ -3181,7 +3237,7 @@ function slotHtml(sl) {
   if (!sp && SORT.on && SORT.target && !SORT.before && SORT.ordered?.[sl.id]) return `<div class="slot free ordered" data-slot="${sl.id}"${ord?.hex ? ` style="--oc:${esc(ord.hex.slice(0, 7))}"` : ""} title="${esc(L("Kept free for a color on the way") + ": " + ord.line + " " + cname(ord))}"><span class="id">${sl.id}</span><span class="no">${esc(ord.bambu_no ?? "")}</span><span class="nm">${esc(cname(ord))} · ${esc(L("ordered"))}</span></div>`;
   if (!sp) return `<div class="slot free${SORT.on && sortTouched().has(sl.id) ? " sorted" : ""}" data-slot="${sl.id}"><span class="id">${sl.id}</span><span class="nm"></span></div>`;
   const cls = ["slot", SORT.on && sortTouched().has(sl.id) ? "sorted" : "", SORT.sel === sp.id ? "picked" : "",
-    SORT.target && ((SORT.hold || []).includes(sp.id) || SORT.pin?.[sp.id]) ? "pinned" : SORT.target && SORT.how?.keep && sp.manual_place && (!SORT.cab || sl.cabinet === SORT.cab) ? "kept" : "", sp.status === "in_use" ? "inuse" : "", sp.tray_uid ? "" : "unscanned",
+    SORT.target && ((SORT.hold || []).includes(sp.id) || SORT.pin?.[sp.id]) ? "pinned" : "", sp.status === "in_use" ? "inuse" : "", sp.tray_uid ? "" : "unscanned",
 locked ? "haslock" : "", contOf(sp) ? "hascont" : "", sp.ams_slot ? "ams" : "", sp.needs_return ? "toreturn" : "", sp.is_refill ? "refill" : ""].join(" ");
   const style = sp.hex ? `${swBg(sp)};color:${textOn(sp.hex)}` : "";
   // a spool on the external holder is marked "Ext." instead of "AMS"
@@ -3469,13 +3525,23 @@ function markSel() {
   const n = sel.size;
   bar.innerHTML = `<b>${n ? Lp(n, "{0} spool selected", "{0} spools selected") : L("Tap spools to select them")}</b>
     <span class="selacts">${n ? `<button data-bulk="price">${L("Price")}</button><button data-bulk="dried">${L("Dried")}</button>
-      <button data-bulk="lock">${L("Lock slot")}</button><button data-bulk="reserve">${L("To reserve")}</button><button data-bulk="empty">${L("Empty")}</button>
+      <button data-bulk="lock">${L("Lock slot")}</button>${CONTS().length ? `<button data-bulk="container">${L("Lies in …")}</button>` : ""}<button data-bulk="reserve">${L("To reserve")}</button><button data-bulk="empty">${L("Empty")}</button>
       <button class="danger" data-bulk="delete">${L("Delete")}</button>` : ""}
       <button data-bulk="cab">${L("Select all")}</button><button class="selbtn on">${L("Cancel")}</button></span>`;
   bar.querySelectorAll("[data-bulk]").forEach((b) => (b.onclick = () => bulkAct(b.dataset.bulk)));
 }
 async function bulkAct(act) {
   if (act === "cab") { overview.slots.forEach((sl) => sl.spools.forEach((sp) => sel.add(String(sp.id)))); return markSel(); }
+  if (act === "container") {      // several spools into a can, box or bag at once (or back to open)
+    const ids = [...sel].map(Number);
+    const v = await ask(L("Where do the {0} lie? Their storage slots stay the same.", Lp(ids.length, "{0} spool", "{0} spools")), { title: L("Lies in"),
+      choices: [...CONTS().map((c) => ({ label: contName(c), value: c.id, ico: contIco(c) })), { label: L("Open"), value: "" }] });
+    if (v === false || v === null) return;
+    let done = 0;
+    for (const id of ids) { try { await api(`api/spools/${id}/container`, { method: "POST", body: { container: v } }); done++; } catch (e) { toast(tr(e.message)); break; } }
+    if (done) toast(`${Lp(done, "{0} spool", "{0} spools")} → ${v ? contName(CONTS().find((c) => c.id === v)) : L("Open")}`);
+    sel.clear(); selMode = false; await refresh(); return markSel();
+  }
   if (act === "lock") {
     const sp = overview.slots.filter((x) => x.kind === "cabinet").flatMap((x) => x.spools).filter((x) => sel.has(String(x.id)));
     if (!sp.length) return toast(L("Only spools with a slot of their own can be locked, not those in the reserve."));
@@ -3491,7 +3557,8 @@ async function bulkAct(act) {
   // locked slots stay kept for their color or line, the others become free
   const nLocked = act === "empty" ? overview.slots.filter((x) => x.kind === "cabinet" && x.lock && x.spools.some((sp) => sel.has(String(sp.id)))).length : 0;
   if (act === "empty" && !await askConfirm(esc(L("Mark {0} as empty? Their slots become free.", Lp(n, "{0} spool", "{0} spools")))
-      + (nLocked ? " " + esc(Lp(nLocked, "{0} locked slot stays kept for its color or line.", "{0} locked slots stay kept for their color or line.")) : "") + emptyHint(n), { ok: L("Empty"), danger: true, html: true })) return;
+      + (nLocked ? " " + esc(Lp(nLocked, "{0} locked slot stays kept for its color or line.", "{0} locked slots stay kept for their color or line.")) : "")
+      + emptyHint(allSpools().filter((x) => sel.has(String(x.id)) && countsEmpty(x)).length), { ok: L("Empty"), danger: true, html: true })) return;
   if (act === "delete" && !await askConfirm(L("Delete {0}? They are gone from PixxelSpool for good. For used-up spools “Empty” is the better choice, their history stays. A backup is made first.", Lp(n, "{0} spool", "{0} spools")), { ok: L("Delete"), danger: true })) return;
   try {
     const r = await api("api/spools/bulk", { method: "POST", body });
@@ -3603,7 +3670,16 @@ function mdNotes(md) {
 // resolves with true/false, or with the typed text / null when there is an input, or with an extra button's value
 // choices: [{label, value, on}] instead of OK: one of several, what applies now (on) is highlighted, "Cancel" apart below
 // line under an "empty" question: the empty reel goes to the counter of empty spools (for refills)
-const emptyHint = (n = 1) => { const c = +(SET().empty_spools ?? 0); return `<span class="dlgnote">${esc(L("Empty spools for refills: {0} → {1}", c, c + n))}</span>`; };
+// an empty spool that counts for refills: a spool (not a loose refill), Bambu or an other brand whose spools take refills
+const countsEmpty = (s) => (!s.is_refill || !!s.ams_slot) && (!s.brand || !!s.count_empty);
+// "Mark as empty" for one spool asks first, unless switched off there ("Don't ask again") or in Options › Used-up spools
+const NOASK = `<label class="noask"><input type="checkbox" id="noask"> ${L("Don't ask again")}</label>`;
+async function askEmpty(text, o) {
+  const ok = await askConfirm(text, o);
+  if (ok && document.querySelector("#noask")?.checked) { await saveSettings({ ask_empty: false }); toast(L("Won't ask again. You can switch it back on in Options › Used-up spools.")); }
+  return ok;
+}
+const emptyHint = (n = 1) => { if (!n) return ""; const c = +(SET().empty_spools ?? 0); return `<span class="dlgnote">${esc(L("Empty spools for refills: {0} → {1}", c, c + n))}</span>`; };
 // Filament check at print start: a filament that does not suit the nozzle or the printer (data per Bambu Lab line).
 // Shown once per print; "Don't show again" switches it off (Options › Printer).
 // the same wording as the line notes in the catalog (i)
@@ -4103,7 +4179,7 @@ async function spoolAction(s, act, sure = false) {
     if (act === "container") {
       const cur = s.container || "";
       const v = await ask(L("Where does the spool lie? Its storage slot stays the same."), { title: L("Lies in"),
-        choices: [...CONTS().map((c) => ({ label: contName(c), value: c.id })), { label: L("Open"), value: "" }].map((x) => ({ ...x, on: x.value === cur })) });
+        choices: [...CONTS().map((c) => ({ label: contName(c), value: c.id, ico: contIco(c) })), { label: L("Open"), value: "" }].map((x) => ({ ...x, on: x.value === cur })) });
       if (v === false || v === cur) return;
       const id = v;
       showSpool(await api(`api/spools/${s.id}/container`, { method: "POST", body: { container: id } }));
@@ -4140,13 +4216,26 @@ async function spoolAction(s, act, sure = false) {
     if (act === "weigh") {
       const tare = s.spool_g ?? SET().spool_g_default ?? 250, net = s.weight_g || s.net_g || 1000;
       const noTare = !!s.brand && s.spool_g == null;   // other brands: the empty weight is only known if the user entered it
-      const v = await ask(`${esc(L("Put the spool on the scale and enter the weight."))}<span class="dlgnote">${esc(L("The empty spool weight is subtracted: {0} g. Full spool: {1} g of filament.", tare, net))}</span>
-        ${noTare ? `<span class="dlgnote warnnote">${esc(L("No empty spool weight is set for {0}, so {1} g is assumed. The result can be off by quite a bit.", s.line, tare))}</span>` : ""}`,
+      // "With spool" (weighed, the empty spool weight is subtracted) or "Filament only" (what is left, e.g. from the slicer)
+      let mode = pref("weighMode", "gross");
+      const pr = ask(`<span class="seg on-always wmode" role="group"><button type="button" data-wm="gross">${L("With spool")}</button><button type="button" data-wm="net">${L("Filament only")}</button></span>
+        <span class="wm-gross">${esc(L("Put the spool on the scale and enter the weight."))}<span class="dlgnote">${esc(L("The empty spool weight is subtracted: {0} g. Full spool: {1} g of filament.", tare, net))}</span>
+        ${noTare ? `<span class="dlgnote warnnote">${esc(L("No empty spool weight is set for {0}, so {1} g is assumed. The result can be off by quite a bit.", s.line, tare))}</span>` : ""}</span>
+        <span class="wm-net">${esc(L("Enter how much filament is left, e.g. as the slicer shows it."))}<span class="dlgnote">${esc(L("Full spool: {0} g of filament.", net))}</span></span>`,
         { title: `${s.line} ${cname(s)}`, html: true, ok: L("Apply"), input: { type: "number", inputmode: "numeric", placeholder: WUNIT() === "oz" ? "22.6" : L("e.g. 640"), suffix: WSYM() },
           extra: noTare ? [{ label: L("Enter empty spool weight"), value: { tare: true } }] : [] });
+      const dlg = document.body.lastElementChild, show = () => {
+        dlg.querySelectorAll("[data-wm]").forEach((b) => b.classList.toggle("on", b.dataset.wm === mode));
+        dlg.querySelector(".wm-gross").hidden = mode !== "gross"; dlg.querySelector(".wm-net").hidden = mode !== "net";
+        const f = dlg.querySelector("#dlginput"); f.placeholder = mode === "net" ? (WUNIT() === "oz" ? "10.5" : L("e.g. 300")) : (WUNIT() === "oz" ? "22.6" : L("e.g. 640")); f.focus();
+        const tb = dlg.querySelector("[data-dx]"); if (tb) tb.hidden = mode !== "gross";
+      };
+      dlg.querySelectorAll("[data-wm]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); mode = b.dataset.wm; setPref("weighMode", mode); show(); }));
+      show();
+      const v = await pr;
       if (v?.tare) { editBrandLine(s.line_id); return; }
       if (v == null || !String(v).trim()) return;
-      const r = await api(`api/spools/${s.id}/weigh`, { method: "POST", body: { gross_g: outW(v) ?? "" } });
+      const r = await api(`api/spools/${s.id}/weigh`, { method: "POST", body: mode === "net" ? { net_g: outW(v) ?? "" } : { gross_g: outW(v) ?? "" } });
       await refresh(); showSpool(r.spool, null, () => esc(L("Weighed: {0} g left ({1} %).", r.rest_g, r.pct)));
       return;
     }
@@ -4178,7 +4267,7 @@ async function spoolAction(s, act, sure = false) {
       return;
     }
     // what "empty" does, before it happens (it can be undone right after, in the message at the bottom)
-    if (act === "empty" && !await askConfirm(`<p>${esc(L("The spool then counts as used up:"))}</p><ul class="dlglist">
+    if (act === "empty" && SET().ask_empty !== false && !await askEmpty(`<p>${esc(L("The spool then counts as used up:"))}</p><ul class="dlglist">
         ${s.in_cabinet && s.slot_id ? `<li>${esc((() => {
           const lk = overview.slots.find((x) => x.id === s.slot_id)?.lock;      // a locked slot stays kept for its color or line
           return !lk ? L("Its slot {0} becomes free for another spool.", s.slot_id)
@@ -4187,7 +4276,7 @@ async function spoolAction(s, act, sure = false) {
         })())}</li>` : ""}
         <li>${esc(L("It no longer counts as stock."))}</li>
         <li>${esc(L("Last spool of this color or below the minimum stock? Then it is on the shopping list."))}</li>
-        <li>${esc(L("It stays in the statistics and the history."))}</li></ul>${emptyHint()}`,
+        <li>${esc(L("It stays in the statistics and the history."))}</li></ul>${emptyHint(countsEmpty(s) ? 1 : 0)}${NOASK}`,
       { title: L("Mark {0} as empty?", `${s.line} ${cname(s)}`), ok: L("Empty"), danger: true, html: true })) return;
     if (act.startsWith("swapwith:")) {
       const [, oid, force] = act.split(":");
@@ -5357,7 +5446,7 @@ function fillSettings() {
   if (!cabDraft && !$("#cabeditor").contains(document.activeElement)) drawCabEditor();
   document.querySelectorAll("[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === (st.camera || "off")));
   drawTodayOpts();
-  $("#hmsquiet").checked = !!st.hms_quiet; set("#jobdoneh", String(st.job_done_h ?? 12)); $("#fitwarn").checked = st.fit_warn !== false; $("#showreach").checked = st.show_reach !== false;
+  $("#hmsquiet").checked = !!st.hms_quiet; set("#jobdoneh", String(st.job_done_h ?? 12)); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
   $("#calmset").checked = pref("calm", "0") === "1";
   drawStoreOpts();
   drawRegion($("#regionbox"), () => { render(); drawPrinter?.(); toast(L("Saved")); });
@@ -6380,7 +6469,8 @@ function bindAudit() {
     } catch (e) { toast(e.message || String(e)); }
   });
   q("[data-aempty]", async (b) => {
-    if (!await askConfirm(esc(L("Mark spool as empty?")) + emptyHint(), { ok: L("Empty"), danger: true, html: true })) return;
+    const sp0 = allSpools().find((x) => x.id === +b.dataset.aempty);
+    if (SET().ask_empty !== false && !await askEmpty(esc(L("Mark spool as empty?")) + emptyHint(sp0 && countsEmpty(sp0) ? 1 : 0) + NOASK, { ok: L("Empty"), danger: true, html: true })) return;
     try { await api(`api/spools/${b.dataset.aempty}/empty`, { method: "POST" }); await refresh(); drawAudit(); } catch (e) { toast(e.message || String(e)); }
   });
 }
@@ -7664,12 +7754,16 @@ function drawRemote() {
 let brandData = null, brandEdit = null, colorEdit = null;   // colorEdit: color being changed { id, line_id, ... }
 const hexOk = (v) => /^#?[0-9a-fA-F]{6}$/.test(String(v).trim());
 const hexNorm = (v) => "#" + String(v).trim().replace(/^#/, "").toUpperCase();
+// the look of an other-brand line or color: automatic, plain, or one of the tidy-up looks
+const lookOpts = (cur, auto) => [["", auto], ["plain", L("Plain / matte")], ...tidyLooks()].map(([k, t]) => `<option value="${k}"${(cur || "") === k ? " selected" : ""}>${esc(t)}</option>`).join("");
+const countSub = (on) => on ? L("Empty spools of this line count for “Empty spools for refills”.") : L("Cardboard spools and spools no refill fits on don't count.");
 function colorRow(ln) {
   // one row per line to add a color, or to change the color picked above (color picker and HEX field stay in sync)
   const c = colorEdit?.line_id === ln.id ? colorEdit : null, hex = c?.hex || "#888888";
   return `<div class="inline addcolor${c ? " editing" : ""}"><input data-cname="${ln.id}" placeholder="${esc(L("Color name"))}" value="${esc(c?.color_name || "")}">
     <input type="color" data-chex="${ln.id}" value="${esc(hex.toLowerCase())}" aria-label="${esc(L("Color"))}"><input class="hexin" data-chext="${ln.id}" value="${esc(hex.toUpperCase())}" maxlength="7" autocapitalize="characters" spellcheck="false" aria-label="HEX">
     <input data-csku="${ln.id}" placeholder="${esc(L("Item no. (optional)"))}" value="${esc(c?.sku || "")}">
+    <select data-clook="${ln.id}" aria-label="${esc(L("Finish"))}" title="${esc(L("Finish"))}">${lookOpts(c?.look, L("Like the line"))}</select>
     ${c ? `<button class="small primary" data-cadd="${ln.id}">${L("Save color")}</button><button class="small" data-ccancel>${L("Cancel")}</button>` : `<button class="small" data-cadd="${ln.id}">+ ${L("Color")}</button>`}</div>`;
 }
 async function loadBrands() { try { brandData = await api("api/brands"); } catch (e) { return; } drawBrands(); }
@@ -7703,12 +7797,14 @@ function drawBrands() {
         <span class="sub">${L("Brand")}</span><input id="bfBrand" value="${esc(f.brand || "")}" placeholder="${esc(L("e.g. Sunlu, eSun, Polymaker …"))}">
         <span class="sub">${L("Material")}</span><select id="bfMat">${d.materials.map((m) => `<option ${m === f.material ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
         <span class="sub">${L("Suffix (optional)")}</span><input id="bfExtra" value="${esc(f.extra || "")}" placeholder="${esc(L("e.g. Silk, Matte, HS"))}">
+        <span class="sub" title="${esc(L("For tidying up by color: which colors stand together as a block"))}">${L("Finish")}</span><select id="bfLook">${lookOpts(f.look, L("From the name"))}</select>
         <span class="sub">${L("Filament per spool")}</span><span class="inline"><input id="bfNet" type="number" inputmode="decimal" step="any" value="${inW(f.net_g ?? 1000)}"> ${WSYM()}</span>
         <span class="sub">${L("Empty spool weight")}</span><span class="inline"><input id="bfSpool" type="number" inputmode="decimal" step="any" value="${inW(f.spool_g)}" placeholder="${esc(WUNIT() === "oz" ? "6.3" : L("e.g. 180"))}"> ${WSYM()}</span>
         <span class="sub" title="${esc(L("Recommended retail price per spool"))}">${L("MSRP")}</span><span class="inline"><input id="bfPrice" inputmode="decimal" data-money value="${esc(priceStr(f.price))}" placeholder="19,99"> ${esc(CUR())}</span>
         <span class="sub">${L("Drying")}</span><span class="inline"><input id="bfDryT" type="number" inputmode="numeric" value="${inT(f.dry_temp)}" placeholder="${TUNIT() === "f" ? 131 : 55}"> ${TSYM()} <input id="bfDryH" type="number" inputmode="numeric" value="${f.dry_hours ?? ""}" placeholder="8"> h</span>
         <span class="sub">${L("Shop link (optional)")}</span><input id="bfShop" value="${esc(f.shop_url || "")}" placeholder="https://…">
       </div>
+      <div class="optrow"><span>${L("Count empty spools")}<small class="ohint" id="bfCountSub">${esc(countSub(!!f.count_empty))}</small></span><label class="tgl"><input type="checkbox" role="switch" id="bfCount"${f.count_empty ? " checked" : ""} aria-label="${esc(L("Count empty spools"))}"><span class="tglui" aria-hidden="true"></span></label></div>
       <div class="actions"><button class="primary" id="bfSave">${L("Save")}</button><button id="bfCancel">${L("Cancel")}</button></div></div>` : "";
   const lines = d.lines.map((ln) => `<div class="brandline" data-line="${ln.id}">
       <div class="optrow"><b class="grow">${esc(ln.name)}</b><span class="inline"><button class="small" data-bedit="${ln.id}">${L("Edit")}</button><button class="small danger" data-bdel="${ln.id}">×</button></span></div>
@@ -7721,10 +7817,12 @@ function drawBrands() {
   const bh = $("#bfHelp"); if (bh) bh.onclick = brandTagHelp;
   const nb = $("#bfNew"); if (nb) nb.onclick = () => { brandEdit = { net_g: 1000, material: "PLA" }; drawBrands(); $("#bfBrand").focus(); };
   if (f) {
+    $("#bfCount").onchange = (e) => { $("#bfCountSub").textContent = countSub(e.target.checked); };
     $("#bfCancel").onclick = () => { brandEdit = null; drawBrands(); };
     $("#bfSave").onclick = async () => {
       const body = { id: f.id, brand: $("#bfBrand").value, material: $("#bfMat").value, extra: $("#bfExtra").value, net_g: outW($("#bfNet").value) ?? "",
-        spool_g: outW($("#bfSpool").value) ?? "", price: $("#bfPrice").value, dry_temp: outT($("#bfDryT").value) ?? "", dry_hours: $("#bfDryH").value, shop_url: $("#bfShop").value };
+        spool_g: outW($("#bfSpool").value) ?? "", price: $("#bfPrice").value, dry_temp: outT($("#bfDryT").value) ?? "", dry_hours: $("#bfDryH").value, shop_url: $("#bfShop").value,
+        look: $("#bfLook").value, count_empty: $("#bfCount").checked };
       const first = !f.id && !d.lines.length;   // the very first own line: explain stickers once
       try { await api("api/brands/line", { method: "POST", body }); brandEdit = null; await loadBrands(); loadProducts(); toast(L("Saved")); if (first) brandTagHelp(); }
       catch (e) { toast(tr(e.message)); }
@@ -7753,7 +7851,7 @@ function drawBrands() {
   box.querySelectorAll("[data-cadd]").forEach((b) => (b.onclick = async () => {
     const id = b.dataset.cadd, name = box.querySelector(`[data-cname="${id}"]`).value, hx = box.querySelector(`[data-chext="${id}"]`).value;
     if (!hexOk(hx)) return toast(L("Please enter the color as HEX, e.g. #1A2B3C"));
-    const body = { name, hex: hexNorm(hx), sku: box.querySelector(`[data-csku="${id}"]`).value };
+    const body = { name, hex: hexNorm(hx), sku: box.querySelector(`[data-csku="${id}"]`).value, look: box.querySelector(`[data-clook="${id}"]`).value };
     if (colorEdit?.line_id == id) body.id = colorEdit.id; else body.line_id = Number(id);
     try { await api("api/brands/color", { method: "POST", body }); colorEdit = null; await loadBrands(); loadProducts(); toast(L("Saved")); }
     catch (e) { toast(tr(e.message)); }

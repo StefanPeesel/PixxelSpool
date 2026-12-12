@@ -33,6 +33,7 @@ DEFAULTS = {
     "ams_hum_on": True,       # notice when an AMS is above that limit
     "reader_low_pct": 20,     # wireless reader: notice (and "Today") at or below this battery level (0 = no notice)
     "min_notice": True,       # notice when a color falls below its minimum stock
+    "ask_empty": True,        # "Mark as empty" for one spool asks first ("Don't ask again" switches it off)
     "room_notice": True,      # #175: notice when CO₂ or fine dust in the room stay above their limit
     "return_min": 0,          # remind after this many minutes that a spool taken out of the AMS is not back yet (0 = off)
     "min_stock_all": 0,       # minimum spools for every color you own (0 = off); min_stock per color wins
@@ -631,7 +632,7 @@ def save(patch: dict) -> dict:
             cur["color_order"] = patch["color_order"]
         if patch.get("update_channel") in ("off", "beta", "alpha"):
             cur["update_channel"] = patch["update_channel"]
-        for k in ("ha_on", "update_check", "auto_security", "dry_on", "ams_hum_on", "min_notice", "room_notice", "log_detail", "show_discontinued", "hms_quiet", "fit_warn", "space_warn", "show_reach", "ams_frees"):
+        for k in ("ha_on", "update_check", "auto_security", "dry_on", "ams_hum_on", "min_notice", "room_notice", "log_detail", "show_discontinued", "hms_quiet", "fit_warn", "space_warn", "show_reach", "ams_frees", "ask_empty"):
             if k in patch:
                 cur[k] = bool(patch[k])
         if isinstance(patch.get("bulk"), dict):

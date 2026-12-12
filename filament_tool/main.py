@@ -1125,7 +1125,7 @@ def spool_price(spool_id: int, payload: dict = Body(...)):
 @app.post("/api/spools/{spool_id}/weigh")
 def spool_weigh(spool_id: int, payload: dict = Body(...)):
     with db.session() as conn:
-        res = brands.weigh(conn, spool_id, payload.get("gross_g"))
+        res = brands.weigh(conn, spool_id, payload.get("gross_g"), payload.get("net_g"))
     broadcast({"type": "changed"})
     return res
 

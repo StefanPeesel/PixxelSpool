@@ -679,7 +679,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
                       ("material_id", "TEXT"), ("colors", "TEXT"), ("kind", "TEXT"),
                       ("in_catalog", "INTEGER NOT NULL DEFAULT 0"),
                       ("discontinued", "INTEGER NOT NULL DEFAULT 0"),      # no longer sold by Bambu Lab
-                      ("sold_as", "TEXT")]:     # beta.15: "refill" / "spool" = Bambu Lab sells it only that way
+                      ("sold_as", "TEXT"),      # beta.15: "refill" / "spool" = Bambu Lab sells it only that way
+                      ("look", "TEXT")]:        # other brands: the look of this color when it differs from its line
         if name not in cols:
             conn.execute(f"ALTER TABLE products ADD COLUMN {name} {typ}")
     if "sku" not in cols:
@@ -690,7 +691,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     # lines: other brands (brand set), weights, price, drying, shop link
     lcols = {r["name"] for r in conn.execute("PRAGMA table_info(lines)")}
     for name, typ in [("brand", "TEXT"), ("spool_g", "INTEGER"), ("net_g", "INTEGER"), ("price", "REAL"),
-                      ("dry_temp", "INTEGER"), ("dry_hours", "REAL"), ("shop_url", "TEXT")]:
+                      ("dry_temp", "INTEGER"), ("dry_hours", "REAL"), ("shop_url", "TEXT"),
+                      ("look", "TEXT"),          # other brands: silk, clear, ... ("plain" = none; NULL = from the name)
+                      ("count_empty", "INTEGER NOT NULL DEFAULT 0")]:   # other brands: its empty spools take refills
         if name not in lcols:
             conn.execute(f"ALTER TABLE lines ADD COLUMN {name} {typ}")
     scols = {r["name"] for r in conn.execute("PRAGMA table_info(spools)")}

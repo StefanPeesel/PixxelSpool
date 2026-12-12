@@ -133,6 +133,7 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
     <div class="tool" id="usedtool">
       <h3>Used-up spools</h3>
       <p class="sub">Tap a spool to see its details, or to put it back into storage if it was marked empty by mistake.</p>
+      <div class="optrow"><span>Ask before marking a spool as empty<small class="ohint">The question explains what happens. Undo is possible right after either way.</small></span><label class="tgl"><input type="checkbox" role="switch" id="askempty" aria-label="Ask before marking a spool as empty"><span class="tglui" aria-hidden="true"></span></label></div>
       <div id="usedbox"></div>
     </div>
     <div class="tool" id="spoolstool">

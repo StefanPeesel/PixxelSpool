@@ -11,7 +11,7 @@ from typing import Optional
 from . import db
 
 SPOOL_SELECT = """
-SELECT s.*, p.color_name, p.name_en, p.name_de, p.colors, p.kind, p.bambu_no, p.hex, p.swatch,
+SELECT s.*, p.color_name, p.name_en, p.name_de, p.colors, p.kind, p.bambu_no, p.hex, p.swatch, p.look AS look_p, l.look AS look_l, l.count_empty,
        p.line_id, l.name AS line, l.brand, l.spool_g, l.net_g, l.price AS line_price, l.shop_url,
        l.dry_temp, l.dry_hours, p.sku,
        sl.kind AS slot_kind, sl.cabinet AS slot_cab
@@ -292,6 +292,9 @@ TIDY_GROUPS = ["clear", "silk", "sparkle", "metal", "multi", "glow", "wood"]
 def _look(s: dict) -> str:
     """The look of a spool for the color order: clear (translucent), silk, sparkle (glitter, galaxy), metal, multi
     (several colors, gradient), glow, wood; "" for a plain color."""
+    own = s.get("look_p") or s.get("look_l")      # other brands: set for the color or its line
+    if own in TIDY_GROUPS or own == "plain":
+        return "" if own == "plain" else own
     line, name = (s.get("line") or ""), (s.get("name_en") or s.get("color_name") or "")
     low = (line + " " + name).lower()
     if "translucent" in low or "transparent" in low or re.search(r"\bclear\b", low):
@@ -397,7 +400,7 @@ def _on_order(conn: sqlite3.Connection) -> list:
         if pid in has:
             continue
         p = conn.execute("SELECT p.id AS product_id, p.bambu_no, p.hex, p.name_en, p.name_de, p.color_name, p.kind, p.colors, "
-                         "l.name AS line FROM products p JOIN lines l ON l.id = p.line_id WHERE p.id = ?", (pid,)).fetchone()
+                         "p.look AS look_p, l.look AS look_l, l.name AS line FROM products p JOIN lines l ON l.id = p.line_id WHERE p.id = ?", (pid,)).fetchone()
         if p:
             out.append({**dict(p), "id": -pid, "slot_id": None, "status": "ordered", "in_cabinet": 0, "manual_place": 0})
     return out
@@ -1120,7 +1123,8 @@ def mark_empty(conn: sqlite3.Connection, spool_id: int) -> dict:
     log(conn, spool_id, "empty", s["slot_id"] or "")
     conn.execute("UPDATE spools SET refill_ask = 0 WHERE id = ?", (spool_id,))
     if s["status"] != "empty":
-        counted = not s["is_refill"] or bool(s["ams_slot"])        # a loose refill has no spool to give back
+        # a loose refill has no spool to give back; other brands only if their spools take refills (setting of the line)
+        counted = (not s["is_refill"] or bool(s["ams_slot"])) and (not s["brand"] or bool(s["count_empty"]))
         if counted:
             from . import settings
             settings.save({"empty_spools_delta": 1})   # the empty spool can now take a refill

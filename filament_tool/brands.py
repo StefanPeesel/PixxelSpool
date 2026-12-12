@@ -43,6 +43,12 @@ def _price(v) -> Optional[float]:
     return n
 
 
+def _look_val(v) -> Optional[str]:
+    """The look of an other-brand line or color: one of the tidy-up looks, "plain" (none), or None (from the name / the line)."""
+    from .logic import TIDY_GROUPS
+    return v if v in TIDY_GROUPS or v == "plain" else None
+
+
 def _text(v, maxlen: int = 40) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip()[:maxlen]
 
@@ -54,7 +60,7 @@ def custom_lines(conn: sqlite3.Connection) -> list:
     for r in conn.execute("SELECT * FROM lines WHERE brand IS NOT NULL ORDER BY brand, name"):
         ln = dict(r)
         ln["colors"] = [dict(c) for c in conn.execute(
-            "SELECT p.id, p.color_name, p.hex, p.sku, "
+            "SELECT p.id, p.color_name, p.hex, p.sku, p.look, "
             "  (SELECT COUNT(*) FROM spools s WHERE s.product_id = p.id) AS spools "
             "FROM products p WHERE p.line_id = ? ORDER BY p.color_name", (ln["id"],))]
         out.append(ln)
@@ -78,6 +84,7 @@ def save_line(conn: sqlite3.Connection, data: dict) -> dict:
         "spool_g": _int(data.get("spool_g"), 0, 1500), "net_g": _int(data.get("net_g"), 100, 10000),
         "price": _price(data.get("price")), "dry_temp": _int(data.get("dry_temp"), 30, 120),
         "dry_hours": _int(data.get("dry_hours"), 1, 48), "shop_url": _text(data.get("shop_url"), 300) or None,
+        "look": _look_val(data.get("look")), "count_empty": 1 if data.get("count_empty") else 0,
     }
     if vals["shop_url"] and not re.match(r"^https?://", vals["shop_url"]):
         raise InventoryError("Shop link must start with http:// or https://")
@@ -89,10 +96,10 @@ def save_line(conn: sqlite3.Connection, data: dict) -> dict:
         if not conn.execute("SELECT 1 FROM lines WHERE id = ? AND brand IS NOT NULL", (lid,)).fetchone():
             raise InventoryError("Line not found")
         conn.execute("UPDATE lines SET brand=:brand, name=:name, spool_g=:spool_g, net_g=:net_g, price=:price, "
-                     "dry_temp=:dry_temp, dry_hours=:dry_hours, shop_url=:shop_url WHERE id=:id", {**vals, "id": lid})
+                     "dry_temp=:dry_temp, dry_hours=:dry_hours, shop_url=:shop_url, look=:look, count_empty=:count_empty WHERE id=:id", {**vals, "id": lid})
     else:
-        cur = conn.execute("INSERT INTO lines (brand, name, spool_g, net_g, price, dry_temp, dry_hours, shop_url, zone) "
-                           "VALUES (:brand, :name, :spool_g, :net_g, :price, :dry_temp, :dry_hours, :shop_url, :zone)",
+        cur = conn.execute("INSERT INTO lines (brand, name, spool_g, net_g, price, dry_temp, dry_hours, shop_url, look, count_empty, zone) "
+                           "VALUES (:brand, :name, :spool_g, :net_g, :price, :dry_temp, :dry_hours, :shop_url, :look, :count_empty, :zone)",
                            {**vals, "zone": db.DEFAULT_ZONE})
         lid = cur.lastrowid
     return dict(conn.execute("SELECT * FROM lines WHERE id = ?", (lid,)).fetchone())
@@ -125,14 +132,16 @@ def save_color(conn: sqlite3.Connection, data: dict) -> dict:
             raise InventoryError("Color not found")
         conn.execute("UPDATE products SET color_name = ?, name_de = ?, name_en = ?, hex = ?, sku = ? WHERE id = ?",
                      (name, name, name, hexv or None, sku, pid))
+        if "look" in data:
+            conn.execute("UPDATE products SET look = ? WHERE id = ?", (_look_val(data.get("look")), pid))
     else:
         lid = data.get("line_id")
         if not conn.execute("SELECT 1 FROM lines WHERE id = ? AND brand IS NOT NULL", (lid,)).fetchone():
             raise InventoryError("Line not found")
         if conn.execute("SELECT 1 FROM products WHERE line_id = ? AND color_name = ?", (lid, name)).fetchone():
             raise InventoryError("This color already exists in the line")
-        cur = conn.execute("INSERT INTO products (line_id, color_name, name_de, name_en, hex, sku, in_catalog) "
-                           "VALUES (?, ?, ?, ?, ?, ?, 0)", (lid, name, name, name, hexv or None, sku))
+        cur = conn.execute("INSERT INTO products (line_id, color_name, name_de, name_en, hex, sku, look, in_catalog) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, 0)", (lid, name, name, name, hexv or None, sku, _look_val(data.get("look"))))
         pid = cur.lastrowid
     return dict(conn.execute("SELECT * FROM products WHERE id = ?", (pid,)).fetchone())
 
@@ -282,13 +291,20 @@ def tare_g(sp: dict) -> int:
     return int(settings.load().get("spool_g_default", BAMBU_SPOOL_G))
 
 
-def weigh(conn: sqlite3.Connection, spool_id: int, gross) -> dict:
-    """Spool weighed including the empty spool: rest = gross - tare, stored as percent of the net weight."""
-    g = _int(gross, 0, 20000)
-    if g is None:
-        raise InventoryError("Please enter the weight in grams")
+def weigh(conn: sqlite3.Connection, spool_id: int, gross, net=None) -> dict:
+    """Spool weighed including the empty spool: rest = gross - tare, stored as percent of the net weight. net: the
+    filament left, entered directly (e.g. from the slicer) instead of the weight with the spool."""
     sp = get_spool(conn, spool_id)
-    rest = max(0, g - tare_g(sp))
+    if net not in (None, ""):
+        rest = _int(net, 0, 20000)
+        if rest is None:
+            raise InventoryError("Please enter the weight in grams")
+        g = rest + tare_g(sp)
+    else:
+        g = _int(gross, 0, 20000)
+        if g is None:
+            raise InventoryError("Please enter the weight in grams")
+        rest = max(0, g - tare_g(sp))
     pct = max(0, min(100, round(rest * 100 / net_g(sp))))
     conn.execute("UPDATE spools SET remain_pct = ?, measured_g = ?, measured_at = datetime('now', 'localtime'), "
                  "opened_at = CASE WHEN ? < 98 THEN COALESCE(opened_at, date('now', 'localtime')) ELSE opened_at END, "
