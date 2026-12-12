@@ -3084,7 +3084,7 @@ async function tidyStart(cab = SORT.cab || "") {
           <b>${L("Line by line")}</b><span class="sub">${lv.lines.length ? esc(L("{0} … in each line the colors.", lv.lines.map((x) => x[0]).join(then))) : L("PLA Basic, then PLA Matte, then Silk+ … in each line the colors.")}</span></button>
         <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${pic.right}
           <b>${L("By color across the lines")}</b><span class="sub">${lv.mats.length ? esc(L("All reds together, whether Basic, Matte or Silk. Each material on its own: {0} …", lv.mats.join(then))) : L("All reds together, whether Basic, Matte or Silk. Each material on its own: PLA, then PETG …")}</span></button>
-        <button type="button" class="thcard${st.by === "mix" ? " on" : ""}" data-thby="mix">${pic.mix}
+        <button type="button" class="thcard wide${st.by === "mix" ? " on" : ""}" data-thby="mix">${pic.mix}
           <b>${L("Only by color")}</b><span class="sub">${L("All reds together, whether Basic, Matte or Silk, and whatever the material.")}</span></button>
       </div>
       ${st.by !== "line" && looks.length ? `<h4>${withI(L("As a block of their own"), ihelp(L("Example with Translucent chosen: first all plain PLA colors from white to purple, then all PLA Translucent colors from white to purple. Not chosen: Translucent Red stands with the reds, next to Basic Red and Matte Red. Choose the looks you look for as a group in the storage.")))}</h4><p class="sub">${L("The chosen ones stand together after the plain colors of their material, the others go in among the colors.")}</p>

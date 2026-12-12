@@ -3802,3 +3802,9 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 #ams:not(.open) > .foldbody { display: none; }
 #ams .amsext { margin-top: 8px; }
 .pcard .ams.pext.pextnew.pams { margin-top: 12px; }   /* air below the "Done" pill (the external-spool rule sets 0) */
+/* tidy up: the third way ("only by color") over the whole width below the two others, picture left, text and legend right */
+.thcard.wide { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "pic title" "pic text" "pic leg";
+  grid-template-rows: auto auto 1fr; column-gap: 16px; row-gap: 6px; align-items: start; }
+.thcard.wide > .thdots { grid-area: pic; } .thcard.wide > b { grid-area: title; } .thcard.wide > .sub { grid-area: text; }
+.thcard.wide > .thleg { grid-area: leg; margin-top: 2px; }
+@media (max-width: 520px) { .thcard.wide { display: flex; } }
