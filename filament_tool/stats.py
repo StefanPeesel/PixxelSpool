@@ -251,8 +251,47 @@ def projects(conn: sqlite3.Connection, lo: str = "0000", hi: str = "9999", print
 
 def delete_print(conn: sqlite3.Connection, print_id: int) -> bool:
     """Remove one recorded print (e.g. a wrong value). Prints are recorded once when the job ends,
-    so a removed print does not come back."""
-    return conn.execute("DELETE FROM prints WHERE id = ?", (print_id,)).rowcount > 0
+    so a removed print does not come back by itself; it is kept for 30 days so "Undo" can bring it back."""
+    r = conn.execute("SELECT * FROM prints WHERE id = ?", (print_id,)).fetchone()
+    if not r:
+        return False
+    conn.execute("DELETE FROM prints_trash WHERE ts < datetime('now', 'localtime', '-30 days')")
+    conn.execute("INSERT OR REPLACE INTO prints_trash (id, row) VALUES (?, ?)", (print_id, json.dumps(dict(r))))
+    conn.execute("DELETE FROM prints WHERE id = ?", (print_id,))
+    return True
+
+
+def restore_print(conn: sqlite3.Connection, print_id: int, row: Optional[dict] = None) -> bool:
+    """Put a removed print back as it was (from the trash, or the given row). Spools are not changed: removing did not either."""
+    if row is None:
+        t = conn.execute("SELECT row FROM prints_trash WHERE id = ?", (print_id,)).fetchone()
+        if not t:
+            return False
+        row = json.loads(t["row"])
+    if conn.execute("SELECT 1 FROM prints WHERE id = ? OR task = ?", (print_id, row.get("task"))).fetchone():
+        return False
+    cols = [c["name"] for c in conn.execute("PRAGMA table_info(prints)") if c["name"] in row]
+    conn.execute(f"INSERT INTO prints ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", [row[c] for c in cols])
+    conn.execute("DELETE FROM prints_trash WHERE id = ?", (print_id,))
+    return True
+
+
+def print_from_backups(print_id: int) -> Optional[dict]:
+    """A print removed before the trash existed: its row from the newest automatic backup that still has it."""
+    for b in db.list_backups():
+        path = db.DATA_DIR / b["name"]
+        if path.suffix != ".db":
+            continue
+        try:
+            src = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            src.row_factory = sqlite3.Row
+            r = src.execute("SELECT * FROM prints WHERE id = ?", (print_id,)).fetchone()
+            src.close()
+        except sqlite3.Error:
+            continue
+        if r:
+            return dict(r)
+    return None
 
 
 def _months(n: int = 12) -> list:

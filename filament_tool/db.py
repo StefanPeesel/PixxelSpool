@@ -266,6 +266,12 @@ CREATE TABLE IF NOT EXISTS prints (
     cost REAL,
     detail TEXT NOT NULL DEFAULT '[]'
 );
+-- removed prints, kept a while for "Undo" (row: the print as JSON, id: its id)
+CREATE TABLE IF NOT EXISTS prints_trash (
+    id INTEGER PRIMARY KEY,
+    ts TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    row TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
     ts TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),

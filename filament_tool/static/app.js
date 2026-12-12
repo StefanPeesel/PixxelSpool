@@ -8696,7 +8696,13 @@ async function removePrint(p) {
   if (!await askConfirm(L("Remove “{0}” ({1}, {2}) from the statistics? Usage and cost of this print no longer count. Your spools stay as they are.",
     p.name || L("Print job"), dateShort(p.ts), gkg(p.grams)), { ok: L("Delete"), danger: true, title: L("Remove print") })) return false;
   try { await api(`api/prints/${p.id}`, { method: "DELETE" }); } catch (e) { toast(e.message); return false; }
-  toast(L("Print removed from the statistics")); return true;
+  const list = printSheet?.list, at = list ? list.indexOf(p) : -1;
+  toast(L("Print removed from the statistics"), { label: L("Undo"), run: async () => {
+    try { await api(`api/prints/${p.id}/restore`, { method: "POST" }); } catch (e) { toast(tr(e.message)); return; }
+    if (at >= 0) list.splice(at, 0, p);
+    document.querySelector(".monthdlg")?.parentElement.redraw?.(); loadStatsView();
+  } });
+  return true;
 }
 // all prints of one month (tap on a bar); a tap on one opens its card (rename, remove)
 async function monthPrints(month) {
@@ -8709,6 +8715,7 @@ async function monthPrints(month) {
     <ul class="shop prints">${rows()}</ul><div class="actions"><span class="grow"></span><button class="primary" data-dok>${esc(L("Close"))}</button></div></div>`;
   const close = () => { wrap.classList.remove("in"); setTimeout(() => wrap.remove(), 180); };
   const bind = () => bindPrintRows(wrap, list);
+  wrap.redraw = () => { wrap.querySelector("ul.prints").innerHTML = rows(); bind(); };   // a removed print came back (Undo)
   wrap.onclick = (e) => { if (e.target === wrap || e.target.closest("[data-dok]")) close(); };
   wrap.onkeydown = (e) => { if (e.key === "Escape") close(); };
   document.body.append(wrap); bind();

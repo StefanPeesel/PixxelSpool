@@ -1190,6 +1190,17 @@ def print_delete(print_id: int):
     return {"ok": True}
 
 
+@app.post("/api/prints/{print_id}/restore")
+def print_restore(print_id: int):
+    """Undo the removal of a print: back from the trash (or, removed before there was one, from the newest backup)."""
+    with db.session() as conn:
+        if not stats.restore_print(conn, print_id):
+            row = stats.print_from_backups(print_id)
+            if not row or not stats.restore_print(conn, print_id, row):
+                raise logic.InventoryError("Print not found")
+    return {"ok": True}
+
+
 # ------------------------------------------------------------------ backup to a network share
 
 @app.get("/api/offsite")
