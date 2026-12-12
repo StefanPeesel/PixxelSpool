@@ -427,12 +427,13 @@ const lockIco = (k) => k && !k.product ? LOCK_LINE_ICO : LOCK_ICO;
 const slotById = (id) => overview?.slots.find((x) => x.id === id);
 const lockName = (k) => k.product ? `${k.product.line} ${cname(k.product)}` : k.line || "";
 const lockFits = (k, sp) => !k || (k.product ? k.product.id === sp.product_id : k.line_id === sp.line_id);
-// a spool goes onto a slot kept for something else: "force" (put it there anyway), "unlock" (free it first) or null
+// a spool goes onto a slot kept for something else: "unlock" (freed first) or null (cancelled)
 async function askLock(sl, sp) {
-  const v = await ask(L("{0} is locked for {1}.", sl.id, lockName(sl.lock)) + " " + L("Put {0} there anyway? The lock stays for later.", `${sp.line} ${cname(sp)}`),
-    { title: L("Slot is locked"), ok: L("Put it there anyway"), cls: "stack", extra: [{ label: L("Unlock the slot"), value: "unlock" }] });
-  if (v === "unlock") { await api("api/slots/lock", { method: "POST", body: { slots: [sl.id], for: null } }); delete sl.lock; return "unlock"; }
-  return v ? "force" : null;
+  // locked means locked: only the color or line it is kept for goes there; the way out is to unlock it
+  const v = await ask(L("{0} is locked for {1}.", sl.id, lockName(sl.lock)) + " " + (sl.lock.product ? L("Only this color goes there.") : L("Only spools of {0} go there.", sl.lock.line || "")),
+    { title: L("Slot is locked"), ok: L("Unlock and put it there"), cls: "stack" });
+  if (v) { await api("api/slots/lock", { method: "POST", body: { slots: [sl.id], for: null } }); delete sl.lock; return "unlock"; }
+  return null;
 }
 // true = go on (with force), false = go on as usual, null = cancelled. other: the spool there, for a swap: a lock for
 // its own color goes along with it
