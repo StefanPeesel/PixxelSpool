@@ -1074,14 +1074,6 @@ class BambuThread(threading.Thread):
             if action == "load":
                 return cmd(command="ams_change_filament", ams_id=uid, target=gid, slot_id=tid, curr_temp=210, tar_temp=mid(tray))
             return cmd(command="ams_change_filament", ams_id=uid, target=255, slot_id=255, curr_temp=mid(tray), tar_temp=mid(tray))
-        if action == "camera":
-            # the live view's camera (Bambu Studio: 4 the chamber camera, 5 the BirdsEye camera); the printer
-            # reports the current one in ipcam.current_liveview, the ones it has in support_liveview_cams
-            if num("cam") not in (4, 5):
-                raise ValueError("Invalid request")
-            self.command({"camera": {"command": "change_liveview_cam_idx", "sequence_id": "0", "camera_id": num("cam"),
-                                     "peer_name": "studio", "version": 1}})
-            return {"ok": True, "reason": ""}
         if action in ("dry", "dry_stop"):
             uid = num("ams")
             unit = next((u for u in _units(p.get("ams") or {}) if int(_f(u.get("id"), -1)) == uid), None)

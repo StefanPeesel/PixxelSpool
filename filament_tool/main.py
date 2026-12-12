@@ -2741,7 +2741,7 @@ def _send_slot(tray: dict) -> None:
 
 
 # what may be sent while a print runs (moving, the extruder and loading may not)
-CTL_PRINTING = ("pause", "resume", "stop", "speed", "temp", "fan", "airduct", "dry", "dry_stop", "slot_info", "camera")
+CTL_PRINTING = ("pause", "resume", "stop", "speed", "temp", "fan", "airduct", "dry", "dry_stop", "slot_info")
 
 
 @app.post("/api/printer/ctl")
