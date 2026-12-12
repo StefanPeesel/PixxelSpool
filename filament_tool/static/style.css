@@ -891,7 +891,9 @@ body:not(.optsearching) #tools h2.optgroup { display: none; }
 .printer .pcamtoggle[hidden] { display: none; }
 .printer .pcamtoggle .camlab { display: inline-flex; align-items: center; gap: 7px; }
 .printer .pcamtoggle .camico { width: 17px; height: 17px; flex: none; }
-.printer .pcamtoggle.open .chev { transform: rotate(90deg); }
+.printer .pcamtoggle .camx { display: none; margin-left: auto; font-size: 20px; line-height: 1; color: var(--quiet); }
+.printer .pcamtoggle.open .chev { display: none; }   /* open: × closes it (and it stays closed), closed: › opens it */
+.printer .pcamtoggle.open .camx { display: inline; }
 
 /* chamber light */
 .printer .plight { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; font-size: 13px; flex: none; align-self: flex-start; }

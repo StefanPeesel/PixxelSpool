@@ -7594,7 +7594,9 @@ function pcheck(pid) {
 }
 function fmtMin(m) { return m == null ? "" : m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`; }
 // camera image: its own element so the 10-second redraw does not interrupt the stream
-const cam = { want: false, t: null, since: 0, open: true, pid: "", big: false, box: null };   // shown whenever the printer card is unfolded; folding the card brings it back
+// shown whenever the printer card is unfolded, unless closed with its × (remembered on this device until opened again)
+const camOff = () => pref("camOff", "") === "1";
+const cam = { want: false, t: null, since: 0, open: !camOff(), pid: "", big: false, box: null };
 function syncCam() {
   const box = $("#pcam"); if (!box) return;
   const img = box.querySelector("img");
@@ -7602,7 +7604,7 @@ function syncCam() {
   const avail = (SET().camera || "off") !== "off" && !!p?.connected && !$("#printer").hidden && $("#printer").getClientRects().length > 0;   // not in a hidden view
   const want = avail && cam.open && !document.hidden;
   const tg = $("#pcamtoggle");
-  if (tg) { tg.hidden = !avail; tg.classList.toggle("open", cam.open); }
+  if (tg) { tg.hidden = !avail; tg.classList.toggle("open", cam.open); tg.title = L(cam.open ? "Hide camera" : "Show camera"); tg.setAttribute("aria-expanded", cam.open); }
   box.hidden = !want;
   if (!want && cam.big) camBig(false);
   if (want && (!cam.want || cam.pid !== p.id || Date.now() - cam.since > 540000)) {   // reconnect after 9 minutes (the server ends the stream after 10)
@@ -7654,10 +7656,11 @@ function camHd() {
 }
 function camToggle() {
   const b = document.createElement("button"); b.id = "pcamtoggle"; b.className = "pcamtoggle fold"; b.hidden = true;
-  b.innerHTML = `<span class="camlab"><svg class="camico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="12" height="8.5" rx="1.8"/><path d="m14.5 5.5 6-2.5v7.5l-6-2.5"/><path d="M8.5 11v3.5"/><path d="M8.5 14.5 4.5 21.5"/><path d="m8.5 14.5 4 7"/></svg>${L("Camera")}</span> <span class="chev">›</span>`;
+  b.innerHTML = `<span class="camlab"><svg class="camico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="12" height="8.5" rx="1.8"/><path d="m14.5 5.5 6-2.5v7.5l-6-2.5"/><path d="M8.5 11v3.5"/><path d="M8.5 14.5 4.5 21.5"/><path d="m8.5 14.5 4 7"/></svg>${L("Camera")}</span> <span class="chev">›</span><span class="camx" aria-hidden="true">×</span>`;
   b.onclick = () => {
     const slot = b.closest(".pcamslot"), box = $("#pcam");
     slot?._foldEnd?.();   // a glide still running ends first (a tap while it shrinks opens it again)
+    setPref("camOff", cam.open ? "1" : "");   // × closes it for good, › brings it back
     if (!slot || !box || box.parentElement !== slot) { cam.open = !cam.open; return syncCam(); }
     const h0 = slot.getBoundingClientRect().height;
     if (cam.open && !box.hidden) {   // shrinks with the picture still in it, then the stream stops
@@ -7875,7 +7878,7 @@ function drawPrinter() {
     const id = h.parentElement.dataset.pid, opening = !h.parentElement.classList.contains("open");
     if (multi) { pOpen = pOpen === id ? "" : id; setPref("pOpen", pOpen); }
     else { pSingleOpen = !pSingleOpen; setPref("pSingleOpen", pSingleOpen ? "1" : "0"); }
-    if (opening) cam.open = true;   // an unfolded card always shows the camera
+    if (opening) cam.open = !camOff();   // an unfolded card shows the camera, unless it was closed with its ×
     // the cards take their new height, the unfolded one fades its content in
     const before = new Map([...el.querySelectorAll(".pcard")].map((c) => [c.dataset.pid, c.getBoundingClientRect().height]));
     drawPrinter();
@@ -7906,7 +7909,7 @@ setInterval(() => { if (!document.hidden && (view === "storage" || view === "pri
 function placePrinter() {
   const el = $("#printer"), ams = $("#ams"), page = $("#printerview");
   if (view === "printerview") {
-    if (el.parentElement !== page) { page.append(el, ams); cam.open = true; }
+    if (el.parentElement !== page) { page.append(el, ams); cam.open = !camOff(); }
   } else if (el.parentElement === page) $("#panel").after(el, ams);   // the camera stops by itself while its card is out of sight
   if (printerData) drawPrinter();
   if (overview) drawAms();
