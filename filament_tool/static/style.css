@@ -3149,7 +3149,20 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 #log .logdet { overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 #log .logtime { align-self: center; padding-top: 0; }
 /* 1.1: print page. Project, 3MF and picture open as windows from buttons; no job = a small status tile */
-#print > #project, #print > #tmf, #print > #imgpick { display: none !important; }
+#print > #project, #print > #tmf, #print > #imgpick, #print > #arctool { display: none !important; }
+/* print archive: the list, "Print again" */
+#arclist .grow .sub { display: block; }
+.reprint .pshot { margin: 0 0 8px; }
+.reprint .pshot img { max-width: 200px; }
+.reprint .optrow { gap: 10px; }
+.reprint .rpfil { flex-wrap: nowrap; }
+.reprint .rpfil .rpname { flex: 1; min-width: 0; }
+.reprint .rpname .sub { white-space: nowrap; }
+.reprint .rpfil [data-rpsw] { flex: 0 0 auto; display: inline-flex; }
+.reprint .rpfil .swatch { flex: 0 0 auto; width: 22px; height: 22px; }
+.reprint .rpfil select { flex: 0 1 auto; max-width: 55%; min-width: 0; }
+.reprint .rsec { margin: 12px 0 4px; }
+.reprint .check { margin-top: 12px; }
 #print #printbtns { margin-top: 0; }
 #jobprint.idle { display: flex; align-items: center; gap: 12px; padding: 10px 16px; text-align: left; border-radius: 16px; margin-bottom: 10px; }
 #jobprint.idle > .icon { width: 24px; height: 24px; color: var(--quiet); stroke-width: 1.7; }

@@ -747,6 +747,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE prints ADD COLUMN file TEXT")
     if "minutes" not in pcols:          # how long the printer said the whole print takes: tells two files of one name apart
         conn.execute("ALTER TABLE prints ADD COLUMN minutes REAL")
+    if "archive" not in pcols:          # its print file in the print archive (archive.py: SHA-256) and the plate printed
+        conn.execute("ALTER TABLE prints ADD COLUMN archive TEXT")
+        conn.execute("ALTER TABLE prints ADD COLUMN plate INTEGER")
     # spools scanned before: received = day of the first scan
     conn.execute("UPDATE spools SET received_at = date(updated_at) "
                  "WHERE tray_uid IS NOT NULL AND received_at IS NULL")

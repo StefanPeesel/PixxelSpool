@@ -940,7 +940,56 @@ def download_print_file(cfg: dict, name: str = "", path: str = ""):
         except Exception:
             pass
     buf.seek(0)
+    buf.path = path         # where it lies on the printer (its real file name)
     return buf
+
+
+def upload_print_file(cfg: dict, local, name: str, tag: str) -> str:
+    """Put a print file onto the printer's SD card (top folder) for printing it; one of that name and size already
+    there is taken as it is, another of that name stays and the file gets a name of its own (with tag, a short id of
+    the file). Returns its path there."""
+    size = os.path.getsize(local)
+    stem = name[:-len(".gcode.3mf")] if name.lower().endswith(".gcode.3mf") else name.rsplit(".", 1)[0]
+    own = "%s (%s).gcode.3mf" % (stem, tag)
+    f = _ftp(cfg)
+    try:
+        f.voidcmd("TYPE I")
+        try:
+            there = {n.rstrip("/").rsplit("/", 1)[-1] for n in f.nlst("/")}
+        except ftplib.Error:
+            there = {name, own}         # not known: no file of the user's is overwritten
+        target = "/" + own              # both names taken: the copy under its own name is renewed
+        for alt in (name, own):
+            if alt not in there:
+                target = "/" + alt
+                break
+            try:
+                if f.size("/" + alt) == size:
+                    return "/" + alt
+            except ftplib.Error:
+                pass
+        conn = f.transfercmd("STOR " + target)
+        try:
+            with open(local, "rb") as src:
+                while True:
+                    chunk = src.read(256 * 1024)
+                    if not chunk:
+                        break
+                    conn.sendall(chunk)
+            try:
+                conn.settimeout(10)
+                conn.unwrap()       # some printers never answer the TLS shutdown: the file is complete anyway
+            except (OSError, ValueError):
+                pass
+        finally:
+            conn.close()
+        f.voidresp()
+        return target
+    finally:
+        try:
+            f.quit()
+        except Exception:
+            pass
 
 
 # folders on the SD card without print files (camera, logs): not searched
@@ -1073,24 +1122,18 @@ def match_by_content(plates: dict, name: str, grams: float, minutes: Optional[fl
     return cands[0][2], cands[0][3]
 
 
-def print_file_pngs(cfg: dict, name: str = "", path: str = "", plate: int = 0) -> tuple:
-    """The plate picture (big, small) of an earlier print whose file is still on the printer. The plate: the given one,
-    else the only one sliced in the file, else the first."""
-    import zipfile
+def sliced_plate(z) -> int:
+    """The plate of a print file that was sliced on its own (the only one in slice_info), else 1."""
     import xml.etree.ElementTree as ET
-    z = zipfile.ZipFile(download_print_file(cfg, name, path))
-    if plate and "Metadata/plate_%d.png" % plate in z.namelist():
-        return plate_pngs(z, plate)
-    plate = 1
     try:
         if z.getinfo("Metadata/slice_info.config").file_size <= 5 * 1024 * 1024:
             ps = ET.fromstring(z.read("Metadata/slice_info.config")).findall("plate")
             idx = [m.get("value") for p in ps for m in p.findall("metadata") if m.get("key") == "index"]
             if len(ps) == 1 and idx and str(idx[0]).isdigit():
-                plate = int(idx[0])
+                return int(idx[0])
     except (KeyError, ET.ParseError):
         pass
-    return plate_pngs(z, plate)
+    return 1
 
 
 def job_weights(cfg: dict, name: str, plate: int, mapping: list, early: bool = False, loaded: Optional[list] = None,
@@ -1109,6 +1152,7 @@ def job_weights(cfg: dict, name: str, plate: int, mapping: list, early: bool = F
         raise ValueError("Print file not readable")
     if info is not None:
         info["png"] = plate_pngs(z, plate)
+        info["data"] = buf          # for the print archive
     root = ET.fromstring(z.read("Metadata/slice_info.config"))
     plates = root.findall("plate")
     pl = next((p for p in plates if any(m.get("key") == "index" and m.get("value") == str(plate) for m in p.findall("metadata"))),
@@ -1177,6 +1221,7 @@ class BambuThread(threading.Thread):
         self._sure = True            # the print file was read while it certainly was the one being printed
         self._again = False          # read it once more
         self._map_at = 0.0           # when the printer last sent ams_mapping
+        self.archived: Optional[dict] = None     # the running print's file in the print archive (task, name, sha, plate)
         self._mqtt = None        # active client while connected
         self._serial = ""
         self._bits = None        # AMS presence/reading bits of the last report
@@ -1535,6 +1580,8 @@ class BambuThread(threading.Thread):
             if info.get("png") and (fits or not early):
                 from . import stats
                 stats.save_thumb(jb["task"] or jb["name"], jb["name"], *info["png"])
+            if fits or not early:
+                self._archive(jb, cfg, info)
             self.state.update(weights=w, weights_task=jb["task"], weights_name=jb["name"], weights_from=None)
             self._wtry = (jb["task"], 0, 0.0)      # read: no more attempts for this job
             log.info("Print file %s: %s", jb["name"], w)
@@ -1558,6 +1605,32 @@ class BambuThread(threading.Thread):
         with self._lock:
             return trays(self.raw)
 
+    def _archive(self, jb: dict, cfg: dict, info: dict) -> None:
+        """The print file into the print archive; self.archived then names it for the print's record."""
+        from . import archive
+        data, m = info.pop("data", None), model_name(cfg.get("serial") or "")
+        try:
+            sha = archive.keep(data, getattr(data, "path", "") or jb["name"], "Bambu Lab " + m if m else "")
+        except Exception as e:
+            log.info("Print archive: %s", e)
+            return
+        if sha:
+            self.archived = {"task": jb["task"], "name": jb["name"], "sha": sha, "plate": jb["plate"]}
+
+    def start_print(self, remote: str, name: str, plate: int, ams_mapping: list, ams_mapping2: list,
+                    bed_leveling: bool = True, timelapse: bool = False) -> dict:
+        """Print a file on the printer's SD card (remote: its path there), as Bambu Studio does in the LAN: plate,
+        the slot of each filament (see archive.mapping), bed leveling and timelapse. {"ok", "reason", "locked"}."""
+        payload = {"print": {
+            "command": "project_file", "param": f"Metadata/plate_{int(plate)}.gcode", "url": "file:///sdcard" + remote,
+            "subtask_name": name, "project_id": "0", "profile_id": "0", "task_id": "0", "subtask_id": "0", "md5": "",
+            "bed_type": "auto", "bed_leveling": bool(bed_leveling), "timelapse": bool(timelapse), "flow_cali": True,
+            "vibration_cali": True, "layer_inspect": True,
+            "use_ams": any(m >= 0 and m not in (254, 255) for m in ams_mapping),
+            "ams_mapping": ams_mapping, "ams_mapping2": ams_mapping2}}
+        log.info("Printer %s: print %s, plate %d, slots %s", self.pid, remote, plate, ams_mapping)
+        return self.request(payload, 8)
+
     def read_late(self, task: str) -> bool:
         """The print is over and its file was never read: the file is still on the printer, which is no longer busy.
         True = state now holds the amounts of this job."""
@@ -1574,6 +1647,7 @@ class BambuThread(threading.Thread):
         if info.get("png"):
             from . import stats
             stats.save_thumb(jb["task"] or jb["name"], jb["name"], *info["png"])
+        self._archive(jb, cfg, info)
         if not w or job(self.snapshot())["task"] != jb["task"]:
             return False
         log.info("Print file %s (after the print): %s", jb["name"], w)

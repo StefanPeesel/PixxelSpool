@@ -1369,7 +1369,7 @@ function showView(v) {
   closeNav(); window.scrollTo(0, 0);
   if (v === "catalog") loadCatalog();
   if (v === "reorg") drawReorg();
-  if (v === "tools") { resetOpts(); loadRemote(); loadUpdate(); loadBrands(); loadPrices(); loadOrders(); drawBulk(); loadOffsite(); loadPush(); loadBambuCfg(); }
+  if (v === "tools") { resetOpts(); loadRemote(); loadUpdate(); loadBrands(); loadPrices(); loadOrders(); drawBulk(); loadOffsite(); loadPush(); loadBambuCfg(); loadArchive(); }
   if (v === "statsview") loadStatsView();
 }
 async function loadCatalog() { catalogData = await api("api/catalog"); drawCatalog(); }
@@ -1444,6 +1444,9 @@ function drawLanPrinters() {
 }
 $("#exthide").onchange = async () => { await saveSettings({ show_ext: !$("#exthide").checked }); drawAms(); drawPrinter(); };
 $("#jobdoneh").onchange = async () => { await saveSettings({ job_done_h: +$("#jobdoneh").value }); };
+$("#arcon").onchange = async () => { await saveSettings({ archive: $("#arcon").checked }); };
+$("#arcgb").onchange = async () => { await saveSettings({ archive_gb: +$("#arcgb").value }); setTimeout(loadArchive, 1500); };
+$("#arcbak").onchange = async () => { await saveSettings({ archive_backup: $("#arcbak").checked }); };
 document.querySelectorAll("[data-amsview]").forEach((b) => (b.onclick = async () => { await saveSettings({ ams_view: b.dataset.amsview }); drawAms(); }));
 $("#fitwarn").onchange = async () => { await saveSettings({ fit_warn: $("#fitwarn").checked }); };
 $("#askempty").onchange = async () => { await saveSettings({ ask_empty: $("#askempty").checked }); };
@@ -5946,6 +5949,7 @@ function openListDlg(which) {
   const el = $("#" + which); if (!el || el.hidden) return;
   if (which === "shopping") shopOpen = true; else if (which === "orders") ordOpen = true;   // always open in the window (not remembered)
   else if (which === "imgpick") { imgOpen = true; drawImgPick(); }
+  else if (which === "arctool") loadArchive();
   el.classList.add("open");
   const wrap = document.createElement("div"); wrap.className = "dlgwrap";
   wrap.innerHTML = `<div class="dlg detsheet listdlg" role="dialog" aria-modal="true"><button class="sheetx" aria-label="${esc(L("Close"))}">×</button></div>`;
@@ -6189,7 +6193,8 @@ function fillSettings() {
   if (!cabDraft && !$("#cabeditor").contains(document.activeElement)) drawCabEditor();
   document.querySelectorAll("[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === (st.camera || "off")));
   drawTodayOpts();
-  $("#hmsquiet").checked = !!st.hms_quiet; $("#exthide").checked = st.show_ext === false; $("#lanctl").checked = st.lan_control === true; set("#jobdoneh", String(st.job_done_h ?? 12)); document.querySelectorAll("[data-amsview]").forEach((b) => b.classList.toggle("on", b.dataset.amsview === (st.ams_view === "card" ? "card" : "printer"))); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
+  $("#hmsquiet").checked = !!st.hms_quiet; $("#exthide").checked = st.show_ext === false; $("#lanctl").checked = st.lan_control === true; set("#jobdoneh", String(st.job_done_h ?? 12));
+  $("#arcon").checked = st.archive !== false; set("#arcgb", String(st.archive_gb ?? 5)); $("#arcbak").checked = !!st.archive_backup; $("#arcbakrow").hidden = hostKind() !== "haapp"; document.querySelectorAll("[data-amsview]").forEach((b) => b.classList.toggle("on", b.dataset.amsview === (st.ams_view === "card" ? "card" : "printer"))); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
   $("#calmset").checked = pref("calm", "0") === "1";
   $("#hlpulse").checked = pref("hlPulse", "1") !== "0" && !$("#hlpulse").disabled; $("#hldim").checked = pref("hlDim", "0") === "1";
   drawStoreOpts();
@@ -7042,7 +7047,8 @@ function drawPrintBtns() {
   const pbtn = (k, ico, t, sub) => `<button type="button" class="catbtn" data-listdlg="${k}">${icon(ico)}<span class="grow"><b>${esc(t)}</b><span class="sub">${esc(sub)}</span></span>${CHEV}</button>`;
   setHtml(box, pbtn("project", "layers", L("Plan a project"), n && $("#projsum").textContent || L("Put together the colors for a print"))
     + pbtn("tmf", "file", L("Check 3MF"), tmf && f ? f : L("File from Bambu Studio"))
-    + pbtn("imgpick", "drop", L("Color from picture"), pts ? Lp(pts, "{0} point", "{0} points") : L("Find a color in a photo")));
+    + pbtn("imgpick", "drop", L("Color from picture"), pts ? Lp(pts, "{0} point", "{0} points") : L("Find a color in a photo"))
+    + pbtn("arctool", "save", L("Print archive"), arcData?.files?.length ? Lp(arcData.files.length, "{0} file", "{0} files") : L("Print again, download")));
   box.querySelectorAll("[data-listdlg]").forEach((b) => (b.onclick = () => openListDlg(b.dataset.listdlg)));
 }
 function drawProject() {
@@ -8899,6 +8905,92 @@ function drawPriceChart() {
     g.addEventListener("pointerleave", () => { tip.hidden = true; g.classList.remove("on"); });
   });
 }
+// print archive (archive.py): the files of recorded prints, to print them again or open them in Bambu Studio
+let arcData = null;
+const fileStem = (n) => String(n || "").replace(/(\.gcode)?\.3mf$/i, "");
+const fmtSize = (b) => b >= 2 ** 30 ? L("{0} GB", (b / 2 ** 30).toLocaleString(LOCALE, { maximumFractionDigits: 1 })) : L("{0} MB", Math.max(1, Math.round((b || 0) / 2 ** 20)).toLocaleString(LOCALE));
+async function loadArchive() {
+  try { arcData = await api("api/archive"); } catch (e) { arcData = null; }
+  drawArchive(); drawPrintBtns();
+  if ($("#arcuse")) $("#arcuse").textContent = arcData ? L("{0} of {1} used", fmtSize(arcData.bytes), fmtSize(arcData.limit)) : "";
+}
+function drawArchive() {
+  const box = $("#arclist"); if (!box) return;
+  const d = arcData, fs = d?.files || [];
+  box.innerHTML = fs.map((f) => {
+    const pl = f.plates || [];
+    const sub = [String(f.model || "").replace(/^Bambu Lab /, ""), pl.length > 1 ? Lp(pl.length, "{0} plate", "{0} plates") : pl[0] ? gkg(pl[0].grams) : "",
+      f.prints ? Lp(f.prints, "printed once", "printed {0} times") : "", dateShort(f.last || f.used)].filter(Boolean).map(esc).join(" · ");
+    return `<li class="prow" data-arc="${esc(f.sha)}" tabindex="0"><img class="pthumb" src="api/archive/${esc(f.sha)}/thumb" loading="lazy" alt=""><span class="grow">${esc(fileStem(f.name))}<span class="sub">${sub}</span></span>${CHEV}</li>`;
+  }).join("") || `<li class="sub">${esc(d?.on === false ? L("Keeping print files is off (Options › Printer).") : L("No print files yet: PixxelSpool keeps the file of every print from now on."))}</li>`;
+  $("#arcnote").textContent = d && fs.length ? `${Lp(d.count, "{0} file", "{0} files")} · ${L("{0} of {1} used", fmtSize(d.bytes), fmtSize(d.limit))}` : "";
+  $("#arcclear").closest(".actions").hidden = !fs.length;
+  box.querySelectorAll("[data-arc]").forEach((li) => (li.onclick = li.onkeydown = (e) => {
+    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault(); printAgain(li.dataset.arc);
+  }));
+}
+$("#arcclear").onclick = async () => {
+  if (!await askConfirm(L("Remove all print files from the archive? Your prints and their pictures stay."), { ok: L("Empty archive"), danger: true })) return;
+  try { await api("api/archive", { method: "DELETE" }); } catch (e) { toast(tr(e.message)); return; }
+  toast(L("Archive emptied")); loadArchive();
+};
+function downloadArchived(sha) {
+  const a = document.createElement("a"); a.href = `api/archive/${sha}/file`; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
+}
+// "Print again": printer (only those that can print it now), plate, a slot for each filament (suggested: same
+// material, closest color), bed leveling and timelapse; the build plate has to be empty
+async function printAgain(sha, pre = {}) {
+  let plan; try { plan = await api(`api/archive/${sha}/plan`); } catch (e) { toast(tr(e.message)); return; }
+  const can = plan.printers.filter((p) => !p.why), plates = plan.plates || [];
+  const st = { printer: (can.find((p) => p.name === pre.printer) || can[0])?.id || "", plate: plates.some((x) => x.plate === pre.plate) ? pre.plate : plates[0]?.plate,
+    slots: {}, level: true, lapse: false, empty: false };
+  const name = fileStem(plan.name);
+  const pr = ask(`<div class="reprint"><div class="pshot"><img data-rpimg alt="${esc(name)}"></div><div data-rpbody></div></div>`,
+    { block: true, title: name, ok: L("Start print"), cls: "reprintdlg", extra: [{ label: L("Download"), value: "dl" }, { label: L("Remove"), value: "rm", danger: true }] });
+  const dlg = [...document.querySelectorAll(".reprintdlg")].pop(), body = dlg.querySelector("[data-rpbody]"), okBtn = dlg.querySelector("[data-dok]");
+  const pl = () => plates.find((x) => x.plate === st.plate), prn = () => plan.printers.find((x) => x.id === st.printer);
+  const ready = () => { okBtn.disabled = !prn() || !st.empty || (pl()?.filaments || []).some((fe) => st.slots[fe.id] === "" || st.slots[fe.id] == null); };
+  const slotSw = (p, gid) => { const s = p.slots.find((x) => String(x.gid) === String(gid)); return s ? sw(s.color) : sw("transparent", "none"); };
+  const draw = () => {
+    const p = prn(), plate = pl(), pick = (p?.pick || {})[st.plate] || {};
+    dlg.querySelector("[data-rpimg]").src = `api/archive/${sha}/thumb?plate=${st.plate}&big=1`;
+    for (const fe of plate?.filaments || []) if (!(fe.id in st.slots)) st.slots[fe.id] = pick[fe.id] ?? "";
+    const why = !plan.printers.length ? L("No printer is set up.") : !p ? tr(plan.printers[0].why) : "";
+    body.innerHTML = `<p class="sub">${esc([String(plan.model || "").replace(/^Bambu Lab /, ""), plate ? gkg(plate.grams) : "", plate?.minutes ? fmtMin(plate.minutes) : ""].filter(Boolean).join(" · "))}</p>
+      ${plan.printers.length > 1 ? `<div class="optrow"><span>${L("Printer")}</span><select data-rp="printer">${plan.printers.map((x) => `<option value="${esc(x.id)}"${x.why ? " disabled" : ""}${x.id === st.printer ? " selected" : ""}>${esc(x.name)}${x.why ? " – " + esc(tr(x.why)) : ""}</option>`).join("")}</select></div>` : ""}
+      ${plates.length > 1 ? `<div class="optrow"><span>${L("Plate")}</span><select data-rp="plate">${plates.map((x) => `<option value="${x.plate}"${x.plate === st.plate ? " selected" : ""}>${esc(L("Plate {0}", x.plate))} · ${esc(gkg(x.grams))}</option>`).join("")}</select></div>` : ""}
+      ${why ? `<p class="sub dnote">${esc(why)}</p>` : `<h4 class="rsec">${L("Filaments")}</h4>
+      ${(plate?.filaments || []).map((fe) => `<div class="optrow rpfil">${sw(fe.color)}<span class="rpname">${esc(fe.type)} <span class="sub">${esc(gkg(fe.grams))}</span></span><span data-rpsw="${fe.id}">${slotSw(p, st.slots[fe.id])}</span>
+        <select data-rpslot="${fe.id}" aria-label="${esc(L("Slot"))}"><option value="">${L("Choose slot")}</option>${p.slots.map((s) => `<option value="${s.gid}"${String(st.slots[fe.id]) === String(s.gid) ? " selected" : ""}>${esc(tr(s.name))} · ${esc(s.label || s.type)}</option>`).join("")}</select></div>`).join("")}
+      <div class="optrow"><span>${L("Bed leveling")}</span><label class="tgl"><input type="checkbox" role="switch" data-rp="level"${st.level ? " checked" : ""} aria-label="${esc(L("Bed leveling"))}"><span class="tglui" aria-hidden="true"></span></label></div>
+      <div class="optrow"><span>${L("Timelapse")}</span><label class="tgl"><input type="checkbox" role="switch" data-rp="lapse"${st.lapse ? " checked" : ""} aria-label="${esc(L("Timelapse"))}"><span class="tglui" aria-hidden="true"></span></label></div>
+      <label class="check"><input type="checkbox" data-rp="empty"${st.empty ? " checked" : ""}> ${L("The build plate is empty")}</label>`}`;
+    ready();
+  };
+  body.onchange = (e) => {
+    const t = e.target, k = t.dataset.rp;
+    if (k === "printer") { st.printer = t.value; st.slots = {}; return draw(); }
+    if (k === "plate") { st.plate = +t.value; st.slots = {}; return draw(); }
+    if (k === "level") st.level = t.checked; else if (k === "lapse") st.lapse = t.checked; else if (k === "empty") st.empty = t.checked;
+    else if (t.dataset.rpslot) { st.slots[t.dataset.rpslot] = t.value === "" ? "" : +t.value; body.querySelector(`[data-rpsw="${t.dataset.rpslot}"]`).innerHTML = slotSw(prn(), t.value); }
+    ready();
+  };
+  draw();
+  const v = await pr;
+  if (v === "dl") return downloadArchived(sha);
+  if (v === "rm") {
+    if (!await askConfirm(L("Remove “{0}” from the archive? The print and its picture stay in the statistics.", name), { ok: L("Remove"), danger: true })) return;
+    try { await api(`api/archive/${sha}`, { method: "DELETE" }); } catch (e) { toast(tr(e.message)); return; }
+    toast(L("Removed")); loadArchive(); if (printSheet?.p.archive === sha) { printSheet.p.archive = null; drawPrintSheet(); }
+    return;
+  }
+  if (v !== true) return;
+  toast(L("Sending the file to the printer …"), null, 60000);
+  try { await api(`api/archive/${sha}/print`, { method: "POST", body: { printer: st.printer, plate: st.plate, slots: st.slots, bed_leveling: st.level, timelapse: st.lapse } }); }
+  catch (e) { toast(tr(e.message)); return; }
+  toast(L("Print started")); loadArchive();
+}
 // one recorded print; a click opens the filaments it used with grams and cost (detail rows from stats.py)
 // the plate picture from the print file (stats.save_thumb); without one an empty frame keeps the rows aligned
 const printThumb = (p) => p.thumb ? `<img class="pthumb" src="api/prints/${p.id}/thumb" loading="lazy" alt="">` : `<span class="pthumb none" aria-hidden="true"></span>`;
@@ -8947,8 +9039,10 @@ function drawPrintSheet() {
   const ps = printSheet; if (!ps) return;
   const p = ps.p, rows = (p.detail || []).filter((x) => x.grams > 0);
   const names = [...new Set((statsData?.projects || []).map((x) => x.name))];
-  const more = [`<button data-ps="rename">${L("Rename")}</button>`, `<button class="danger" data-ps="delete">${L("Remove print")}</button>`];
-  const main = [`<button class="${rows.length ? "" : "primary"}" data-ps="usage">${rows.length ? L("Change amounts") : L("Add amounts")}</button>`];
+  const more = [`<button data-ps="rename">${L("Rename")}</button>`, p.archive ? `<button data-ps="download">${L("Download print file")}</button>` : "",
+    `<button class="danger" data-ps="delete">${L("Remove print")}</button>`].filter(Boolean);
+  const main = [`<button class="${rows.length || p.archive ? "" : "primary"}" data-ps="usage">${rows.length ? L("Change amounts") : L("Add amounts")}</button>`,
+    p.archive ? `<button class="primary" data-ps="again">${L("Print again")}</button>` : ""];
   const fil = rows.map((x) => detRow(`${x.line ? sw(x) : sw("transparent", "none")}<span>${x.line ? `${esc(x.line)} ${esc(cname(x))}` : esc(L("Unknown spool"))}${x.slot ? `<span class="sub">${esc(tr(x.slot))}</span>` : ""}</span>`,
     `${gkg(x.grams)}<span class="sub">${x.cost != null ? money(x.cost) : esc(L("no price"))}</span>`, x.spool_id && x.line ? { mark: "chev", attr: `data-ps="spool" data-id="${x.spool_id}" title="${esc(L("Show in storage"))}"` } : {}));
   ps.el.querySelector(".dlg").innerHTML = `<button class="sheetx" data-ps="close" aria-label="${esc(L("Close"))}">×</button>
@@ -8982,6 +9076,8 @@ async function printSheetAct(b) {
   const ps = printSheet; if (!ps) return;
   const p = ps.p, a = b.dataset.ps || (b.matches("[data-pproj]") ? "project" : "");
   if (a === "close") return closePrintSheet();
+  if (a === "again") return printAgain(p.archive, { printer: p.printer, plate: p.plate });
+  if (a === "download") return downloadArchived(p.archive);
   if (a === "usage") {
     // while the editor is open its own Save is the only one: the big button and "…" would hide it
     const top = ps.el.querySelector(".dmain"); top.hidden = true;

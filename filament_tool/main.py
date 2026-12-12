@@ -26,7 +26,7 @@ from . import settings, insights
 from . import db, jobnames, logic
 from .reader import ReaderThread
 from .homeassistant import HAThread
-from . import auth, bambu, brands, camera, hms, host, logs, notices, offsite, push, remote, stats, updater
+from . import archive, auth, bambu, brands, camera, hms, host, logs, notices, offsite, push, remote, stats, updater
 from . import wireless_reader
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -589,29 +589,32 @@ async def startup() -> None:
         threading.Thread(target=_confirm_update, daemon=True, name="update-guard").start()
     from . import power
     power.check_and_start()
+    threading.Thread(target=archive.settle, daemon=True, name="print-archive").start()
     if not MOCK:
         threading.Thread(target=_thumbs_backfill, daemon=True, name="print-pictures").start()
 
 
 def _thumbs_backfill() -> None:
-    """Pictures for prints recorded before PixxelSpool kept them (stats.save_thumb): their print files, as long as
-    they are still on the printer (any folder of its SD card), read once, and only while that printer is not
-    printing. Done for good once every printer was asked (a marker in the picture folder); a printer that was busy
-    or not reachable is asked again later."""
+    """Pictures, and with the print archive on the print files, of prints recorded before PixxelSpool kept them:
+    read from the printer once, as long as the files are still there (any folder of its SD card), and only while that
+    printer is not printing. A print's file is found by its name, else by a plate that used as much filament and
+    shares a word with the print's name. Done for good once every printer was asked (a marker in the picture
+    folder); a printer that was busy or not reachable is asked again later."""
+    import zipfile
     log = logging.getLogger("bambu")
-    done = stats.THUMBS / ".filled4"         # 4: all folders of the SD card, also by filament amount and words of the name
+    done = stats.THUMBS / ".filled5"         # 5: the files into the print archive too
     if done.exists():
         return
     time.sleep(90)                      # the printers connect first
     busy = lambda t: not t.snapshot() or bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause")
     for _ in range(12):                 # at most a few hours of attempts, then again at the next start
-        later = False
+        later, keep = False, archive.on()
         with db.session() as conn:
-            rows = [dict(r) for r in conn.execute("SELECT id, task, name, file, printer, grams, minutes FROM prints "
+            rows = [dict(r) for r in conn.execute("SELECT id, task, name, file, printer, grams, minutes, archive FROM prints "
                                                   "ORDER BY id DESC LIMIT 300")]
         first, todo = next(iter(_printers), ""), {}
         for r in rows:
-            if not stats.thumb_file(r) and (r.get("file") or r.get("name")):
+            if (r.get("file") or r.get("name")) and (not stats.thumb_file(r) or keep and not archive.path(r.get("archive"))):
                 pid = next((p for p in list(_printers) if bambu.name_of(p) == r.get("printer")), first if not r.get("printer") else "")
                 todo.setdefault(pid, []).append(r)
         for pid, rs in todo.items():
@@ -627,33 +630,17 @@ def _thumbs_backfill() -> None:
                 later = True
                 log.info("Print pictures, %s: %s", bambu.name_of(pid), e)
                 continue
-            got, missing, read = 0, [], {}
+            hits, missing = {}, []       # print id -> (path, plate; 0 = the plate the file was sliced for)
             for r in rs:
                 path = bambu.match_print_file(files, r.get("file"), r.get("name"))
-                if not path:
-                    missing.append(r.get("name") or r.get("file"))
-                    continue
-                if busy(t):
-                    later = True
-                    break
-                try:
-                    if path not in read:
-                        read[path] = bambu.print_file_pngs(cfg, path=path, plate=bambu.plate_of(r.get("name")))
-                        time.sleep(2)
-                    big, small = read[path]
-                    stats.save_thumb(r.get("task"), r.get("file"), big, small, print_id=r["id"])
-                    got += big is not None
-                except bambu.NotYet:
-                    missing.append(r.get("name") or r.get("file"))
-                except Exception as e:
-                    later = True
-                    log.info("Print picture of %s: %s", r.get("name"), e)
-            if missing:
-                log.debug("Print files on %s: %s", bambu.name_of(pid), " | ".join(files))
+                if path:
+                    hits[r["id"]] = (path, bambu.plate_of(r.get("name")))
+                else:
+                    missing.append(r)
             # no file of that name: a print's job name often is not its file's name. A plate that used as much
             # filament and shares a word with the name is that print's (every file read once)
-            rest = [r for r in rs if (r.get("name") or r.get("file")) in missing and (r.get("grams") or 0) >= 1]
-            plates, by_amount = {}, 0
+            rest = [r for r in missing if (r.get("grams") or 0) >= 1]
+            plates = {}
             for path in (files if rest else []):
                 if busy(t):
                     later = True
@@ -666,15 +653,44 @@ def _thumbs_backfill() -> None:
             for r in rest if plates else []:
                 hit = bambu.match_by_content(plates, r.get("name") or r.get("file"), r.get("grams"), r.get("minutes"))
                 if hit:
-                    pl = next(p for p in plates[hit[0]] if p["plate"] == hit[1])
-                    stats.save_thumb(r.get("task"), r.get("file"), *pl["png"], print_id=r["id"])
-                    got, by_amount = got + 1, by_amount + 1
-                    missing.remove(r.get("name") or r.get("file"))
-                    log.debug("Print picture of %s: %s plate %d (by amount)", r.get("name"), hit[0], hit[1])
-            if by_amount:
-                log.info("Print pictures, %s: %d of them by the amount of filament", bambu.name_of(pid), by_amount)
-            log.info("Print pictures, %s: %d of %d read (%d print files on the printer)%s", bambu.name_of(pid), got, len(rs),
-                     len(files), "; no file for: " + ", ".join(dict.fromkeys(missing)) if missing else "")
+                    hits[r["id"]] = hit
+                    missing.remove(r)
+                    log.debug("Print file of %s: %s plate %d (by amount)", r.get("name"), *hit)
+            # each file read once: the picture of the print's plate, the file into the archive
+            byid, got, kept = {r["id"]: r for r in rs}, 0, 0
+            for path in dict.fromkeys(p for p, _ in hits.values()):
+                if busy(t):
+                    later = True
+                    break
+                try:
+                    data = bambu.download_print_file(cfg, path=path)
+                    z = zipfile.ZipFile(data)
+                    m = bambu.model_name(cfg.get("serial") or "")
+                    sha = archive.keep(data, path, "Bambu Lab " + m if m else "") if keep else None
+                except bambu.NotYet:
+                    missing += [byid[i] for i, (p, _) in hits.items() if p == path]
+                    continue
+                except Exception as e:
+                    later = True
+                    log.info("Print file %s: %s", path, e)
+                    continue
+                for i, (p, plate) in hits.items():
+                    if p != path:
+                        continue
+                    r = byid[i]
+                    plate = plate if plate and "Metadata/plate_%d.png" % plate in z.namelist() else bambu.sliced_plate(z)
+                    if not stats.thumb_file(r):
+                        big, small = bambu.plate_pngs(z, plate)
+                        stats.save_thumb(r.get("task"), r.get("file"), big, small, print_id=r["id"])
+                        got += big is not None
+                    if sha:
+                        with db.session() as conn:
+                            conn.execute("UPDATE prints SET archive = ?, plate = ? WHERE id = ?", (sha, plate, r["id"]))
+                        kept += 1
+                time.sleep(2)
+            log.info("Print pictures, %s: %d pictures, %d print files kept, of %d prints (%d print files on the printer)%s",
+                     bambu.name_of(pid), got, kept, len(rs), len(files),
+                     "; no file for: " + ", ".join(dict.fromkeys(r.get("name") or r.get("file") for r in missing)) if missing else "")
         if not later:
             try:
                 stats.THUMBS.mkdir(parents=True, exist_ok=True)
@@ -1293,6 +1309,127 @@ def print_thumb(print_id: int, big: int = 0):
     if not p:
         return JSONResponse({"detail": "No picture"}, status_code=404)
     return FileResponse(p, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
+# ---------------------------------------------------------------- print archive (archive.py)
+
+@app.get("/api/archive")
+def archive_list():
+    return {"files": archive.listing(), **archive.usage(), "on": archive.on()}
+
+
+@app.delete("/api/archive")
+def archive_clear():
+    return {"removed": archive.clear()}
+
+
+def _archived(sha: str) -> dict:
+    m = archive.meta(sha)
+    if not m:
+        raise logic.InventoryError("The print file is no longer in the archive")
+    return m
+
+
+@app.get("/api/archive/{sha}/file")
+def archive_file(sha: str):
+    m = _archived(sha)
+    return FileResponse(archive.path(sha), media_type="application/octet-stream", filename=m["name"])
+
+
+@app.get("/api/archive/{sha}/thumb")
+def archive_thumb(sha: str, plate: int = 0, big: int = 0):
+    import zipfile
+    from fastapi.responses import Response
+    m, f = archive.meta(sha), archive.path(sha)
+    if not m or not f:
+        return JSONResponse({"detail": "No picture"}, status_code=404)
+    with zipfile.ZipFile(f) as z:
+        png = bambu.plate_pngs(z, plate or (m["plates"][0]["plate"] if m.get("plates") else 1))
+    data = png[0] if big or not png[1] else png[1]
+    if not data:
+        return JSONResponse({"detail": "No picture"}, status_code=404)
+    return Response(data, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.delete("/api/archive/{sha}")
+def archive_remove(sha: str):
+    _archived(sha)
+    return {"ok": archive.remove(sha)}
+
+
+def _model_fits(model: str, cfg: dict) -> bool:
+    """A print file is only printed on the printer model it was sliced for."""
+    norm = lambda s: str(s or "").lower().replace("bambu lab", "").strip()
+    return not norm(model) or norm(model) == norm(bambu.model_name(cfg.get("serial") or ""))
+
+
+@app.get("/api/archive/{sha}/plan")
+def archive_plan(sha: str):
+    """For "Print again": the file's plates, and per printer whether it can print it now (why not) with its loaded
+    slots and a slot for each filament of each plate."""
+    m = _archived(sha)
+    out = []
+    for pid in list(_printers):
+        cfg, t = bambu.get(pid) or {}, _printers.get(pid)
+        why = ""
+        if not _model_fits(m.get("model"), cfg):
+            why = "Sliced for another printer model"
+        elif not settings.load().get("lan_control"):
+            why = "Turn on advanced control in the options first"
+        elif not t or t.state.get("status") != "connected":
+            why = "Printer is not connected"
+        elif bambu.signed(t.snapshot().get("print") or {}) or t.state.get("locked"):
+            why = "The printer allows this only in LAN-only mode with developer mode"
+        elif bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):
+            why = "Not while the printer is printing"
+        slots = []
+        if t and not why:
+            for x in bambu.ha_trays(t.snapshot(), bambu.model_name(cfg.get("serial") or "")):
+                if x.get("type") and x["type"] != "Empty":
+                    slots.append({"gid": int(x["entity"].split(":", 1)[1]), "name": x["name"], "type": x["type"],
+                                  "color": x["color"], "label": x.get("label") or ""})
+        out.append({"id": pid, "name": bambu.name_of(pid), "model": bambu.model_name(cfg.get("serial") or ""), "why": why,
+                    "slots": slots, "pick": {p["plate"]: archive.suggest(p["filaments"], slots) for p in m.get("plates") or []} if slots else {}})
+    return {**m, "printers": out}
+
+
+@app.post("/api/archive/{sha}/print")
+def archive_print(sha: str, payload: dict = Body(...)):
+    """Print an archived file again: {printer, plate, slots: {filament id: slot gid}, bed_leveling, timelapse}.
+    The file goes onto the printer's SD card first (unless it is there already)."""
+    m = _archived(sha)
+    if payload.get("printer") not in _printers:
+        raise logic.InventoryError("Printer is not connected")
+    t = _ctl_printer(payload)
+    cfg = bambu.get(t.pid) or {}
+    if not _model_fits(m.get("model"), cfg):
+        raise logic.InventoryError("Sliced for another printer model")
+    pl = next((p for p in m.get("plates") or [] if p["plate"] == int(payload.get("plate") or 0)), None)
+    if not pl:
+        raise logic.InventoryError("This plate is not in the print file")
+    have = {int(x["entity"].split(":", 1)[1]) for x in bambu.ha_trays(t.snapshot(), bambu.model_name(cfg.get("serial") or ""))
+            if x.get("type") and x["type"] != "Empty"}
+    try:
+        picked = {int(k): int(v) for k, v in (payload.get("slots") or {}).items() if v not in (None, "")}
+    except (TypeError, ValueError):
+        picked = {}
+    if any(picked.get(fe["id"]) not in have for fe in pl["filaments"]):
+        raise logic.InventoryError("Choose a loaded slot for every filament")
+    m1, m2 = archive.mapping(m.get("filaments") or 0, {fe["id"]: picked[fe["id"]] for fe in pl["filaments"]})
+    try:
+        remote = bambu.upload_print_file(cfg, archive.path(sha), m["name"], sha[:6])
+    except Exception as e:
+        logging.getLogger("bambu").warning("Print file %s not sent to the printer: %s", m["name"], e)
+        raise logic.InventoryError("The print file could not be sent to the printer")
+    base = remote.rsplit("/", 1)[-1]
+    name = base[:-len(".gcode.3mf")] if base.lower().endswith(".gcode.3mf") else base.rsplit(".", 1)[0]
+    r = t.start_print(remote, name, pl["plate"], m1, m2, payload.get("bed_leveling") is not False, bool(payload.get("timelapse")))
+    if not r["ok"]:
+        logging.getLogger("bambu").info("Printer refused to print %s: %s", remote, r["reason"])
+        raise logic.InventoryError("The printer allows this only in LAN-only mode with developer mode" if r.get("locked")
+                                   else "The printer refused the command")
+    archive.touch(sha)
+    return {"ok": True}
 
 
 @app.get("/api/prints/trash")
@@ -2369,6 +2506,8 @@ def put_settings(payload: dict = Body(...)):
     if bool(cur.get("ams_frees")) != bool(old.get("ams_frees")):
         with db.session() as conn:
             freed = logic.ams_frees_switched(conn, bool(cur.get("ams_frees")))
+    if any(cur.get(k) != old.get(k) for k in ("archive_gb", "archive_backup")):
+        threading.Thread(target=archive.settle, daemon=True, name="print-archive").start()
     if cur.get("log_detail") != old.get("log_detail"):
         logs.set_detail(bool(cur.get("log_detail")))
         logging.getLogger("logs").info("Detailed log %s", "on" if cur.get("log_detail") else "off")

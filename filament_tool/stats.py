@@ -210,6 +210,7 @@ def prints_of(conn: sqlite3.Connection, month: str, printer: str = "") -> list:
             p["detail"] = _named(conn, json.loads(r["detail"] or "[]"))
         except ValueError:
             p["detail"] = []
+        p.update(_archived(dict(r)))
         out.append(p)
     return out
 
@@ -358,6 +359,13 @@ def thumb_file(row: dict, small: bool = True):
     return None
 
 
+def _archived(row: dict) -> dict:
+    """The print's file in the print archive (its id, the plate printed), if it is still there."""
+    from . import archive
+    sha = row.get("archive")
+    return {"archive": sha if sha and archive.path(sha) else None, "plate": row.get("plate")}
+
+
 def _months(n: int = 12) -> list:
     d = date.today().replace(day=1)
     out = []
@@ -451,6 +459,7 @@ def overview(conn: sqlite3.Connection, frm: str = "", to: str = "", printer: str
         except ValueError:
             p["detail"] = []
         p["thumb"] = thumb_file(p) is not None
+        p.update(_archived(p))
         prints.append(p)
     tot = conn.execute("SELECT COUNT(*) AS n, COALESCE(SUM(grams), 0) AS g, SUM(cost) AS c, "
                        "SUM(CASE WHEN state = 'finish' THEN 1 ELSE 0 END) AS ok FROM prints WHERE ts >= ? AND ts <= ?" + w, (lo, hi, *a)).fetchone()

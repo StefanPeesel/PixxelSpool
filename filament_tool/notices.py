@@ -259,12 +259,24 @@ class Watcher(threading.Thread):
                 new = stats.record_print(conn, key, name, state, rows, progress, bambu.name_of(pid), note,
                                          raw, jobnames.get(raw).get("project", ""),
                                          getattr(self.get_printers().get(pid), "total_min", None))
+            if new:
+                self._link_archive(self.get_printers().get(pid), task.split("@", 1)[0] if task.startswith("local:") else task, key)
             if new and note in ("file", "copy"):
                 # with the spools of this print: one put in or assigned after it has nothing to do with it
                 threading.Thread(target=self._late, args=(pid, task, key, name, end, seats),
                                  daemon=True, name="late-print-file").start()
         except Exception as e:
             log.warning("Print not recorded for statistics: %s", e)
+
+    @staticmethod
+    def _link_archive(thread, task: str, key: str) -> None:
+        """The recorded print (key) gets its file in the print archive, if the printer kept that of this job."""
+        from . import archive
+        arc = getattr(thread, "archived", None) or {}
+        if arc.get("sha") and arc.get("task") == task:
+            with db.session() as conn:
+                conn.execute("UPDATE prints SET archive = ?, plate = ? WHERE task = ?", (arc["sha"], arc["plate"], key))
+            archive.touch(arc["sha"])
 
     def _late(self, pid: str, task: str, key: str, name: str, end: float, seats: dict) -> None:
         """A print recorded without amounts (or with those of an earlier print): read its file once more now that the
@@ -277,6 +289,7 @@ class Watcher(threading.Thread):
                 b = self.get_printers().get(pid)
                 if not b or not b.read_late(raw_task):
                     continue
+                self._link_archive(b, raw_task, key)
                 jv = self.get_job(pid) or {}
                 rows = self._shares([{"slot": r.get("slot"), "spool_id": None, "grams": r.get("need_g")} for r in jv.get("rows") or []], end, seats)
                 if rows and (jv.get("task") or raw_task) == raw_task:

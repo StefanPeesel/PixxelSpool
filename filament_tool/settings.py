@@ -73,6 +73,9 @@ DEFAULTS = {
     "show_ext": True,
     "lan_control": False,     # advanced control of printers in LAN-only mode with developer mode (re-read AMS slots …)         # external spool holders in the printer card (a spool assigned there shows anyway)
     "job_done_h": 12,         # printer card: hide a finished/cancelled print after this many hours (0 = until the next print)
+    "archive": True,          # keep the print files of prints, to print them again or download them (archive.py)
+    "archive_gb": 5,          # room for them; the files printed longest ago go first
+    "archive_backup": False,  # Home Assistant app: the print files also go into Home Assistant's backups
     "update_channel": "off",  # "off" = stable only, "beta" = also beta and rc, "alpha" = also alpha
     "pre_auto": False,        # the channel was set once automatically because a pre-release is installed
     "auto_security": True,    # Pi: install security releases by itself (daily check, rollback if it does not start)
@@ -639,7 +642,7 @@ def save(patch: dict) -> dict:
             cur["ams_view"] = patch["ams_view"]
         if patch.get("update_channel") in ("off", "beta", "alpha"):
             cur["update_channel"] = patch["update_channel"]
-        for k in ("show_ext", "lan_control", "ha_on", "update_check", "auto_security", "dry_on", "ams_hum_on", "min_notice", "room_notice", "log_detail", "show_discontinued", "hms_quiet", "fit_warn", "space_warn", "show_reach", "ams_frees", "ask_empty"):
+        for k in ("show_ext", "lan_control", "ha_on", "update_check", "auto_security", "dry_on", "ams_hum_on", "min_notice", "room_notice", "log_detail", "show_discontinued", "hms_quiet", "fit_warn", "space_warn", "show_reach", "ams_frees", "ask_empty", "archive", "archive_backup"):
             if k in patch:
                 cur[k] = bool(patch[k])
         if isinstance(patch.get("bulk"), dict):
@@ -686,6 +689,8 @@ def save(patch: dict) -> dict:
                            "co2_max": _clamp(r.get("co2_max"), 400, 5000, 1000), "pm25_max": _clamp(r.get("pm25_max"), 1, 500, 25)}
         if str(patch.get("job_done_h")) in ("0", "1", "3", "6", "12", "24"):
             cur["job_done_h"] = int(patch["job_done_h"])
+        if str(patch.get("archive_gb")) in ("1", "2", "5", "10", "20", "50"):
+            cur["archive_gb"] = int(patch["archive_gb"])
         if patch.get("camera") in ("off", "eco", "smooth", "max"):
             cur["camera"] = patch["camera"]
         if patch.get("lang") in LANGS:

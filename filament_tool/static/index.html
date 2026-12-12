@@ -256,6 +256,14 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
             <div class="optrow"><span>Also show notes without a description<small class="ohint">Codes Bambu Lab sends without any text, mostly harmless. They appear as a grey line in the printer card.</small></span><label class="tgl"><input type="checkbox" role="switch" id="hmsquiet" aria-label="Also show notes without a description"><span class="tglui" aria-hidden="true"></span></label></div>
           </div>
         </section>
+        <section>
+          <h4>Print archive</h4>
+          <div class="optcard">
+            <div class="optrow"><span>Keep print files<small class="ohint">To print them again or open them in Bambu Studio. Printing again needs the advanced control (LAN mode).</small></span><label class="tgl"><input type="checkbox" role="switch" id="arcon" aria-label="Keep print files"><span class="tglui" aria-hidden="true"></span></label></div>
+            <div class="optrow"><span>Room for print files<small class="ohint" id="arcuse"></small></span><select id="arcgb"><option value="1">1 GB</option><option value="2">2 GB</option><option value="5">5 GB</option><option value="10">10 GB</option><option value="20">20 GB</option><option value="50">50 GB</option></select></div>
+            <div class="optrow" id="arcbakrow"><span>In Home Assistant backups<small class="ohint">Makes every backup bigger by the print files.</small></span><label class="tgl"><input type="checkbox" role="switch" id="arcbak" aria-label="In Home Assistant backups"><span class="tglui" aria-hidden="true"></span></label></div>
+          </div>
+        </section>
         <section id="camopt">
           <h4>Camera</h4>
           <div class="optcard">
@@ -538,6 +546,13 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
         <div class="imgwrap" id="imgwrap" hidden><canvas id="imgcv"></canvas></div>
         <ol id="imgpoints" class="imgpoints"></ol>
       </div>
+    </div>
+    <div class="tool" id="arctool">
+      <h3>Print archive</h3>
+      <p class="sub">The files of your prints: print them again or open them in Bambu Studio.</p>
+      <ul id="arclist" class="shop prints"></ul>
+      <p class="sub" id="arcnote"></p>
+      <div class="actions"><button class="small" id="arcclear">Empty archive</button></div>
     </div>
   </section>
   <section id="statsview" hidden>
