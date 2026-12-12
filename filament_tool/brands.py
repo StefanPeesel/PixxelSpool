@@ -266,7 +266,7 @@ def set_delivery_refill(conn: sqlite3.Connection, day: str, line_id: int, was: b
 
 def set_spool_price(conn: sqlite3.Connection, spool_id: int, price) -> dict:
     get_spool(conn, spool_id)
-    conn.execute("UPDATE spools SET price = ? WHERE id = ?", (_price(price), spool_id))
+    conn.execute("UPDATE spools SET price = ?, price_own = 1 WHERE id = ?", (_price(price), spool_id))
     return get_spool(conn, spool_id)
 
 

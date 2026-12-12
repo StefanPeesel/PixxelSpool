@@ -2888,7 +2888,7 @@ aside#panel details.serial { margin: -4px 0 4px; }
 .dlist details.dserial > summary .dlab { color: var(--quiet); }
 .dlist details.dserial > summary .chev { transition: transform .15s; }
 .dlist details.dserial[open] > summary .chev { transform: rotate(90deg); }
-.dlist details.dserial > code { display: block; padding: 0 12px 10px; text-align: right; font-size: 13px; overflow-wrap: anywhere; color: var(--ink); }
+.dlist details.dserial > code { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 0 12px 10px; font-size: 12.5px; color: var(--quiet); letter-spacing: .04em; user-select: all; -webkit-user-select: all; }
 /* a date in the card: tap = date <-> "… days ago" for all dates */
 .dlist .dage { cursor: pointer; border-radius: 4px; }
 .dlist .dage:hover { color: var(--accent); }
@@ -3724,3 +3724,18 @@ body.tidyprev .slot.kept { filter: saturate(.85); }
 /* the spool number: a short explanation on hover */
 .spno { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
 .askdlg .dlglist { margin: 6px 0 10px; padding-left: 20px; display: grid; gap: 4px; text-align: left; }
+.penpad { display: inline-block; width: 22px; margin-left: 6px; vertical-align: -3px; }
+.dlg.stack .actions [data-dc] { margin-top: 8px; }
+.dlgnote.warnnote { color: var(--warn); }
+.contico { width: 13px; height: 13px; flex: none; }
+.slot .contico { position: absolute; top: 5px; right: 6px; opacity: .85; z-index: 1; }
+.slot.haslock .contico { right: 21px; }
+.slot.unscanned .contico { right: 16px; }
+.slot.unscanned.haslock .contico { right: 31px; }
+.drow .contico { vertical-align: -2px; margin-right: 5px; opacity: .8; }
+@media (max-width: 700px) {
+  #cabs .slot .contico { top: auto; bottom: 3px; right: 4px; width: 10px; height: 10px; }
+  #cabs .slot.haslock .contico { right: 15px; }
+  #cabs .slot.hascont .nm { padding-right: 12px; }
+  #cabs .slot.hascont.haslock .nm { padding-right: 24px; }
+}

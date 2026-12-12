@@ -818,6 +818,8 @@ const fmtTime = (d) => d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 function daysSince(d) { const t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((t - d) / 864e5); }
 // a small pencil instead of the word "change" after a value: keeps the row on one line
+// in a list where other rows have a pencil, a row without one keeps its room, so the values stand flush
+const PEN_PAD = `<span class="penpad" aria-hidden="true"></span>`;
 const penBtn = (attr) => `<button type="button" class="penbtn" ${attr} aria-label="${esc(T("change"))}" title="${esc(T("change"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z"/><path d="m14.5 7.5 3 3"/></svg></button>`;
 // rows marked "fit" stay on one line: where the column is too narrow the text gets a little smaller (down to 12 px),
 // and if that is not enough, "· 14 days ago" steps aside (it stays in the tooltip); date and pencil always show
@@ -868,6 +870,12 @@ function ageVal(v) {
 // B/F: cans, boxes and vacuum bags (Options › Set up storage) and the drying clock of a spool
 const CONTS = () => SET().containers || [];
 const contKind = (k) => L(k === "vacuum" ? "Vacuum bag" : k === "box" ? "Dry box" : "Can");
+// small pictures: a can (cylinder), a dry box (box with a drop) and a vacuum bag (pouch with its seal)
+const CONT_SVG = { can: '<ellipse cx="12" cy="6" rx="6.5" ry="2.5"/><path d="M5.5 6v12c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5V6"/>',
+  box: '<rect x="3.5" y="9" width="17" height="11" rx="2"/><path d="M2.5 5.5h19v3.5h-19z"/><path d="M12 11.8c-1.5 1.9-2.2 3-2.2 3.9a2.2 2.2 0 0 0 4.4 0c0-.9-.7-2-2.2-3.9z"/>',
+  vacuum: '<path d="M5.5 3.5h13l-1.2 17h-10.6z"/><path d="M5.8 7.5h12.4"/><path d="M9.5 12.5l2.5 2 2.5-2"/>' };
+const contIco = (c) => c ? `<svg class="contico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CONT_SVG[c.kind] || CONT_SVG.can}</svg>` : "";
+const contOf = (sp) => sp.container ? CONTS().find((x) => x.id === sp.container) : null;
 const contName = (c) => c ? (c.name || contKind(c.kind)) : L("open");
 const DRY_WHY = { open: "counts normally", humid: "counts normally (humidity above the limit)", dry_place: "counts half as fast (dry place)",
   container: "counts half as fast (in a container without desiccant)", sensor: "paused (humidity below the limit)",
@@ -876,15 +884,15 @@ const dryRows = (s) => {
   if (s.status === "empty") return [];
   const c = CONTS().find((x) => x.id === s.container), d = s.dry_clock;
   return [
-    CONTS().length || s.container ? detRow(L("Lies in"), esc(contName(c)) + penBtn('data-act="container"'), { fit: true }) : "",
+    CONTS().length || s.container ? detRow(L("Lies in"), contIco(c) + esc(contName(c)) + penBtn('data-act="container"'), { fit: true }) : "",
     d && d.days != null && SET().dry_on !== false ? detRow(L("Until drying"), `<span>${esc(L("{0} of {1} days", Math.floor(d.days), d.limit))}${d.why === "open" ? "" : `<small class="sub drywhy">${esc(L(DRY_WHY[d.why] || "counts normally"))}</small>`}</span>`) : "",
   ];
 };
 const ageRows = (s) => [
-  detRow(T("produced"), ageVal(s.production), { fit: true }),
+  detRow(T("produced"), ageVal(s.production) + PEN_PAD, { fit: true }),
   detRow(T("received"), ageVal(s.received_at) + penBtn('data-edit="received_at"'), { fit: true }),
   detRow(T("opened"), (s.opened_at ? ageVal(s.opened_at) : T("notOpened")) + penBtn('data-edit="opened_at"'), { fit: true }),
-  s.last_used ? detRow(L("Last used"), ageVal(s.last_used), { fit: true }) : "",
+  s.last_used ? detRow(L("Last used"), ageVal(s.last_used) + PEN_PAD, { fit: true }) : "",
 ];
 function dateEditBox(s) {
   return `${panel.dateEdit ? `<div class="dateedit"><b>${L(panel.dateEdit.field === "opened_at" ? "Opened on" : "Received on")}</b>
@@ -2822,7 +2830,18 @@ async function tidyStart(cab = SORT.cab || "") {
   const grp = (name, cols) => `<span class="thgrp"><small>${esc(name)}</small><span>${cols.map(([c, t]) => `<i style="background:${c}${t ? `;color:${textOn(c)}` : ""}">${t || ""}</i>`).join("")}</span></span>`;
   const dots = (...g) => `<span class="thdots" aria-hidden="true">${g.join("")}</span>`;
   const legend = `<span class="thleg" aria-hidden="true"><i>B</i> Basic <i>M</i> Matte <i>S</i> Silk</span>`;
+  const live = () => {
+    // the lines and materials really in the chosen storage, in their order there, for the two cards
+    const lines = new Map(), mats = [];
+    for (const x of inCab(st.cab)) {
+      if (!lines.has(x.line)) lines.set(x.line, []);
+      const h = (x.hex || "").slice(0, 7); if (h && lines.get(x.line).length < 7 && !lines.get(x.line).includes(h)) lines.get(x.line).push(h);
+      const m = matOf(x.line); if (m && !mats.includes(m)) mats.push(m);
+    }
+    return { lines: [...lines].slice(0, 3), mats: mats.slice(0, 3) };
+  };
   const draw = () => {
+    const lv = live(), then = ", " + L("then") + " ";
     // the looks counted: what is in the storage, and what comes in from the reserve when that is switched on
     const spools = [...inCab(st.cab), ...(st.res ? allSpools().filter((x) => waitHome[x.id] && (!st.cab || waitHome[x.id] === st.cab)) : [])], looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
     const manual = spools.filter((x) => x.manual_place).length;
@@ -2831,13 +2850,13 @@ async function tidyStart(cab = SORT.cab || "") {
         `<button type="button" data-thcab="${esc(k)}" class="${st.cab === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}
       <h4>${L("Order by")}</h4>
       <div class="thcards">
-        <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${dots(grp("PLA Basic", [["#f4f4f4"], ["#f2c200"], ["#f07a1a"], ["#e03030"], ["#2fa84f"], ["#2b6fd6"], ["#111111"]]),
+        <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${lv.lines.length ? dots(...lv.lines.map(([n, h]) => grp(n, h.map((c) => [c])))) : dots(grp("PLA Basic", [["#f4f4f4"], ["#f2c200"], ["#f07a1a"], ["#e03030"], ["#2fa84f"], ["#2b6fd6"], ["#111111"]]),
           grp("PLA Matte", [["#e8e2d6"], ["#c8102e"], ["#4a6b3a"], ["#3a4f7a"], ["#2b2b2b"]]), grp("PLA Silk", [["#d4af37"], ["#b8b8c0"], ["#e07aa0"]]))}
-          <b>${L("Line by line")}</b><span class="sub">${L("PLA Basic, then PLA Matte, then Silk+ … in each line the colors.")}</span></button>
+          <b>${L("Line by line")}</b><span class="sub">${lv.lines.length ? esc(L("{0} … in each line the colors.", lv.lines.map((x) => x[0]).join(then))) : L("PLA Basic, then PLA Matte, then Silk+ … in each line the colors.")}</span></button>
         <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${dots(grp(L("White"), [["#f4f4f4", "B"], ["#e8e2d6", "M"], ["#ecebe6", "S"]]), grp(L("Yellow"), [["#f2c200", "B"], ["#e8c84a", "M"]]),
           grp(L("Red"), [["#e03030", "B"], ["#c8102e", "M"], ["#d4304a", "S"]]), grp(L("Green"), [["#2fa84f", "B"], ["#4a6b3a", "M"]]),
           grp(L("Blue"), [["#2b6fd6", "B"], ["#3a4f7a", "M"], ["#3d6cc0", "S"]]), grp(L("Black"), [["#111111", "B"], ["#2b2b2b", "M"]]))}${legend}
-          <b>${L("By color across the lines")}</b><span class="sub">${L("All reds together, whether Basic, Matte or Silk. Each material on its own: PLA, then PETG …")}</span></button>
+          <b>${L("By color across the lines")}</b><span class="sub">${lv.mats.length ? esc(L("All reds together, whether Basic, Matte or Silk. Each material on its own: {0} …", lv.mats.join(then))) : L("All reds together, whether Basic, Matte or Silk. Each material on its own: PLA, then PETG …")}</span></button>
       </div>
       ${st.by === "color" && looks.length ? `<h4>${withI(L("As a block of their own"), ihelp(L("Example with Translucent chosen: first all plain PLA colors from white to purple, then all PLA Translucent colors from white to purple. Not chosen: Translucent Red stands with the reds, next to Basic Red and Matte Red. Choose the looks you look for as a group in the storage.")))}</h4><p class="sub">${L("The chosen ones stand together after the plain colors of their material, the others go in among the colors.")}</p>
         <div class="thlooks">${looks.map(([k, t, n]) => `<button type="button" class="chipbtn${st.groups.has(k) ? " on" : ""}" data-thlook="${k}" aria-pressed="${st.groups.has(k)}">${st.groups.has(k) ? "✓ " : ""}${esc(t)} <span class="sub">${n}</span></button>`).join("")}</div>` : ""}
@@ -3103,12 +3122,12 @@ function slotHtml(sl) {
   if (!sp) return `<div class="slot free${SORT.on && sortTouched().has(sl.id) ? " sorted" : ""}" data-slot="${sl.id}"><span class="id">${sl.id}</span><span class="nm"></span></div>`;
   const cls = ["slot", SORT.on && sortTouched().has(sl.id) ? "sorted" : "", SORT.sel === sp.id ? "picked" : "",
     SORT.target && ((SORT.hold || []).includes(sp.id) || SORT.pin?.[sp.id]) ? "pinned" : SORT.target && SORT.how?.keep && sp.manual_place && (!SORT.cab || sl.cabinet === SORT.cab) ? "kept" : "", sp.status === "in_use" ? "inuse" : "", sp.tray_uid ? "" : "unscanned",
-locked ? "haslock" : "", sp.ams_slot ? "ams" : "", sp.needs_return ? "toreturn" : "", sp.is_refill ? "refill" : ""].join(" ");
+locked ? "haslock" : "", contOf(sp) ? "hascont" : "", sp.ams_slot ? "ams" : "", sp.needs_return ? "toreturn" : "", sp.is_refill ? "refill" : ""].join(" ");
   const style = sp.hex ? `${swBg(sp)};color:${textOn(sp.hex)}` : "";
   // a spool on the external holder is marked "Ext." instead of "AMS"
   return `<div class="${cls}" style="${style}" data-slot="${sl.id}" data-spool="${sp.id}"${SORT.on && DRAG.matches ? ' draggable="true"' : ""}${sp.ams_slot ? ` data-ams="${/^AMS /.test(sp.ams_slot) ? "AMS" : esc(L("Ext."))}"` : ""}
-    title="${title(sp)} (${esc(sp.bambu_no ?? "–")}) · ${STATUS[sp.status]}${sp.ams_slot ? " · " + esc(amsBadge(sp)) : ""}${sp.needs_return ? " · " + T("toReturn") : ""}${sp.is_refill ? " · " + L("Refill (no spool)") : ""}${k ? " · " + esc(L("locked for {0}", lockName(k))) : ""}">
-    ${sp.is_refill ? `<span class="hatch"></span>` : ""}${locked ? LOCK_ICO : ""}<span class="id">${sl.id}</span><span class="no">${esc(sp.bambu_no ?? "")}</span>
+    title="${title(sp)} (${esc(sp.bambu_no ?? "–")}) · ${STATUS[sp.status]}${sp.ams_slot ? " · " + esc(amsBadge(sp)) : ""}${sp.needs_return ? " · " + T("toReturn") : ""}${sp.is_refill ? " · " + L("Refill (no spool)") : ""}${k ? " · " + esc(L("locked for {0}", lockName(k))) : ""}${contOf(sp) ? " · " + esc(L("lies in {0}", contName(contOf(sp)))) : ""}">
+    ${sp.is_refill ? `<span class="hatch"></span>` : ""}${locked ? LOCK_ICO : ""}${contIco(contOf(sp))}<span class="id">${sl.id}</span><span class="no">${esc(sp.bambu_no ?? "")}</span>
     ${matTag(sp.line)}<span class="nm">${esc(cname(sp))}</span></div>`;
 }
 // collapsed cabinets (and the shelf with the spare spools), remembered per device
@@ -3795,6 +3814,8 @@ function restOf(s) {
 function priceEditBox(s) {
   return panel?.priceEdit ? `<div class="dateedit"><b>${L("Price of this spool")}</b>
       <div class="pricefield"><input id="pricein" inputmode="decimal" data-money value="${esc(panel.priceEdit.value)}" placeholder="${esc(s.line_price != null ? L("Line: {0}", money(s.line_price)) : L("e.g. 19.99"))}" autocomplete="off"><span class="cur">${esc(CUR())}</span></div>
+      ${s.price != null && s.order_id && !s.price_own ? `<p class="sub">${esc(L("Taken from your order {0}.", s.order_id))}</p>`
+        : s.price == null && s.line_price != null ? `<p class="sub">${esc(L("Shown so far: the list price of {0}.", s.line))}</p>` : ""}
       ${s.price != null ? `<button class="linkbtn" id="priceline">${L("Use the line price")}</button>` : ""}
       <div class="actions"><button class="small" id="pricecancel">${L("Cancel")}</button><button class="small primary" id="pricesave1">${L("Save")}</button></div></div>` : "";
 }
@@ -3804,7 +3825,7 @@ function factRows(s) {
   return [
     reach ? detRow(L("Lasts"), `<span>${esc(reach)} <span class="sub" title="${esc(L("All spools of this color, at your usage of the last {0} days", insights.usage.rate_days))}">(${esc(L("this color"))})</span></span>`) : "",
     s.measured_at && r.wnet != null ? detRow(L("Weighed"), `<span>${fmtW(r.wnet)} · ${ageVal(s.measured_at)}</span>`) : "",
-    detRow(L("Price"), price != null ? money(price) + (s.price == null ? ` <span class="sub">(${L("estimate")})</span>` : "") : `<span class="sub">${L("not set")}</span>`, { fit: true, mark: "pen", attr: 'data-act="price"' }),
+    detRow(L("Price"), price != null ? money(price) + (s.price == null ? ` <span class="sub" title="${esc(L("Price of the line, set for all its colors. Tap to enter what this spool cost."))}">(${L("list price")})</span>` : "") : `<span class="sub">${L("not set")}</span>`, { fit: true, mark: "pen", attr: 'data-act="price"' }),
     detRow(L("Minimum stock"), minStock(s.product_id) ? esc(Lp(minStock(s.product_id), "{0} spool", "{0} spools")) : `<span class="sub">${L("none")}</span>`, { fit: true, mark: "pen", attr: 'data-act="minstock"' }),
   ];
 }
@@ -3818,7 +3839,7 @@ function infoRows(s, t) {
     t ? detRow(T("nozzle"), `${fmtT(t.hotend_min_c, t.hotend_max_c)}${t.bed_temp_c ? ` · ${T("bed")} ${fmtT(t.bed_temp_c)}` : ""}`) : "",
     t ? detRow(T("drying"), `${fmtT(t.drying_temp_c)}, ${esc(t.drying_time_h)} h`) : s.dry_temp ? detRow(L("Drying"), `${fmtT(s.dry_temp)}${s.dry_hours ? ", " + esc(s.dry_hours) + " h" : ""}`) : "",
     detRow(L("This color"), n ? esc(Lp(n, "{0} spool", "{0} spools")) : "", { mark: "chev", attr: 'data-act="color"' }),
-    uid ? `<details class="drow dserial"><summary><span class="dlab">${T("serial")}</span>${CHEV}</summary><code>${esc(uid)}</code></details>` : "",
+    uid ? `<details class="drow dserial"><summary><span class="dlab">${T("serial")}</span>${CHEV}</summary><code>${String(uid).match(/.{1,8}/g).map((g) => `<span>${esc(g)}</span>`).join("")}</code></details>` : "",
   ];
 }
 // #177: a spool in the back row with another spool in front of it
@@ -3897,12 +3918,13 @@ function renderSpool(el, p) {
   const markEmpty = canEmpty ? `<button class="danger" data-act="empty">${L("Mark as empty")}</button>` : "";
   const markEmptyShort = canEmpty ? `<button class="danger" data-act="empty" title="${esc(L("Mark as empty"))}">${T("markEmpty")}</button>` : "";   // next to the main button: just "Empty"
   const move = `<button data-act="move">${T("move")}</button>`;
+  let moveMain = false;
   const main = [], more = [];
   // #85: the AMS says it is empty -> checking it out is the main step, putting it back stays possible
   if (used) { main.push(`<button class="primary danger" data-act="empty">${L("Empty – remove")}</button>`, `<button data-act="return">${T("ret")}</button>`); more.push(move); }
   else if (s.status === "in_use") { main.push(`<button class="primary" data-act="return">${T("ret")}</button>`, markEmptyShort); more.push(move, live); }
   else if (empty) main.push(`<button class="primary" data-act="return">${T("restore")}</button>`);
-  else { main.push(move.replace("<button", '<button class="primary"'), live); more.push(markEmpty); }
+  else { main.push(move.replace("<button", '<button class="primary"'), live); more.push(markEmpty); moveMain = true; }
   const lock = !empty && s.in_cabinet ? slotById(s.slot_id)?.lock : null;
   if (!empty && s.in_cabinet) more.push(`<button data-act="lock" title="${esc(L("Keeps the slot for this color, even when the spool is empty"))}">${L(lock ? "Change slot lock" : "Lock slot")}</button>`);
   if (!empty && s.in_cabinet) more.push(`<button data-act="reserve" title="${L("Moves to the reserve, frees the fixed slot")}">${L("Move to reserve")}</button>`);
@@ -3918,7 +3940,7 @@ function renderSpool(el, p) {
   const other = LANG === "de" ? s.name_en : s.name_de;
   // tiles: where it belongs (tap = move) and what is left (tap = weigh)
   const placeFoot = s.ams_slot ? esc(amsBadge(s)) : empty ? "" : s.in_cabinet ? T("cabinet") : s.slot_id ? T("overflow") : "";
-  const tPlace = detTile(L("Place"), empty ? T("empty") : (lock ? LOCK_ICO : "") + esc(s.slot_id ?? "–"), { foot: lock && !s.ams_slot ? `<span title="${esc(L("locked for {0}", lockName(lock)))}">${esc(L("Locked"))}</span>` : placeFoot, ...(empty ? {} : { attr: 'data-act="move"', mark: "pen" }), cls: "dplace" });
+  const tPlace = detTile(L("Place"), empty ? T("empty") : (lock ? LOCK_ICO : "") + esc(s.slot_id ?? "–"), { foot: lock && !s.ams_slot ? `<span title="${esc(L("locked for {0}", lockName(lock)))}">${esc(L("Locked"))}</span>` : placeFoot, ...(empty || moveMain ? {} : { attr: 'data-act="move"', mark: "pen" }), cls: "dplace" });
   const canWeigh = !empty && !s.is_refill;
   const tRest = detTile(L("Remaining"), empty ? fmtW(0) : r.g != null ? `<span class="restnow ${remainCls(r.pct)}">${gkg(r.g)}</span>` : "–",
     { foot: empty ? "" : r.pct != null ? `<span title="${esc(L("Full spool: {0}", gkg(r.full)))}">${r.pct} %</span><span class="dbar"><i class="${remainCls(r.pct)}" style="width:${r.pct}%"></i></span>` : esc(L("unknown")),
@@ -4052,24 +4074,14 @@ async function spoolAction(s, act, sure = false) {
     if (act === "weigh") {
       const tare = s.spool_g ?? SET().spool_g_default ?? 250, net = s.weight_g || s.net_g || 1000;
       const noTare = !!s.brand && s.spool_g == null;   // other brands: the empty weight is only known if the user entered it
-      const msg = () => `<div class="weigh"><p>${L("Put the spool on the scale and enter the weight.")}</p>
-        <div class="inline"><input id="wgross" type="number" inputmode="numeric" min="0" max="20000" placeholder="${esc(WUNIT() === "oz" ? "22.6" : L("e.g. 640"))}"> ${WSYM()}</div>
-        <div class="actions"><button class="primary" id="wsave">${L("Apply")}</button><button id="wcancel">${L("Cancel")}</button></div>
-        <p class="sub">${L("The empty spool weight is subtracted: {0} g. Full spool: {1} g of filament.", tare, net)}</p>
-        ${noTare ? `<div class="msg warnmsg">${esc(L("No empty spool weight is set for {0}, so {1} g is assumed. The result can be off by quite a bit.", s.line, tare))}
-          <div class="actions"><button class="small" id="wtare">${L("Enter empty spool weight")}</button></div></div>` : ""}</div>`;
-      const after = () => {
-        const inp = $("#wgross"); if (!inp) return; inp.focus();
-        const go = async () => {
-          try { const r = await api(`api/spools/${s.id}/weigh`, { method: "POST", body: { gross_g: outW(inp.value) ?? "" } });
-            await refresh(); showSpool(r.spool, null, () => esc(L("Weighed: {0} g left ({1} %).", r.rest_g, r.pct))); }
-          catch (e) { toast(tr(e.message)); }
-        };
-        $("#wsave").onclick = go; inp.onkeydown = (e) => { if (e.key === "Enter") go(); };
-        $("#wcancel").onclick = () => showSpool(s);
-        if ($("#wtare")) $("#wtare").onclick = () => editBrandLine(s.line_id);
-      };
-      panel = { kind: "spool", spool: s, msg, after }; render();
+      const v = await ask(`${esc(L("Put the spool on the scale and enter the weight."))}<span class="dlgnote">${esc(L("The empty spool weight is subtracted: {0} g. Full spool: {1} g of filament.", tare, net))}</span>
+        ${noTare ? `<span class="dlgnote warnnote">${esc(L("No empty spool weight is set for {0}, so {1} g is assumed. The result can be off by quite a bit.", s.line, tare))}</span>` : ""}`,
+        { title: `${s.line} ${cname(s)}`, html: true, ok: L("Apply"), input: { type: "number", inputmode: "numeric", placeholder: WUNIT() === "oz" ? "22.6" : L("e.g. 640"), suffix: WSYM() },
+          extra: noTare ? [{ label: L("Enter empty spool weight"), value: { tare: true } }] : [] });
+      if (v?.tare) { editBrandLine(s.line_id); return; }
+      if (v == null || !String(v).trim()) return;
+      const r = await api(`api/spools/${s.id}/weigh`, { method: "POST", body: { gross_g: outW(v) ?? "" } });
+      await refresh(); showSpool(r.spool, null, () => esc(L("Weighed: {0} g left ({1} %).", r.rest_g, r.pct)));
       return;
     }
     if (act === "price") {

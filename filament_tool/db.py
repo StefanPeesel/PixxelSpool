@@ -721,6 +721,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE spools ADD COLUMN {name} {typ}")
     if "not_ordered" not in scols:       # #180: a spool scanned for the first time that did not come from an open order
         conn.execute("ALTER TABLE spools ADD COLUMN not_ordered INTEGER NOT NULL DEFAULT 0")
+    if "price_own" not in scols:         # the price was typed in by hand (not the one from the order)
+        conn.execute("ALTER TABLE spools ADD COLUMN price_own INTEGER NOT NULL DEFAULT 0")
     if "bought_refill" not in scols:     # beta.2: bought as a refill (stays when the refill later sits on a spool), for prices
         conn.execute("ALTER TABLE spools ADD COLUMN bought_refill INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE spools SET bought_refill = is_refill")
