@@ -2796,7 +2796,8 @@ function drawSortBar() {
   const notes = [
     selSp ? `<b>${esc(cname(selSp))}</b> ${esc(L("selected: tap the slot where it should go."))}` : "",
     !selSp && !SORT.before && fixedN ? esc(Lp(fixedN, "{0} spool placed by you.", "{0} spools placed by you.")) : "",
-    SORT.tight?.length ? esc(L("{0}: not enough levels for one line each, lines share levels there.", tightNames)) : "",
+    SORT.tight?.length ? esc((SORT.how?.by || "line") === "line" ? L("{0}: not enough levels for one line each, lines share levels there.", tightNames)
+      : L("{0}: not enough levels for one block each, blocks share levels there.", tightNames)) : "",
     SORT.res ? esc(Lp(SORT.res, "{0} of them comes from the reserve.", "{0} of them come from the reserve.")) : "",
   ].filter(Boolean);
   bar.innerHTML = `${notes.length ? `<div class="gnotes sub">${notes.join("<br>")}</div>` : ""}
@@ -2934,7 +2935,7 @@ const cmpKey = (a, b) => {
   return a.length - b.length;
 };
 const tidyMat = (line) => {     // db.material: the first word that is a material
-  for (const w of String(line || "").split(/\s+/)) { const m = w.toUpperCase().match(/^(PLA|PETG|PET|TPU|TPE|ABS|ASA|HIPS|PA\d*|PC|PPA|PPS|PVA|BVOH|SUPPORT|OTHER|SONSTIGES)(?![A-Z])/); if (m) return m[1]; }
+  for (const w of String(line || "").split(/\s+/)) { const m = w.toUpperCase().match(/^(PLA|PETG|PET|TPU|TPE|ABS|ASA|HIPS|PAHT|PA\d*|PC|PPA|PPS|PVA|BVOH|SUPPORT|OTHER|SONSTIGES)(?![A-Z])/); if (m) return m[1]; }
   return "";
 };
 function tidyKeys(lineOrder) {

@@ -106,7 +106,7 @@ def sort_key(line: str, bambu_no) -> tuple:
     return (rank, line.casefold() if rank == len(LINE_ORDER) else "", str(bambu_no or "~"))    # other brands: by name, "eSun" with "Elegoo"
 
 
-_MAT = re.compile(r"^(PLA|PETG|PET|TPU|TPE|ABS|ASA|HIPS|PA\d*|PC|PPA|PPS|PVA|BVOH|SUPPORT|OTHER|SONSTIGES)(?![A-Z])")
+_MAT = re.compile(r"^(PLA|PETG|PET|TPU|TPE|ABS|ASA|HIPS|PAHT|PA\d*|PC|PPA|PPS|PVA|BVOH|SUPPORT|OTHER|SONSTIGES)(?![A-Z])")
 
 
 def material(line: str) -> str:

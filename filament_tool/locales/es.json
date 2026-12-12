@@ -2824,6 +2824,7 @@
  "{0}/kg": "{0}/kg",
  "{0}/lb": "{0}/lb",
  "{0}/{1} available": "{0}/{1} disponibles",
+ "{0}: not enough levels for one block each, blocks share levels there.": "{0}: no hay niveles suficientes para cada bloque, allí los bloques comparten niveles.",
  "{0}: not enough levels for one line each, lines share levels there.": "{0}: no hay niveles suficientes para una línea cada uno, allí las líneas comparten niveles.",
  "{0}: {1} % humidity": "{0}: {1} % de humedad",
  "{0}: {1} % humidity (limit {2} %) – check the desiccant.": "{0}: {1} % de humedad (límite {2} %) – revisa el desecante.",

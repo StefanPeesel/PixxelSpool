@@ -483,25 +483,34 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
         lv = _levels(conn, c["key"])
         rows = c.get("line_rows") if how.get("rows") is None else how["rows"]
         gap = bool(how.get("gap"))
-        place = (_pack(mov, seq, lv, gap) or (_pack(mov, seq, lv) if gap else None)) if rows else None
-        if rows and place is None and tight is not None:
-            tight.append(c["name"])      # not enough levels for one line each: lines share levels here
-        target.update(place or (gap and _pack(mov, seq, None, True)) or _pack(mov, seq, None) or {})
+        place = _pack(mov, seq, lv if rows else None, gap)
+        if place is None:
+            if rows and tight is not None:
+                tight.append(c["name"])  # not enough levels for one block each: blocks share levels here
+            place = _pack(mov, seq, lv if rows else None, gap, fill=True)   # as many as fit
+        target.update(place or {})
     return target
 
 
-def _pack(mov: list, seq: list, lv: Optional[dict], gap: bool = False) -> Optional[dict]:
+def _pack(mov: list, seq: list, lv: Optional[dict], gap: bool = False, fill: bool = False) -> Optional[dict]:
     """Spools (in order) on slots (in order), close together from the first slot: a block (s["_blk"]: a line, or a
     material with its look) right after the one before, gap: one free slot between two blocks, lv (slot -> level):
     every block from the start of the next level. The free slots that are left stay together at the end.
-    None if it does not fit."""
-    out, j, m = {}, 0, len(seq)
+    None if it does not fit. fill: when not every block gets that, as many as fit, from the first block on: a block
+    starts on a new level only when the spools after it still fit (with gap: and a free slot before every later
+    block), else after a free slot (gap) while there is room."""
+    out, j, m, n = {}, 0, len(seq), len(mov)
     starts = [k for k in range(m) if k == 0 or (lv is not None and lv.get(seq[k - 1]) != lv.get(seq[k]))]
+    blk = [s.get("_blk", s["line"]) for s in mov]
+    bounds = [i for i in range(1, n) if blk[i] != blk[i - 1]]
+    later = {b: len(bounds) - x - 1 for x, b in enumerate(bounds)}      # block starts after this one
     for i, s in enumerate(mov):
-        if i and s.get("_blk", s["line"]) != mov[i - 1].get("_blk", mov[i - 1]["line"]):
-            if lv is not None:
-                j = next((k for k in starts if k >= j), m)
-            elif gap:
+        if i in later:
+            k = next((k for k in starts if k >= j), m) if lv is not None else j
+            slack = m - j - (n - i)         # free slots left if the rest stands close together
+            if lv is not None and (not fill or slack - (k - j) >= (later[i] if gap else 0)):
+                j = k
+            elif gap and (lv is None or fill) and (not fill or slack >= 1):
                 j += 1
         if j >= m:
             return None
