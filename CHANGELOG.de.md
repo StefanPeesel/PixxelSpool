@@ -11,6 +11,8 @@ Der englische Changelog ist [CHANGELOG.md](CHANGELOG.md).
 ## [Unreleased]
 
 ### Neu
+- **Statistik-Überblick:** Bestand nach Material als Ring, ein Farbkreis aller Rollen in ihren echten Farben, der Stand der Rollen (im Lager, im AMS, geöffnet, Refills) und wie lange das Filament beim Verbrauch der letzten 90 Tage reicht.
+- **Bilder der Drucke:** Erfasste Drucke zeigen das Plattenbild aus der Druckdatei, klein in der Liste und groß in der Druckkarte. Für Drucke ab jetzt.
 - **Französisch und Niederländisch:** PixxelSpool, die Seite des Funklesers und die Home-Assistant-App gibt es jetzt auch auf Französisch und Niederländisch (Optionen › Sprache, Land und Einheiten). Platz-Codes in diesen Sprachen: RE für Reserven, A für die hintere Reihe, D (Französisch) bzw. V (Niederländisch) für die vordere.
 
 ### Geändert

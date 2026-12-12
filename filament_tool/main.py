@@ -1190,6 +1190,17 @@ def print_delete(print_id: int):
     return {"ok": True}
 
 
+@app.get("/api/prints/{print_id}/thumb")
+def print_thumb(print_id: int, big: int = 0):
+    """The plate picture of a recorded print, from its print file (small unless big=1)."""
+    with db.session() as conn:
+        row = conn.execute("SELECT task, name, file FROM prints WHERE id = ?", (print_id,)).fetchone()
+    p = stats.thumb_file(dict(row), small=not big) if row else None
+    if not p:
+        return JSONResponse({"detail": "No picture"}, status_code=404)
+    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
 @app.get("/api/prints/trash")
 def prints_trash():
     """Removed prints of the last 30 days (Statistics › Recent prints › Deleted)."""

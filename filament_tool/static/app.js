@@ -8697,7 +8697,6 @@ function drawStatsView() {
   const d = statsData, box = $("#statsbox"); if (!d || !box) return;
   const st = d.stock, pt = d.prints_total, kg = gkg;
   const costM = d.this_month || { grams: 0, cost: null }, pa = d.prints_all || pt;
-  const maxMat = Math.max(1, ...st.materials.map((m) => m.grams));
   // #82: sections per tab (data-sv); the tab bar above shows one at a time
   box.innerHTML = `${printerChips()}<div class="kpis" data-sv="overview">
       <div class="kpi"><span class="sub">${L("Spools in stock")}</span><b>${st.spools}</b></div>
@@ -8706,6 +8705,7 @@ function drawStatsView() {
       <div class="kpi"><span class="sub">${L("Usage last 30 days")}</span><b>${gkg(costM.grams)}</b>${costM.cost ? `<span class="sub">${money(costM.cost)}</span>` : ""}</div>
       <div class="kpi"><span class="sub">${L("Prints recorded")}</span><b>${pa.count}</b>${pa.cost != null ? `<span class="sub">${money(pa.cost)}</span>` : ""}</div>
     </div>
+    ${ovCards(d)}
     ${ordOverview()}
     ${pt.count || d.range?.custom ? `<div class="tool" data-sv="usage"><h3>${L("Usage per month")} <span class="sub">${L("from recorded prints")}</span></h3>${bars(d.months, "grams", gkg, true)}<p class="sub">${L("Tap a month to see its prints and remove a wrong value.")}</p></div>` : ""}
     <div class="tool" data-sv="money"><h3>${withI(L("Cost of the filament used"), ihelp(L("Cost of the filament used: what the filament of your prints cost, from the grams used times the spool price.")))}</h3>${bars(d.months, "cost", (v) => Math.round(v) + " " + CUR(), true)}
@@ -8713,7 +8713,6 @@ function drawStatsView() {
     ${(d.price_history || []).length ? `<div class="tool" id="pricehist" data-sv="money"><h3>${L("Price history")}</h3>
       <div class="phhead"><select id="phline" aria-label="${esc(L("Line"))}">${d.price_history.map((h, i) => `<option value="${i}" ${i === phSel ? "selected" : ""}>${esc(h.line)}</option>`).join("")}</select>
       <span class="sub">${L("Paid per spool, by delivery day.")}</span></div><div id="phchart"></div></div>` : ""}
-    <div class="tool" data-sv="overview"><h3>${L("Stock by material")}</h3><ul class="matbars">${st.materials.length ? "" : `<li class="matempty">${L("No spools in stock.")}</li>`}${st.materials.map((m) => `<li><span>${esc(m.material)}</span><span class="mb"><i style="width:${(100 * m.grams / maxMat).toFixed(0)}%"></i></span><b>${kg(m.grams)}</b><span class="sub">${Lp(m.spools, "{0} spool", "{0} spools")}</span></li>`).join("")}</ul></div>
     ${d.by_printer.length ? `<div class="tool" data-sv="prints"><h3>${L("By printer")}</h3><ul class="shop">${d.by_printer.map((b) => `<li><span class="grow">${esc(b.printer)}<span class="sub">${Lp(b.count, "{0} print", "{0} prints")}</span></span><b>${kg(b.grams)}</b><span class="pcost">${b.cost != null ? money(b.cost) : "–"}</span></li>`).join("")}</ul></div>` : ""}
     ${(d.projects || []).length ? `<div class="tool" data-sv="prints"><h3>${L("Projects")}</h3><p class="sub">${L("Prints you put into a project (open a print below), added up.")}</p>
       <ul class="shop projects">${d.projects.map((x) => `<li><span class="grow">${esc(x.name)}<span class="sub">${Lp(x.count, "{0} print", "{0} prints")} · ${esc(dateShort(x.first))}${x.first.slice(0, 10) !== x.last.slice(0, 10) ? " – " + esc(dateShort(x.last)) : ""}</span></span><b>${gkg(x.grams)}</b><span class="pcost">${x.cost != null ? money(x.cost) : "–"}</span></li>`).join("")}</ul></div>` : ""}
@@ -8733,6 +8732,74 @@ function drawStatsView() {
   }));
   applyStatTab();
   drawInsights();      // the usage card leaves out its own month chart once prints are recorded
+}
+// overview charts: the stock by material and by color as rings, how the spools stand, how long the filament lasts
+// a ring of parts [{v, col, tip}] with a small gap between them (none in a ring of many thin parts); "" when empty
+function ringSvg(parts, size = 172, w = 24, gap = 2, edge = false) {
+  const tot = parts.reduce((a, p) => a + p.v, 0); if (!tot) return "";
+  const r = (size - w) / 2, c = size / 2, C = 2 * Math.PI * r;
+  let at = 0;
+  const segs = parts.map((p) => {
+    const len = C * p.v / tot, g = parts.length > 1 ? Math.min(gap, len / 3) : 0;
+    const seg = `<circle r="${r.toFixed(1)}" cx="${c}" cy="${c}" fill="none" stroke="${p.col}" stroke-width="${w}" stroke-dasharray="${Math.max(.01, len - g).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-at).toFixed(2)}"><title>${esc(p.tip)}</title></circle>`;
+    at += len; return seg;
+  }).join("");
+  // edge: a fine line inside and outside, so white parts stand out on a light card and black ones on a dark card
+  const rim = edge ? [r - w / 2, r + w / 2].map((x) => `<circle class="ringedge" r="${x.toFixed(1)}" cx="${c}" cy="${c}" fill="none"/>`).join("") : "";
+  return `<svg class="ring" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle class="ringtrack" r="${r.toFixed(1)}" cx="${c}" cy="${c}" fill="none" stroke-width="${w}"/><g transform="rotate(-90 ${c} ${c})">${segs}</g>${rim}</svg>`;
+}
+// each material keeps its color (series 1–7, checked for color vision deficiency); more than six parts: the smallest
+// go together as "Other materials" in grey
+const MAT_SLOT = [["PLA", 1], ["PETG", 2], ["TPU", 3], ["ABS", 4], ["ASA", 5], ["PA", 6], ["PC", 7]];
+function matParts(mats) {
+  const taken = new Set(), slot = (m) => {
+    const k = String(m).toUpperCase(), hit = MAT_SLOT.find(([p]) => k === p || k.startsWith(p));
+    let n = hit && !taken.has(hit[1]) ? hit[1] : [1, 2, 3, 4, 5, 6, 7].find((x) => !taken.has(x) && !MAT_SLOT.some(([p, i]) => i === x && mats.some((o) => String(o.material).toUpperCase().startsWith(p))));
+    if (!n) n = [1, 2, 3, 4, 5, 6, 7].find((x) => !taken.has(x));
+    taken.add(n); return n;
+  };
+  const keep = mats.length > 6 ? mats.slice(0, 5) : mats, rest = mats.slice(keep.length);
+  const parts = keep.map((m) => ({ ...m, col: `var(--s${slot(m.material)})` }));
+  if (rest.length) parts.push({ material: L("Other materials"), names: rest.map((m) => m.material).join(", "), col: "var(--s0)",
+    grams: rest.reduce((a, m) => a + m.grams, 0), spools: rest.reduce((a, m) => a + m.spools, 0) });
+  return parts;
+}
+const pctOf = (v, tot) => { const x = 100 * v / (tot || 1); return (x > 0 && x < 1 ? "<1" : Math.round(x)) + " %"; };
+function ovCards(d) {
+  const st = d.stock; if (!st.spools) return `<div class="tool" data-sv="overview"><p class="sub">${L("No spools in stock.")}</p></div>`;
+  // material
+  const mp = matParts(st.materials), tot = st.grams;
+  const mat = `<div class="tool ovcard" data-sv="overview"><h3>${L("Stock by material")}</h3><div class="ringrow"><div class="ringbox">${ringSvg(mp.map((m) =>
+      ({ v: m.grams, col: m.col, tip: `${m.material}: ${gkg(m.grams)} · ${Lp(m.spools, "{0} spool", "{0} spools")}` })))}
+      <div class="ringmid"><b>${gkg(tot)}</b><span>${L("in stock")}</span></div></div>
+    <ul class="ringlegend">${mp.map((m) => `<li><i style="background:${m.col}"></i><span class="grow">${esc(m.material)}${m.names ? `<span class="sub">${esc(m.names)}</span>` : ""}</span><b>${gkg(m.grams)}</b><span class="sub">${pctOf(m.grams, tot)}</span></li>`).join("")}</ul></div></div>`;
+  // colors: every spool a slice in its own color, by hue (white, grey and black at the end), sized by what is left
+  const cs = (st.colors || []).filter((c) => /^#?[0-9a-f]{6}/i.test(c.hex || "")).map((c) => ({ ...c, hex: "#" + String(c.hex).replace("#", "").slice(0, 6) }))
+    .sort((a, b) => hueKey(a.hex) - hueKey(b.hex));
+  const fams = {};
+  for (const c of cs) { const f = tidyFam(tidyHue(c.hex, c.name_en || "")); (fams[f] = fams[f] || { f, n: 0, hex: c.hex, g: 0 }).n++; fams[f].g += c.g || 0; }
+  const famList = Object.values(fams).sort((a, b) => b.n - a.n), distinct = new Set(cs.map((c) => c.hex.toLowerCase())).size;
+  // spools of the very same color are one slice (no stripes of gaps through a run of black)
+  const runs = [];
+  for (const c of cs) {
+    const r = runs[runs.length - 1], g = Math.max(c.g || 0, 60), nm = cname(c) || c.hex;
+    if (r && r.hex.toLowerCase() === c.hex.toLowerCase()) { r.v += g; r.n++; if (!r.names.includes(nm)) r.names.push(nm); } else runs.push({ hex: c.hex, v: g, n: 1, names: [nm] });
+  }
+  const col = `<div class="tool ovcard" data-sv="overview"><h3>${L("Colors in stock")}</h3><div class="ringrow"><div class="ringbox">${ringSvg(runs.map((r) =>
+      ({ v: r.v, col: r.hex, tip: `${r.names.slice(0, 3).join(", ")}${r.names.length > 3 ? " …" : ""} · ${Lp(r.n, "{0} spool", "{0} spools")}` })), 172, 24, 0, true)}
+      <div class="ringmid"><b>${distinct}</b><span>${L("Colors")}</span></div></div>
+    <ul class="ringlegend fams">${famList.slice(0, 7).map((f) => `<li><i style="background:${f.hex}"></i><span class="grow">${esc(famName(f.f))}</span><b>${f.n}</b><span class="sub">${pctOf(f.n, cs.length)}</span></li>`).join("")}</ul></div></div>`;
+  // how the spools stand: a row per state against all spools
+  const s = st.state || {}, rows = [[L("In storage"), s.stored], [L("In the AMS"), s.in_use], [L("Opened"), s.opened], [L("Refills"), s.refill]];
+  const stt = `<div class="tool ovcard" data-sv="overview"><h3>${L("Your spools")} <span class="sub">${esc(Lp(st.spools, "{0} spool", "{0} spools"))}</span></h3>
+    <ul class="meters">${rows.map(([t, n]) => `<li><span>${esc(t)}</span><span class="mb"><i style="width:${(100 * (n || 0) / st.spools).toFixed(1)}%"></i></span><b>${n || 0}</b><span class="sub">${pctOf(n || 0, st.spools)}</span></li>`).join("")}</ul></div>`;
+  // how long it lasts, with the usage of the last months
+  const r = st.reach_months, last = (d.months || []).slice(-6), yrs = r == null ? "" : (r / 12).toFixed(1).replace(".", DEC());
+  const reach = r == null ? `<p class="sub">${L("Shows up once prints are recorded.")}</p>`
+    : `<div class="reachbig">${esc(r >= 24 ? L("about {0} years", yrs) : L("about {0} months", Math.max(1, Math.round(r))))}</div>
+      <p class="sub">${esc(L("{0} per month on average, from the prints of the last 90 days.", gkg(st.per_month)))}</p>${last.some((m) => m.grams) ? bars(last, "grams", gkg) : ""}`;
+  const rch = `<div class="tool ovcard" data-sv="overview"><h3>${L("How long your filament lasts")}</h3>${reach}</div>`;
+  return `<div class="ovgrid" data-sv="overview">${mat}${col}${stt}${rch}</div>`;
 }
 // #87: running orders in the statistics overview: spools on the way and one row per order (tap = open it)
 function ordGroups() {
@@ -8833,7 +8900,9 @@ function drawPriceChart() {
   });
 }
 // one recorded print; a click opens the filaments it used with grams and cost (detail rows from stats.py)
-const printLi = (p, withPrinter) => `<li data-print="${p.id}" class="prow" tabindex="0" aria-expanded="false"><span class="grow">${esc(p.name || L("Print job"))}<span class="sub">${esc(dateShort(p.ts))}${withPrinter && p.printer ? " · " + esc(p.printer) : ""}${p.state === "failed" ? " · " + L("cancelled") : ""}${p.project ? ` · <span class="pprojtag">${esc(p.project)}</span>` : ""}</span></span>`
+// the plate picture from the print file (stats.save_thumb); without one an empty frame keeps the rows aligned
+const printThumb = (p) => p.thumb ? `<img class="pthumb" src="api/prints/${p.id}/thumb" loading="lazy" alt="">` : `<span class="pthumb none" aria-hidden="true"></span>`;
+const printLi = (p, withPrinter) => `<li data-print="${p.id}" class="prow" tabindex="0" aria-expanded="false">${printThumb(p)}<span class="grow">${esc(p.name || L("Print job"))}<span class="sub">${esc(dateShort(p.ts))}${withPrinter && p.printer ? " · " + esc(p.printer) : ""}${p.state === "failed" ? " · " + L("cancelled") : ""}${p.project ? ` · <span class="pprojtag">${esc(p.project)}</span>` : ""}</span></span>`
   + `<b${!p.grams ? ` title="${esc(L("No amounts were read from the print file"))}"` : ""}>${p.grams ? gkg(p.grams) : "–"}</b><span class="pcost">${p.cost != null ? money(p.cost) : "–"}</span>${CHEV}</li>`;   // the card has rename and remove
 function bindPrintRows(box, list) {
   box.querySelectorAll("ul.prints li.prow").forEach((li) => (li.onclick = li.onkeydown = (e) => {
@@ -8885,6 +8954,7 @@ function drawPrintSheet() {
   ps.el.querySelector(".dlg").innerHTML = `<button class="sheetx" data-ps="close" aria-label="${esc(L("Close"))}">×</button>
     ${detHead(printIcon(p), esc(p.name || L("Print job")), [p.printer, dateTimeShort(p.ts)].filter(Boolean).map(esc).join(" · "))}
     ${detMain(main, more)}
+    ${p.thumb ? `<div class="pshot"><img src="api/prints/${p.id}/thumb?big=1" alt="${esc(p.name || L("Print job"))}"></div>` : ""}
     <div class="psedit"></div>
     ${detTiles(detTile(L("Usage"), p.grams ? gkg(p.grams) : "–"),
       detTile(L("Costs"), p.cost != null ? money(p.cost) : "–", { foot: p.cost == null && p.grams ? esc(L("no price")) : "" }))}

@@ -887,6 +887,21 @@ def guess_slots(fils: list, loaded: list, used: set) -> dict:
     return out if used <= set(out) else {}      # a slot the file doesn't explain: the colours were assigned differently
 
 
+def plate_pngs(z, plate) -> tuple:
+    """The plate picture of a print file (big, small): what the slicer shows of the plate; (None, None) if there is none."""
+    def png(n: str) -> Optional[bytes]:
+        try:
+            if z.getinfo(n).file_size > 3 * 1024 * 1024:
+                return None
+            b = z.read(n)
+        except (KeyError, OSError, ValueError, RuntimeError):
+            return None
+        return b if b.startswith(b"\x89PNG") else None
+    n = int(plate or 1)
+    big = png(f"Metadata/plate_{n}.png") or png("Metadata/plate_1.png")
+    return big, png(f"Metadata/plate_{n}_small.png") if big else None
+
+
 def job_weights(cfg: dict, name: str, plate: int, mapping: list, early: bool = False, loaded: Optional[list] = None,
                 used: Optional[set] = None, info: Optional[dict] = None) -> dict:
     """Grams per AMS slot for the running print, read from the .3mf on the printer (its SD card or USB stick).
@@ -929,6 +944,8 @@ def job_weights(cfg: dict, name: str, plate: int, mapping: list, early: bool = F
     z = zipfile.ZipFile(buf)
     if z.getinfo("Metadata/slice_info.config").file_size > 5 * 1024 * 1024:     # a few KB normally: no zip bomb
         raise ValueError("Print file not readable")
+    if info is not None:
+        info["png"] = plate_pngs(z, plate)
     root = ET.fromstring(z.read("Metadata/slice_info.config"))
     plates = root.findall("plate")
     pl = next((p for p in plates if any(m.get("key") == "index" and m.get("value") == str(plate) for m in p.findall("metadata"))),
@@ -1352,6 +1369,9 @@ class BambuThread(threading.Thread):
                 raise NotYet("the file of this name is another print (%d min, the printer says %d)"
                              % (info["minutes"], jb["remaining_min"]))
             self._sure = fits or not early
+            if info.get("png") and (fits or not early):
+                from . import stats
+                stats.save_thumb(jb["task"] or jb["name"], jb["name"], *info["png"])
             self.state.update(weights=w, weights_task=jb["task"], weights_name=jb["name"], weights_from=None)
             self._wtry = (jb["task"], 0, 0.0)      # read: no more attempts for this job
             log.info("Print file %s: %s", jb["name"], w)
@@ -1382,11 +1402,15 @@ class BambuThread(threading.Thread):
         cfg = get(self.pid)
         if not cfg or not jb["name"] or (jb["task"] or jb["name"]) != task or jb["state"] not in ("finish", "failed", "idle"):
             return False
+        info: dict = {}
         try:
-            w = job_weights(cfg, jb["name"], jb["plate"], jb["mapping"], loaded=self._trays(), used=set(self._used))
+            w = job_weights(cfg, jb["name"], jb["plate"], jb["mapping"], loaded=self._trays(), used=set(self._used), info=info)
         except Exception as e:
             log.info("Print file %s (after the print): %s", jb["name"], e)
             return False
+        if info.get("png"):
+            from . import stats
+            stats.save_thumb(jb["task"] or jb["name"], jb["name"], *info["png"])
         if not w or job(self.snapshot())["task"] != jb["task"]:
             return False
         log.info("Print file %s (after the print): %s", jb["name"], w)

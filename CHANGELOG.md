@@ -11,6 +11,8 @@ The German changelog is [CHANGELOG.de.md](CHANGELOG.de.md).
 ## [Unreleased]
 
 ### Added
+- **Statistics overview:** the stock by material as a ring, a ring of all spools in their real colors, how the spools stand (in storage, in the AMS, opened, refills) and how long the filament lasts at the usage of the last 90 days.
+- **Print pictures:** recorded prints show the plate picture from the print file, small in the list and large in the print card. For prints from now on.
 - **French and Dutch:** PixxelSpool, the wireless reader page and the Home Assistant app now also speak French and Dutch (choose under Options › Language, country and units). Slot codes in these languages: RE for reserves, A for the back row, D (French) or V (Dutch) for the front row.
 
 ### Changed

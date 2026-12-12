@@ -6,6 +6,7 @@ prints are recorded by notices.Watcher when a job finishes or fails.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from datetime import date, datetime, timedelta
@@ -307,6 +308,47 @@ def print_from_backups(print_id: int) -> Optional[dict]:
     return None
 
 
+# the picture of a print: the plate image the slicer puts into the print file (Metadata/plate_N.png, and a small one
+# when there is), saved when the file is read for the amounts. Found by the printer's job, else by the file name
+# (the same file printed again, also when its file could not be read that time)
+THUMBS = db.DATA_DIR / "thumbs"
+THUMBS_MAX = 800        # files; the oldest go first
+
+
+def _tkey(kind: str, s: str) -> str:
+    return kind + "-" + hashlib.sha1(s.encode("utf-8", "replace")).hexdigest()[:20]
+
+
+def save_thumb(task: str, name: str, big: Optional[bytes], small: Optional[bytes] = None) -> None:
+    if not big:
+        return
+    try:
+        THUMBS.mkdir(parents=True, exist_ok=True)
+        for key in {_tkey("t", task) if task else "", _tkey("n", name) if name else ""} - {""}:
+            (THUMBS / f"{key}.png").write_bytes(big)
+            if small:
+                (THUMBS / f"{key}-s.png").write_bytes(small)
+            elif (THUMBS / f"{key}-s.png").exists():
+                (THUMBS / f"{key}-s.png").unlink()
+        files = sorted(THUMBS.glob("*.png"), key=lambda p: p.stat().st_mtime)
+        for p in files[:max(0, len(files) - THUMBS_MAX)]:
+            p.unlink()
+    except OSError:
+        pass
+
+
+def thumb_file(row: dict, small: bool = True):
+    """The picture of a recorded print (row: task, name, file), the small one if there is one; None if there is none."""
+    task = str(row.get("task") or "").split("|")[0]
+    for key in (_tkey("t", task) if task else "", _tkey("n", row.get("file") or "") if row.get("file") else ""):
+        if not key:
+            continue
+        for p in ((THUMBS / f"{key}-s.png", THUMBS / f"{key}.png") if small else (THUMBS / f"{key}.png",)):
+            if p.is_file():
+                return p
+    return None
+
+
 def _months(n: int = 12) -> list:
     d = date.today().replace(day=1)
     out = []
@@ -399,6 +441,7 @@ def overview(conn: sqlite3.Connection, frm: str = "", to: str = "", printer: str
             p["detail"] = _named(conn, json.loads(p["detail"] or "[]"))
         except ValueError:
             p["detail"] = []
+        p["thumb"] = thumb_file(p) is not None
         prints.append(p)
     tot = conn.execute("SELECT COUNT(*) AS n, COALESCE(SUM(grams), 0) AS g, SUM(cost) AS c, "
                        "SUM(CASE WHEN state = 'finish' THEN 1 ELSE 0 END) AS ok FROM prints WHERE ts >= ? AND ts <= ?" + w, (lo, hi, *a)).fetchone()
@@ -416,10 +459,21 @@ def overview(conn: sqlite3.Connection, frm: str = "", to: str = "", printer: str
         p["printer"] = p.get("printer") or first
     since30 = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
     used30 = sum(v["grams"] for k, v in months.items() if k >= since30[:7])
+    # overview: the colors in stock (one entry per spool, the ring draws them by hue), how the spools stand, and how
+    # long the stock lasts at the usage of the last 90 days (all printers)
+    since90 = (datetime.now() - timedelta(days=90)).strftime("%Y-%m-%d")
+    used90 = conn.execute("SELECT COALESCE(SUM(grams), 0) FROM prints WHERE ts >= ?", (since90,)).fetchone()[0] or 0
+    colors = [{"id": s["id"], "hex": s.get("hex"), "colors": s.get("colors"), "name_de": s.get("name_de"), "name_en": s.get("name_en"),
+               "color_name": s.get("color_name"), "line": s.get("line"), "is_refill": s.get("is_refill"),
+               "g": round(_net(s) * ((s["remain_pct"] if s["remain_pct"] is not None else 100) / 100))} for s in active]
+    state = {"stored": sum(1 for s in active if s["status"] == "stored"), "in_use": sum(1 for s in active if s["status"] == "in_use"),
+             "opened": sum(1 for s in active if s.get("opened_at")), "refill": sum(1 for s in active if s.get("is_refill"))}
     return {
         "stock": {"spools": len(active), "grams": round(rest_g), "value": round(value, 2), "priced": priced,
                   "materials": sorted(({**m, "grams": round(m["grams"])} for m in by_mat.values()), key=lambda x: -x["grams"]),
-                  "empty_total": sum(1 for s in spools if s["status"] == "empty")},
+                  "empty_total": sum(1 for s in spools if s["status"] == "empty"),
+                  "colors": colors, "state": state,
+                  "per_month": round(used90 / 3), "reach_months": round(rest_g / (used90 / 3), 1) if used90 >= 50 else None},
         "months": list(months.values()),
         "prints": prints,
         "prints_total": {"count": tot["n"], "ok": tot["ok"] or 0, "grams": round(tot["g"]), "cost": round(tot["c"], 2) if tot["c"] is not None else None},
