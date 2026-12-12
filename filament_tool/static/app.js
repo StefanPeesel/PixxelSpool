@@ -3080,8 +3080,11 @@ async function tidyStart(cab = SORT.cab || "") {
     const byRank = (f) => (a, b) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : 0);
     return { lines: [...lines].sort(byRank((x) => rank(x[0]))).slice(0, 3), mats: mats.sort(byRank(mrank)).slice(0, 3) };
   };
+  // "first all PLA Basic, then all PLA Matte" (examples when the storage is still empty)
+  const TH_EG_LINES = ["PLA Basic", "PLA Matte"], TH_EG_MATS = ["PLA", "PETG"];
+  const firstThen = (xs) => xs.map((x, i) => i ? L("then all {0}", x) : L("first all {0}", x)).join(", ");
   const draw = () => {
-    const lv = live(), then = ", " + L("then") + " ";
+    const lv = live();
     // the looks counted: what is in the storage, and what comes in from the reserve when that is switched on
     const spools = [...inCab(st.cab), ...(st.res ? allSpools().filter((x) => waitHome[x.id] && (!st.cab || waitHome[x.id] === st.cab)) : [])], looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
     // locked slots (by you, not the storage option) stay as they are
@@ -3095,13 +3098,13 @@ async function tidyStart(cab = SORT.cab || "") {
       <h4>${L("Order by")}</h4>
       <div class="thcards">
         <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${pic.left}
-          <b>${L("Line by line")}</b><span class="sub">${lv.lines.length ? esc(L("{0} … in each line the colors.", lv.lines.map((x) => x[0]).join(then))) : L("PLA Basic, then PLA Matte, then Silk+ … in each line the colors.")}</span></button>
+          <b>${L("Line by line")}</b><span class="sub">${esc(L("Each line stays on its own, one after the other: {0} … Within a line the colors stand as a rainbow.", firstThen(lv.lines.length ? lv.lines.map((x) => x[0]) : TH_EG_LINES)))}</span></button>
         <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${pic.right}
-          <b>${L("By color across the lines")}</b><span class="sub">${lv.mats.length ? esc(L("All reds together, whether Basic, Matte or Silk. Each material on its own: {0} …", lv.mats.join(then))) : L("All reds together, whether Basic, Matte or Silk. Each material on its own: PLA, then PETG …")}</span></button>
+          <b>${L("By color, per material")}</b><span class="sub">${esc(L("Stays with the material but mixes the lines: Basic Red, Matte Red and Silk Red stand together. Materials are not mixed: {0} …", firstThen(lv.mats.length ? lv.mats : TH_EG_MATS)))}</span></button>
         <button type="button" class="thcard wide${st.by === "mix" ? " on" : ""}" data-thby="mix">${pic.mix}
-          <b>${L("Only by color")}</b><span class="sub">${L("All reds together, whether Basic, Matte or Silk, and whatever the material.")}</span></button>
+          <b>${L("By color, all mixed")}</b><span class="sub">${L("Mixes everything, lines and materials: PLA Red, PETG Red and ABS Red stand together. Only the color counts.")}</span></button>
       </div>
-      ${st.by !== "line" && looks.length ? `<h4>${withI(L("As a block of their own"), ihelp(L("Example with Translucent chosen: first all plain PLA colors from white to purple, then all PLA Translucent colors from white to purple. Not chosen: Translucent Red stands with the reds, next to Basic Red and Matte Red. Choose the looks you look for as a group in the storage.")))}</h4><p class="sub">${L("The chosen ones stand together after the plain colors of their material, the others go in among the colors.")}</p>
+      ${st.by !== "line" && looks.length ? `<h4>${withI(L("As a block of their own"), ihelp(L("Example with Translucent chosen: first all plain PLA colors from white to purple, then all PLA Translucent colors from white to purple. Not chosen: Translucent Red stands with the reds, next to Basic Red and Matte Red. Choose the looks you look for as a group in the storage.")))}</h4><p class="sub">${L("Chosen looks, e.g. Translucent, don't stand between the plain colors but together as a block of their own behind them, there too by color. Others stand with their color.")}</p>
         <div class="thlooks">${looks.map(([k, t, n]) => `<button type="button" class="chipbtn${st.groups.has(k) ? " on" : ""}" data-thlook="${k}" aria-pressed="${st.groups.has(k)}">${st.groups.has(k) ? "✓ " : ""}${esc(t)} <span class="sub">${n}</span></button>`).join("")}</div>` : ""}
       <h4>${L("Colors")}</h4><div class="seg on-always" role="group">
         <button type="button" data-thhue="1" class="${st.hue ? "on" : ""}">${L("By color family")}</button><button type="button" data-thhue="0" class="${st.hue ? "" : "on"}">${L("By Bambu number")}</button></div>
