@@ -2309,6 +2309,7 @@ function amsItem(t, short = false) {
     <span class="slotname">${esc(short ? tr(t.name).split(" · ").pop() : tr(t.name))}${!empty && t.fit?.length ? ` <button class="fitwarn${t.fit.some((i) => i.level === "no") ? " no" : ""}" data-fitinfo="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Does not suit the nozzle or the printer"))}" aria-label="${esc(L("Does not suit the nozzle or the printer"))}">⚠</button>` : ""}${!short && t.own_power && / · Slot 1$/.test(t.name) ? ` <span class="pwr" title="${esc(L("This AMS has its own power supply"))}" aria-label="${esc(L("This AMS has its own power supply"))}">⚡</span>` : ""}</span>${empty ? "" : sp ? sw(sp) : sw(col)}
     <span class="what">${what}${pct != null ? `<div class="bar ${remainCls(pct)}"><i style="width:${pct}%"></i></div>` : ""}</span>
     ${pct != null ? `<span class="pct">${pct} %</span>` : ""}
+    ${!isExt(t) && !empty && !busy ? `<button class="reread" data-reread="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Read again"))}" aria-label="${esc(L("Read again"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg></button>` : ""}
     ${sp && pct === 0 ? `<i class="lbreak"></i><button class="danger small" data-emptyspool="${sp.id}">${L("Empty – remove?")}</button>` : ""}
     ${!sp && t.tray_uuid ? `<i class="lbreak"></i><button class="primary small" data-adopt="${esc(t.entity)}" data-printer="${esc(t.printer || "")}">${L("Add to storage")}</button>` : ""}
     ${!sp && t.assignable ? `<i class="lbreak"></i><button class="small" data-assign="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Tell PixxelSpool which of your spools this is"))}">${L("Assign spool")}</button>` : ""}</li>`;
@@ -2397,6 +2398,18 @@ function drawAms() {
     `</div>`;
   $("#amsfold").onclick = () => { amsOpen = !amsOpen; setPref("amsOpen", amsOpen ? "1" : "0"); foldTo(el, amsOpen); };
 }
+// let the AMS read a slot's tag again (as in Bambu Studio); the slot refreshes by itself once the printer reports it
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-reread]"); if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  if (b.disabled) return;
+  b.disabled = true; b.classList.add("busy");
+  try {
+    await api("api/printer/reread", { method: "POST", body: { printer: b.dataset.printer, entity: b.dataset.reread } });
+    toast(L("The AMS reads the slot again."));
+  } catch (err) { toast(tr(err.message)); }
+  setTimeout(() => { b.disabled = false; b.classList.remove("busy"); }, 8000);
+}, true);
 // buttons in AMS rows, also inside the printer card (capture: before the row's own click opens the spool)
 document.addEventListener("click", async (e) => {
   const em = e.target.closest("[data-emptyspool]"), ad = e.target.closest("[data-adopt]"), as = e.target.closest("[data-assign]");

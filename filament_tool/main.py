@@ -2669,6 +2669,29 @@ def printer_light(payload: dict = Body(...)):
     return {"ok": True, "light": "on" if payload.get("on") else "off"}
 
 
+@app.post("/api/printer/reread")
+def printer_reread(payload: dict = Body(...)):
+    """Let the AMS read a slot's tag again: {"printer": id, "entity": "bambu:<slot>"} (not the external holders)."""
+    t = _printers.get(_pid(payload.get("printer") or ""))
+    if not t:
+        raise logic.InventoryError("Printer is not connected")
+    ent = str(payload.get("entity") or "")
+    try:
+        gid = int(ent.split(":", 1)[1]) if ent.startswith("bambu:") else -1
+    except ValueError:
+        gid = -1
+    if gid < 0 or gid in (254, 255) or (16 <= gid < bambu.HT_BASE) or gid > bambu.HT_BASE + 7:
+        raise logic.InventoryError("Only AMS slots can be read again")
+    try:
+        r = t.reread_slot(gid)
+    except ValueError as e:
+        raise logic.InventoryError(str(e))
+    if not r["ok"]:
+        logging.getLogger("bambu").info("Printer refused to read %s again: %s", ent, r["reason"])
+        raise logic.InventoryError("The printer refused the command")
+    return {"ok": True}
+
+
 # ------------------------------------------------------------ #169: own picture per printer
 # The browser scales the picture down to card size (about 160 px) before upload, so only small files arrive here.
 PIMG_DIR = bambu.IMAGE_DIR

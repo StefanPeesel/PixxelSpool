@@ -3814,6 +3814,12 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 .amsunit .slotname { width: auto; min-width: 52px; }
 .amshum { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .amshum svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+/* read a slot again: a small round arrow at the end of the row (spins while the AMS reads) */
+button.reread { flex: none; width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--quiet); display: inline-grid; place-items: center; }
+button.reread:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+button.reread svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+button.reread.busy svg { animation: rereadspin 1s linear infinite; }
+@keyframes rereadspin { to { transform: rotate(360deg); } }
 /* the AMS dries: three heat waves rising one after the other; the note on hover or tap (under the head, from its left edge) */
 .amsuh:has(.amsdry) { position: relative; }
 .amsdry { display: inline-flex; color: #ff9f0a; cursor: default; }

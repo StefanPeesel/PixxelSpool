@@ -880,6 +880,7 @@ class BambuThread(threading.Thread):
         self._serial = ""
         self._bits = None        # AMS presence/reading bits of the last report
         self._soon: list = []    # times at which to ask for the full state again (after a spool change)
+        self._reply = None       # the printer's last answer to a command of ours: (sequence_id, result, reason)
 
     def command(self, payload: dict) -> None:
         """Send a command to the printer (only while connected)."""
@@ -888,6 +889,27 @@ class BambuThread(threading.Thread):
             raise ValueError("Printer is not connected")
         info = c.publish(f"device/{self._serial}/request", json.dumps(payload))
         info.wait_for_publish(5)
+
+    def reread_slot(self, gid: int) -> dict:
+        """Read the tag of an AMS slot again, as "re-read" in Bambu Studio. Printers with the newer protocol (their report
+        has cfg/fun/aux/stat, or bit 9 of flag3; H2 series, newer A1/P1/X1 firmware) take "ams_get_rfid" with unit and
+        slot, older ones the G-code M620 R<global slot>. Waits a few seconds for the answer: {"ok", "reason"}; without
+        an answer ok (the printer does not always answer)."""
+        uid, tid = (gid, 0) if gid >= HT_BASE else (gid // 4, gid % 4)
+        with self._lock:
+            p = self.raw.get("print") or {}
+            np = all(k in p for k in ("cfg", "fun", "aux", "stat")) or bool(int(_f(p.get("flag3"), 0) or 0) >> 9 & 1)
+        seq = str(int(time.time() * 1000) % 1000000000)
+        self._reply = None
+        self.command({"print": {"sequence_id": seq, "command": "ams_get_rfid", "ams_id": uid, "slot_id": tid}} if np else
+                     {"print": {"sequence_id": seq, "command": "gcode_line", "param": f"M620 R{gid}\n"}})
+        end = time.time() + 4
+        while time.time() < end:
+            r = self._reply
+            if r and r[0] == seq:
+                return {"ok": r[1] != "FAIL", "reason": r[2]}
+            time.sleep(0.2)
+        return {"ok": True, "reason": ""}
 
     def set_light(self, on: bool) -> None:
         """Switch the chamber light on or off (all reported lights, e.g. chamber_light and chamber_light2)."""
@@ -968,6 +990,9 @@ class BambuThread(threading.Thread):
                 return
             with self._lock:
                 merge(self.raw, data)
+            pr = data.get("print") if isinstance(data, dict) else None
+            if isinstance(pr, dict) and pr.get("command") in ("ams_get_rfid", "gcode_line") and pr.get("result"):
+                self._reply = (str(pr.get("sequence_id", "")), str(pr.get("result")).upper(), str(pr.get("reason") or ""))
             if isinstance(data, dict) and isinstance(data.get("print"), dict) and data["print"].get("ams_mapping"):
                 self._map_at = time.time()
             self._changed()
