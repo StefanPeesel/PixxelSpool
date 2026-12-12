@@ -2978,9 +2978,13 @@ async function tidyStart(cab = SORT.cab || "") {
       }
       return letters.get(line)[0];
     };
-    const capP = own.length ? 7 : 13;
+    // the plain colors: up to three of each color family, so the picture shows several families
+    const capP = own.length ? 9 : 15, pc = [];
+    for (const x of plain) { const fam = tidyFam(tidyHue(x.hex, x.name_en || "")), last = pc[pc.length - 1], run = last?.fam === fam ? pc.filter((c) => c.fam === fam && c.run === last.run).length : 0;
+      if (pc.length < capP && run < 3) pc.push({ hex: x.hex, fam, x, run: run ? last.run : pc.length }); }
+    pc.forEach((c) => { c.t = letter(c.x.line); });
     const right = levels([
-      ...(plain.length ? [{ cells: plain.slice(0, capP).map((x) => ({ hex: x.hex, t: letter(x.line), fam: tidyFam(tidyHue(x.hex, x.name_en || "")) })), more: plain.length > capP }] : []),
+      ...(plain.length ? [{ cells: pc, more: plain.length > pc.length }] : []),
       ...own.map(([t, xs]) => ({ cells: xs.slice(0, 4).map((x) => ({ hex: x.hex, t: letter(x.line), fam: t })), more: xs.length > 4 }))], 6, 4);
     const legend = `<span class="thleg" aria-hidden="true">${[...letters.values()].map(([t, n]) => `<i>${esc(t)}</i> ${esc(n)}`).join(" ")}</span>`;
     return { left: dots(left), right: dots(right) + legend };

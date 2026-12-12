@@ -3768,6 +3768,6 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 .thcard .throw .thgrp small { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thcard .throw .thfree, .thcard .throw .threst { flex: none; width: 17px; height: 17px; margin-bottom: 6.5px; border-radius: 4px; box-shadow: none; box-sizing: border-box; }
 .thcard .throw .thfree { border: 1.5px dashed color-mix(in srgb, var(--quiet) 75%, transparent); }
-.thcard .throw .threst { background: color-mix(in srgb, var(--quiet) 12%, transparent); }
+.thcard .throw .threst { background: color-mix(in srgb, var(--quiet) 26%, transparent); }
 .thcard .throw .thmore { margin: 0 1px 6.5px; color: var(--quiet); font-weight: 700; line-height: 17px; }
 .thcard .thleg { flex-wrap: wrap; }
