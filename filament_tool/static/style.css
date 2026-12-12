@@ -3703,3 +3703,6 @@ body.arranging .cabtools .selbtn, body.arranging .cabtools .moremenu { display: 
 .thlooks .chipbtn:not(.on) { opacity: .75; }
 /* all frames sit inside the tile, so neighbours never overlap; while arranging the AMS has its badge only, blue means "moved" */
 body.arranging .slot.ams:not(.sorted):not(.blk):not(.picked) { outline: none; }
+/* preview with "Keep the slots you chose yourself": those spools are fixed to their slot */
+body.sorting .slot.kept::after { content: "🔒"; position: absolute; right: 4px; bottom: 2px; font-size: 12px; }
+body.tidyprev .slot.kept { filter: saturate(.85); }

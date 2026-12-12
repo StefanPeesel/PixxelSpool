@@ -2709,10 +2709,12 @@ function drawSortBar() {
     return;
   }
   const fixedN = Object.keys(SORT.pin || {}).length + (SORT.hold || []).length, tightNames = (SORT.tight || []).join(", ");
+  const keptN = SORT.how?.keep ? overview.slots.filter((x) => x.kind === "cabinet" && (!SORT.cab || x.cabinet === SORT.cab)).flatMap((x) => x.spools).filter((x) => x.manual_place).length : 0;
   const notes = [
     selSp ? `<b>${esc(cname(selSp))}</b> ${esc(L("selected: tap the slot where it should go."))}` : "",
     !selSp && !SORT.before && fixedN ? esc(Lp(fixedN, "{0} spool placed by you.", "{0} spools placed by you.")) : "",
     SORT.tight?.length ? esc(L("{0}: not enough levels for one line each, lines share levels there.", tightNames)) : "",
+    keptN ? "🔒 " + esc(Lp(keptN, "{0} spool stays on the slot you chose.", "{0} spools stay on the slots you chose.")) : "",
     SORT.res ? esc(Lp(SORT.res, "{0} of them comes from the reserve.", "{0} of them come from the reserve.")) : "",
   ].filter(Boolean);
   bar.innerHTML = `${notes.length ? `<div class="gnotes sub">${notes.join("<br>")}</div>` : ""}
@@ -3086,7 +3088,7 @@ function slotHtml(sl) {
   if (!sp && SORT.on && SORT.target && !SORT.before && SORT.ordered?.[sl.id]) return `<div class="slot free ordered" data-slot="${sl.id}"${ord?.hex ? ` style="--oc:${esc(ord.hex.slice(0, 7))}"` : ""} title="${esc(L("Kept free for a color on the way") + ": " + ord.line + " " + cname(ord))}"><span class="id">${sl.id}</span><span class="no">${esc(ord.bambu_no ?? "")}</span><span class="nm">${esc(cname(ord))} · ${esc(L("ordered"))}</span></div>`;
   if (!sp) return `<div class="slot free${SORT.on && sortTouched().has(sl.id) ? " sorted" : ""}" data-slot="${sl.id}"><span class="id">${sl.id}</span><span class="nm"></span></div>`;
   const cls = ["slot", SORT.on && sortTouched().has(sl.id) ? "sorted" : "", SORT.sel === sp.id ? "picked" : "",
-    SORT.target && ((SORT.hold || []).includes(sp.id) || SORT.pin?.[sp.id]) ? "pinned" : "", sp.status === "in_use" ? "inuse" : "", sp.tray_uid ? "" : "unscanned",
+    SORT.target && ((SORT.hold || []).includes(sp.id) || SORT.pin?.[sp.id]) ? "pinned" : SORT.target && SORT.how?.keep && sp.manual_place ? "kept" : "", sp.status === "in_use" ? "inuse" : "", sp.tray_uid ? "" : "unscanned",
 locked ? "haslock" : "", sp.ams_slot ? "ams" : "", sp.needs_return ? "toreturn" : "", sp.is_refill ? "refill" : ""].join(" ");
   const style = sp.hex ? `${swBg(sp)};color:${textOn(sp.hex)}` : "";
   // a spool on the external holder is marked "Ext." instead of "AMS"
