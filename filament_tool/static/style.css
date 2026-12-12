@@ -2238,8 +2238,13 @@ body.dnd .slot.dropok { outline: 3px dashed var(--accent); outline-offset: -3px;
 *::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .color .cname .discmark { display: inline; padding: 0; background: none; border-radius: 0; font-size: 12px; font-style: italic; white-space: normal; }
 /* #23 sort mode: dragging only after "Sort", changes are planned until "Apply" */
-.sortbar { position: sticky; top: calc(var(--headh, 64px) + 8px); z-index: 4; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center;
-  background: var(--card); border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+/* outside the work surface (moving spools by hand) the sort bar is the same bar as "Select" */
+.sortbar { position: sticky; top: calc(var(--headh, 64px) + 8px); z-index: 4; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+.sortbar .selacts { display: flex; flex-wrap: wrap; gap: 6px; }
+.sortbar .selacts button { font: inherit; padding: 6px 10px; }
+.sortbar .selacts button.on { background: var(--ink); color: var(--bg); border-color: transparent !important; }
+body.moving #ordmenu, body.moving #selmode, body.moving .cabtools .selbtn, body.moving .cabtools .moremenu { display: none !important; }
 .sortbar .grow { flex: 1 1 220px; }
 .sortbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 body.sorting .slot[draggable] { cursor: grab; }

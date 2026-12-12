@@ -3002,12 +3002,15 @@ function arrangeTo(on) {
 }
 function drawModeBar() {
   const m = tidyMode();
-  arrangeTo(!!m);
+  // moving spools by hand works like "Select": one bar above the storage, the page stays as it is; the preview and
+  // moving the spools of tidying up are a work surface of their own (head bar, bar at the bottom)
+  const surface = !!m && m !== "move";
+  arrangeTo(surface); document.body.classList.toggle("moving", m === "move");
   let bar = $("#modebar");
   if (!bar) { bar = document.createElement("div"); bar.id = "modebar"; bar.className = "modebar"; document.body.append(bar); }
   const n = sortMoved().length;
   const btn = ([k, t, cls = ""]) => `<button type="button" class="${cls}" ${k}>${esc(t)}</button>`;
-  if (!m) fadeHide(bar, () => { bar.innerHTML = ""; bar._html = ""; });
+  if (!surface) fadeHide(bar, () => { bar.innerHTML = ""; bar._html = ""; });
   else { fadeShow(bar); barSet(bar, `<span class="ml">${btn(m === 3 ? ["data-tidyend", L("Stop tidying"), "link"] : ["data-sortx", L("Cancel"), "link"])}</span>
     <span class="mm">${m === "move" ? `<b>${esc(L("Move"))}</b>` : tidySteps(m)}</span>
     <span class="mr">${btn(m === 3 ? ["data-tidyclose", L("Later"), "link"]
@@ -3033,11 +3036,12 @@ function drawSortBar() {
   if (m === 3) { barSet(bar, tidyCard()); return; }
   const n = sortMoved().length;
   const selSp = SORT.sel != null && overview.slots.flatMap((x) => x.spools).find((x) => x.id === SORT.sel);
-  if (m === "move") {
-    barSet(bar, `<span class="grow">${n ? `<b>${esc(sortSummary())}</b>`
-      : selSp ? `<b>${esc(cname(selSp))}</b> ${esc(L("selected: tap the slot where it should go."))}`
-      : esc(DRAG.matches ? L("Drag a spool onto its new slot. A spool there swaps.") : L("Tap a spool, then the slot where it should go. A spool there swaps."))}</span>
-      ${n ? `<button class="small" data-sortx>${L("Discard")}</button>` : ""}`);
+  if (m === "move") {      // the same bar as "Select": what to do (or what changed) on the left, the buttons on the right
+    barSet(bar, `<b>${n ? esc(sortSummary())
+      : selSp ? `${esc(cname(selSp))} ${esc(L("selected: tap the slot where it should go."))}`
+      : esc(DRAG.matches ? L("Drag a spool onto its new slot. A spool there swaps.") : L("Tap a spool, then the slot where it should go. A spool there swaps."))}</b>
+      <span class="selacts">${n ? `<button type="button" data-sortx>${L("Discard")}</button><button type="button" class="on" data-sortok>${L("Apply")}</button>`
+        : `<button type="button" class="on" data-sortx>${L("Done")}</button>`}</span>`);
     return;
   }
   const fixedN = Object.keys(SORT.pin || {}).length + (SORT.hold || []).length, tightNames = (SORT.tight || []).join(", ");
