@@ -2660,6 +2660,7 @@ function drawSortBar() {
   const selSp = SORT.sel != null && overview.slots.flatMap((x) => x.spools).find((x) => x.id === SORT.sel);
   const fixedN = Object.keys(SORT.pin || {}).length + (SORT.hold || []).length;
   bar.classList.toggle("preview", !!SORT.target);
+  document.body.classList.toggle("tidyprev", SORT.on && !!SORT.target && !SORT.before);
   bar.innerHTML = !SORT.on ? "" : SORT.target
     ? `<div class="tbstep"><b>${L("Preview")}</b><span class="sub">${esc(L("Step {0} of {1}", 2, 3))}</span></div>
       <span class="grow">${n ? esc(Lp(n, "{0} spool moves.", "{0} spools move.")) : esc(L("Everything is already in order."))}

@@ -3627,8 +3627,9 @@ body.sorting .slot.pinned::after { content: "📌"; position: absolute; right: 4
 .slot.ordered .nm { font-style: italic; }
 body.sorting .shelf .chip.picked { outline: 3px solid var(--accent); outline-offset: 1px; }
 /* tidy up, preview: blocks (a line, or a material with its look) – a frame in the block's color */
-body.sorting .slot.blk { outline: 3px solid var(--bc); outline-offset: 1px; }
+body.sorting .slot.blk { outline: 3px solid var(--bc); outline-offset: -3px; }   /* inside the tile: neighbours never overlap */
+body.tidyprev .slot.sorted:not(.blk) { outline: none; }
 body.sorting .slot.blk[data-b="0"] { --bc: #3b82f6; } body.sorting .slot.blk[data-b="1"] { --bc: #f59e0b; }
 body.sorting .slot.blk[data-b="2"] { --bc: #10b981; } body.sorting .slot.blk[data-b="3"] { --bc: #ec4899; }
 body.sorting .slot.blk[data-b="4"] { --bc: #8b5cf6; } body.sorting .slot.blk[data-b="5"] { --bc: #ef4444; }
-body.sorting .slot.blk.picked { outline: 3px solid var(--ink); }
+body.sorting .slot.blk.picked { outline: 3px solid var(--ink); outline-offset: 1px; }
