@@ -3891,16 +3891,20 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 #ams .amsext { margin-top: 8px; }
 .pcard .ams.pext.pextnew.pams { margin-top: 12px; }   /* air below the "Done" pill (the external-spool rule sets 0) */
 /* tidy up: the third way ("only by color") over the whole width below the two others, picture left, text and legend right */
-.thcard.wide { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "pic title" "pic text" "pic leg";
-  grid-template-rows: auto auto 1fr; column-gap: 16px; row-gap: 6px; align-items: start; }
-.thcard.wide > .thdots { grid-area: pic; } .thcard.wide > b { grid-area: title; } .thcard.wide > .sub { grid-area: text; }
-.thcard.wide > .thleg { grid-area: leg; margin-top: 2px; }
+.thcard.wide { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "pic title" "pic text";
+  grid-template-rows: auto 1fr; column-gap: 16px; row-gap: 6px; align-items: start; }
+.thcard.wide > .thpic { grid-area: pic; } .thcard.wide > b { grid-area: title; } .thcard.wide > .sub { grid-area: text; }
+/* picture (with its legend), title and text of the cards side by side on the same heights */
+.thcard > .thpic { display: flex; flex-direction: column; }
+.thcard:not(.wide) { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 6px; justify-items: start; align-content: start; }
 @media (max-width: 520px) { .thcard.wide { display: flex; } }
 /* wide screens: a wider window and the three ways side by side */
 @media (min-width: 960px) {
   .tidydlg:has(.thcards) { width: min(880px, 100%); }
   .thcards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .thcard.wide { grid-column: auto; display: flex; }
+  .thcard.wide { grid-column: auto; grid-row: span 3; grid-template-rows: subgrid; grid-template-columns: none; grid-template-areas: none;
+    justify-items: start; align-content: start; }
+  .thcard.wide > .thpic, .thcard.wide > b, .thcard.wide > .sub { grid-area: auto; }
 }
 /* country, store and date format: label and list in one line (the list only as wide as it needs) */
 #regionbox .optrow > select, .wizregion .optrow > select { width: auto; max-width: 60%; min-width: 0; margin-top: 0; flex: 0 1 auto; }

@@ -3180,10 +3180,21 @@ async function tidyStart(cab = SORT.cab || "") {
       const put = (c) => { if (full) return; if (col === w) { if (rows.length === max) { full = true; return; } rows.push([]); col = 0; } rows[rows.length - 1].push(c); col++; };
       blocks.forEach((b, bi) => {
         if (st.rows && col) while (col < w) { rows[rows.length - 1].push({ rest: true }); col++; }
-        b.cells.forEach((c) => put({ ...c, b: bi })); if (b.more) put({ more: true }); if (st.gap) put({ free: true });
+        b.cells.forEach((c, i) => {
+          // a named frame (line, color family) does not start in the last slot or two of a level: there its name would
+          // stand far from where it begins. It goes on below, the level ends shorter
+          const g = c.g ?? c.fam, prev = b.cells[i - 1];
+          if (col && (!prev || (prev.g ?? prev.fam) !== g)) {
+            let n = 0; while (b.cells[i + n] && (b.cells[i + n].g ?? b.cells[i + n].fam) === g) n++;
+            const need = Math.min(n, Math.max(2, Math.ceil((thTextW(c.fam) + 6) / 20)));
+            if (w - col < need) { if (rows.length === max) full = true; else { rows.push([]); col = 0; } }
+          }
+          put({ ...c, b: bi });
+        });
+        if (b.more) put({ more: true }); if (st.gap) put({ free: true });
       });
       if (st.rows && !full) while (col < w) { rows[rows.length - 1].push({ rest: true }); col++; }
-      // the pieces of each level; a block split over two levels carries its name on its longest piece
+      // the pieces of each level; a block split over two levels carries its name where it begins
       const pieces = rows.map((r) => {
         const out = []; let seg = null;
         for (const c of r) {
@@ -3194,7 +3205,7 @@ async function tidyStart(cab = SORT.cab || "") {
         return out;
       });
       const named = new Map();
-      pieces.flat().filter((x) => x.cells).forEach((x) => { const k = `${x.b}|${x.g}`; if (!named.has(k) || named.get(k).cells.length < x.cells.length) named.set(k, x); });
+      pieces.flat().filter((x) => x.cells).forEach((x) => { const k = `${x.b}|${x.g}`; if (!named.has(k)) named.set(k, x); });
       // a name wider than its colors widens the frame (no "Sch…"); the empty slots right after it make room for that
       return pieces.map((r) => { let skip = 0;
         return `<span class="throw">${r.map((x) => {
@@ -3212,7 +3223,12 @@ async function tidyStart(cab = SORT.cab || "") {
       const byCol = sorted((x) => keys.color(x, st.hue, st.groups, mix)), mat0 = tidyMat(byCol[0].line) || byCol[0].line;
       const inMat = mix ? byCol : byCol.filter((x) => (tidyMat(x.line) || x.line) === mat0);
       const own = tidyLooks().filter(([k]) => st.groups.has(k)).map(([k, t]) => [t, inMat.filter((x) => lookOf(x) === k)]).filter((b) => b[1].length).slice(0, 2);
-      const plain = inMat.filter((x) => !st.groups.has(lookOf(x)));
+      let plain = inMat.filter((x) => !st.groups.has(lookOf(x)));
+      if (mix) {   // all mixed: the colors of the three most common lines are example enough (a short legend)
+        const n = new Map(); plain.forEach((x) => n.set(x.line, (n.get(x.line) || 0) + 1));
+        const top = new Set([...n].sort((a, b) => b[1] - a[1]).slice(0, 3).map((x) => x[0]));
+        plain = plain.filter((x) => top.has(x.line));
+      }
       const manyMats = new Set(inMat.map((x) => tidyMat(x.line) || x.line)).size > 1;
       const letters = new Map(), letter = (line) => {        // B Basic, M Matte, S Silk+ ... one letter per line (several materials: "B PETG Basic")
         if (!letters.has(line)) {
@@ -3228,9 +3244,9 @@ async function tidyStart(cab = SORT.cab || "") {
       const pic = levels([
         ...(plain.length ? [{ cells: pp.runs.flatMap((r) => r.c.map((x) => ({ hex: x.hex, t: letter(x.line), fam: famName(r.f), g: r.i }))), more: pp.more }] : []),
         ...own.map(([t, xs]) => ({ cells: xs.slice(0, 4).map((x) => ({ hex: x.hex, t: letter(x.line), fam: t })), more: xs.length > 4 }))], 8, 3);
-      return dots(pic) + `<span class="thleg" aria-hidden="true">${[...letters.values()].map(([t, n]) => `<i>${esc(t)}</i> ${esc(n)}`).join(" ")}</span>`;
+      return `<span class="thpic">${dots(pic)}<span class="thleg" aria-hidden="true">${[...letters.values()].map(([t, n]) => `<i>${esc(t)}</i> ${esc(n)}`).join(" ")}</span></span>`;
     };
-    return { left: dots(left), right: colorPic(false), mix: colorPic(true) };
+    return { left: `<span class="thpic">${dots(left)}</span>`, right: colorPic(false), mix: colorPic(true) };
   };
   const live = () => {
     // the lines and materials really in the chosen storage, in their order there, for the two cards
