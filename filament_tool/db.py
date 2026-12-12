@@ -710,7 +710,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
                       ("manual_place", "INTEGER NOT NULL DEFAULT 0"),   # slot chosen by hand: "Reorganize" leaves it alone
                       ("refill_ask", "INTEGER NOT NULL DEFAULT 0"),     # refill went into the AMS: ask about the empty spool
                       ("ams_bound", "INTEGER NOT NULL DEFAULT 0"),      # assigned by hand to an AMS slot (no Bambu tag)
-                      ("ams_prev", "TEXT")]:                            # status before that assignment (for "undo")
+                      ("ams_prev", "TEXT"),                             # status before that assignment (for "undo")
+                      ("ams_auto", "INTEGER NOT NULL DEFAULT 0")]:      # that assignment PixxelSpool made itself (scanned just before)
         if name not in scols:
             conn.execute(f"ALTER TABLE spools ADD COLUMN {name} {typ}")
     if "import_ref" not in scols:        # 1.1: where an imported spool came from ("spoolman:<id>"), so a second import skips it

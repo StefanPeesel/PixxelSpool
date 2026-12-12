@@ -1460,6 +1460,7 @@ def _auto_assign(pid: str) -> None:
     try:
         with db.session() as conn:
             sp = logic.assign_ams(conn, new[0], sid)
+            conn.execute("UPDATE spools SET ams_auto = 1 WHERE id = ?", (sid,))      # shown as "assigned by PixxelSpool"
     except logic.InventoryError:
         return
     broadcast({"type": "changed"})

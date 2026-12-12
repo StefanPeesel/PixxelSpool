@@ -1533,7 +1533,7 @@ def assign_ams(conn: sqlite3.Connection, tray: dict, spool_id: int) -> dict:
         raise InventoryError("This spool is already in the AMS")
     # what it was before, with its slot ("stored@S-1-2"), for a wrong choice (unbind_back)
     conn.execute("UPDATE spools SET ams_prev = (CASE WHEN needs_return = 1 THEN 'return' ELSE status END) || COALESCE('@' || slot_id, ''), "
-                 "status = 'in_use', ams_slot = ?, printer_id = ?, ams_bound = 1, dryer_until = NULL, "
+                 "status = 'in_use', ams_slot = ?, printer_id = ?, ams_bound = 1, ams_auto = 0, dryer_until = NULL, "
                  "needs_return = 0, updated_at = datetime('now','localtime') WHERE id = ?", (tray["name"], pid, spool_id))
     if s["slot_id"] is None:
         slot, in_cab = propose_slot(conn, s["product_id"])
