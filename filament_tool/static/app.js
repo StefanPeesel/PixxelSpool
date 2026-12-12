@@ -421,6 +421,9 @@ let pick = null;       // { label, onPick(slotId) } while the user picks a slot
 const multiSlot = (sl) => !!sl && sl.kind === "cabinet" && CABS().some((c) => c.key === sl.cabinet && c.multi);
 // slots kept for a color or a line (slot.lock from the overview)
 const LOCK_ICO = `<svg class="lockico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V8a5 5 0 0 1 10 0v2h.5A2.5 2.5 0 0 1 20 12.5v6a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-6A2.5 2.5 0 0 1 6.5 10zm2 0h6V8a3 3 0 0 0-6 0z"/></svg>`;
+// locked for a whole line: the same lock, hollow (filled = for exactly one color)
+const LOCK_LINE_ICO = `<svg class="lockico line" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5" y="11" width="14" height="10" rx="2.2"/></svg>`;
+const lockIco = (k) => k && !k.product ? LOCK_LINE_ICO : LOCK_ICO;
 const slotById = (id) => overview?.slots.find((x) => x.id === id);
 const lockName = (k) => k.product ? `${k.product.line} ${cname(k.product)}` : k.line || "";
 const lockFits = (k, sp) => !k || (k.product ? k.product.id === sp.product_id : k.line_id === sp.line_id);
@@ -456,7 +459,7 @@ async function lockDialog(spools) {
 async function lockedSlot(sl) {
   const k = sl.lock, p = k.product, listed = p && (insights?.shopping?.noted || []).find((x) => x.id === p.id);
   const reserve = p && overview.slots.filter((x) => x.kind !== "cabinet").flatMap((x) => x.spools).find((x) => x.product_id === p.id && x.status === "stored");
-  const v = await ask(`<div class="lockwhat">${p ? sw(p) : LOCK_ICO}<b>${esc(p ? lockName(k) : L("Every color of {0}", k.line))}</b></div>
+  const v = await ask(`<div class="lockwhat">${p ? sw(p) : LOCK_LINE_ICO}<b>${esc(p ? lockName(k) : L("Every color of {0}", k.line))}</b></div>
     <p class="sub">${esc(reserve ? L("There is a spool of it in the reserve ({0}).", reserve.slot_id) : listed ? L(listed.state === "ordered" ? "A spool of it is on the way." : "It is on your shopping list.") : L("The slot waits for the next spool of it."))}</p>`,
     { block: true, cls: "simple stack", title: L("{0} is locked", sl.id), ok: reserve ? L("Move it here") : L("Got it"), noCancel: !reserve, cancel: L("Got it"),
       extra: [...(p && !listed && !reserve ? [{ label: L("Put on the shopping list"), value: "shop" }] : []), { label: L("Unlock the slot"), value: "off" }] });
@@ -3132,7 +3135,7 @@ function slotHtml(sl) {
   if (!sp && k) {
     const hex = k.product?.hex;
     return `<div class="slot free locked${SORT.on && sortTouched().has(sl.id) ? " sorted" : ""}" data-slot="${sl.id}" data-locked${hex ? ` style="--lk:${esc(hex.slice(0, 7))}"` : ""} role="button" tabindex="0"
-      title="${esc(L("{0} is locked for {1}.", sl.id, lockName(k)))}">${LOCK_ICO}<span class="id">${sl.id}</span><span class="nm">${esc(k.product ? cname(k.product) : k.line || "")}</span></div>`;
+      title="${esc(L("{0} is locked for {1}.", sl.id, lockName(k)))}">${lockIco(k)}<span class="id">${sl.id}</span><span class="nm">${esc(k.product ? cname(k.product) : k.line || "")}</span></div>`;
   }
   const ord = !sp && SORT.on && SORT.target && !SORT.before && SORT.ordered?.[sl.id];
   if (!sp && SORT.on && SORT.target && !SORT.before && SORT.ordered?.[sl.id]) return `<div class="slot free ordered" data-slot="${sl.id}"${ord?.hex ? ` style="--oc:${esc(ord.hex.slice(0, 7))}"` : ""} title="${esc(L("Kept free for a color on the way") + ": " + ord.line + " " + cname(ord))}"><span class="id">${sl.id}</span><span class="no">${esc(ord.bambu_no ?? "")}</span><span class="nm">${esc(cname(ord))} · ${esc(L("ordered"))}</span></div>`;
@@ -3144,7 +3147,7 @@ locked ? "haslock" : "", contOf(sp) ? "hascont" : "", sp.ams_slot ? "ams" : "", 
   // a spool on the external holder is marked "Ext." instead of "AMS"
   return `<div class="${cls}" style="${style}" data-slot="${sl.id}" data-spool="${sp.id}"${SORT.on && DRAG.matches ? ' draggable="true"' : ""}${sp.ams_slot ? ` data-ams="${/^AMS /.test(sp.ams_slot) ? "AMS" : esc(L("Ext."))}"` : ""}
     title="${title(sp)} (${esc(sp.bambu_no ?? "–")}) · ${STATUS[sp.status]}${sp.ams_slot ? " · " + esc(amsBadge(sp)) : ""}${sp.needs_return ? " · " + T("toReturn") : ""}${sp.is_refill ? " · " + L("Refill (no spool)") : ""}${k ? " · " + esc(L("locked for {0}", lockName(k))) : ""}${contOf(sp) ? " · " + esc(L("lies in {0}", contName(contOf(sp)))) : ""}">
-    ${sp.is_refill ? `<span class="hatch"></span>` : ""}${locked ? LOCK_ICO : ""}${contIco(contOf(sp))}<span class="id">${sl.id}</span><span class="no">${esc(sp.bambu_no ?? "")}</span>
+    ${sp.is_refill ? `<span class="hatch"></span>` : ""}${locked ? lockIco(k) : ""}${contIco(contOf(sp))}<span class="id">${sl.id}</span><span class="no">${esc(sp.bambu_no ?? "")}</span>
     ${matTag(sp.line)}<span class="nm">${esc(cname(sp))}</span></div>`;
 }
 // collapsed cabinets (and the shelf with the spare spools), remembered per device
@@ -3957,7 +3960,7 @@ function renderSpool(el, p) {
   const other = LANG === "de" ? s.name_en : s.name_de;
   // tiles: where it belongs (tap = move) and what is left (tap = weigh)
   const placeFoot = s.ams_slot ? esc(amsBadge(s)) : empty ? "" : s.in_cabinet ? T("cabinet") : s.slot_id ? T("overflow") : "";
-  const tPlace = detTile(L("Place"), empty ? T("empty") : (lock ? LOCK_ICO : "") + esc(s.slot_id ?? "–"), { foot: lock && !s.ams_slot ? `<span title="${esc(L("locked for {0}", lockName(lock)))}">${esc(L("Locked"))}</span>` : placeFoot, ...(empty || moveMain ? {} : { attr: 'data-act="move"', mark: "pen" }), cls: "dplace" });
+  const tPlace = detTile(L("Place"), empty ? T("empty") : (lock ? lockIco(lock) : "") + esc(s.slot_id ?? "–"), { foot: lock && !s.ams_slot ? `<span title="${esc(L("locked for {0}", lockName(lock)))}">${esc(L("Locked"))}</span>` : placeFoot, ...(empty || moveMain ? {} : { attr: 'data-act="move"', mark: "pen" }), cls: "dplace" });
   const canWeigh = !empty && !s.is_refill;
   const tRest = detTile(L("Remaining"), empty ? fmtW(0) : r.g != null ? `<span class="restnow ${remainCls(r.pct)}">${gkg(r.g)}</span>` : "–",
     { foot: empty ? "" : r.pct != null ? `<span title="${esc(L("Full spool: {0}", gkg(r.full)))}">${r.pct} %</span><span class="dbar"><i class="${remainCls(r.pct)}" style="width:${r.pct}%"></i></span>` : esc(L("unknown")),
