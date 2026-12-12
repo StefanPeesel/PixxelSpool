@@ -3743,8 +3743,8 @@ body.tidyprev .slot.kept { filter: saturate(.85); }
 .contadd { flex-wrap: wrap; }
 .contadd button .contico { width: 15px; height: 15px; vertical-align: -2px; margin-right: 6px; }
 /* the spool number: a short explanation right away on hover, or on tap (no browser tooltip: it comes late and goes with each redraw) */
-.spno { position: relative; }
-.spno[data-tip]:is(:hover, :focus)::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: max-content; max-width: 240px;
+.dhead .sub:has(.spno) { position: relative; }
+.spno[data-tip]:is(:hover, :focus)::after { content: attr(data-tip); position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; max-width: 280px;
   padding: 8px 10px; border-radius: 10px; background: var(--card, #2a2a2a); color: var(--ink); font-size: 12.5px; font-weight: 400; line-height: 1.35;
   white-space: normal; box-shadow: 0 6px 24px rgba(0,0,0,.35), inset 0 0 0 1px var(--line); text-decoration: none; }
 .spno:focus { outline: none; }
