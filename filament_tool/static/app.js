@@ -2492,7 +2492,7 @@ function openCtl(pid) {
   const sec = (t, h, cls = "") => h ? `<h4 class="ctlh">${esc(t)}</h4>${cls ? `<div class="${cls}">${h}</div>` : h}` : "";
   // the live picture on top, the moves right below it: what the printer does is in sight
   const camOn = (SET().camera || "off") !== "off" && p.connected;
-  const done = ask(`<div class="ctldlg" data-printer="${esc(p.id)}">${camOn ? `<div class="ctlcam"><img alt=""></div>` : ""}${sec(L("Axes"), axes)}${sec(L("Temperatures"), heat, "ctltiles temps")}${sec(L("Fans"), air + (fans ? `<div class="ctltiles">${fans}</div>` : ""))}${sec(L("Extruder"), ext, "ctltiles")}</div>`,
+  const done = ask(`<div class="ctldlg" data-printer="${esc(p.id)}">${camOn ? `<div class="ctlcam"><img alt="">${p.light ? `<button type="button" class="ctllight${p.light === "on" ? " on" : ""}" title="${esc(L(p.light === "on" ? "Turn light off" : "Turn light on"))}" aria-pressed="${p.light === "on"}">${LIGHT_SVG}</button>` : ""}</div>` : ""}${sec(L("Axes"), axes)}${sec(L("Temperatures"), heat, "ctltiles temps")}${sec(L("Fans"), air + (fans ? `<div class="ctltiles">${fans}</div>` : ""))}${sec(L("Extruder"), ext, "ctltiles")}</div>`,
     { block: true, noCancel: true, cls: "ctlwide", title: `${L("Control")} · ${p.printer_name || p.model || ""}`, ok: L("Done") });
   const img = [...document.querySelectorAll(".ctlwide .ctlcam img")].pop(); if (!img) return;
   cam.dlg = true; syncCam();   // the card's picture pauses: one stream is enough
@@ -2504,6 +2504,13 @@ function openCtl(pid) {
     if (INGRESS) camRead(img, src, ac.signal).catch(() => {}); else img.src = src;
   };
   img.onload = () => img.parentElement.classList.add("live");
+  const lb = img.parentElement.querySelector(".ctllight");   // a dark chamber shows nothing: the light right on the picture
+  if (lb) lb.onclick = async () => {
+    const on = !lb.classList.contains("on"); lb.disabled = true;
+    try { await api("api/printer/light", { method: "POST", body: { on, printer: p.id } }); lb.classList.toggle("on", on); lb.setAttribute("aria-pressed", on); lb.title = L(on ? "Turn light off" : "Turn light on"); p.light = on ? "on" : "off"; drawPrinter(); }
+    catch (err) { toast(tr(err.message)); }
+    lb.disabled = false;
+  };
   img.onerror = () => setTimeout(play, 3000);
   const again = setInterval(play, 540000); play();
   done.then(() => { open = false; clearInterval(again); ac?.abort(); img.src = "data:,"; cam.dlg = false; syncCam(); });

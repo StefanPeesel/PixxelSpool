@@ -3972,3 +3972,7 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 .zcol button:disabled { opacity: .3; cursor: default; }
 .zcol svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .zcol small { font-size: 10px; color: var(--quiet); line-height: 1; }
+.ctlcam .ctllight { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.ctlcam .ctllight.on { background: #ffd54a; color: #3a2f00; }
+.ctlcam .ctllight svg { width: 18px; height: 18px; }
