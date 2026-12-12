@@ -1064,7 +1064,7 @@ class BambuThread(threading.Thread):
             uid, tid = (gid, 0) if gid >= HT_BASE or gid >= 254 else (gid // 4, gid % 4)
             tray = next((t for u in _units(p.get("ams") or {}) if int(_f(u.get("id"), -1)) == uid
                          for t in u.get("tray") or [] if int(_f(t.get("id"), -1)) == tid), {})
-            mid = lambda t: (int(_f(t.get("nozzle_temp_min"), 0) or 0) + int(_f(t.get("nozzle_temp_max"), 0) or 0)) // 2 or 210
+            mid = lambda t: (int(_f(t.get("nozzle_temp_min"), 0) or 0) + int(_f(t.get("nozzle_temp_max"), 0) or 0)) // 2 or -1
             if action == "slot_info":
                 keys = ("tray_type", "tray_info_idx", "tray_color", "nozzle_temp_min", "nozzle_temp_max")
                 return cmd(command="ams_filament_setting", ams_id=uid, slot_id=tid, tray_id=254 if gid >= 254 else tid,
@@ -1072,7 +1072,15 @@ class BambuThread(threading.Thread):
             if gid >= 254:
                 raise ValueError("Only AMS slots")
             if action == "load":
-                return cmd(command="ams_change_filament", ams_id=uid, target=gid, slot_id=tid, curr_temp=210, tar_temp=mid(tray))
+                # with a Filament Track Switch the printer needs the nozzle to feed (extruder 0 right, 1 left), as
+                # Bambu Studio asks for it; the temperature of what sits in the nozzle now (-1 unknown), as there
+                ext = a.get("extruder")
+                now = next((x for x in ((dev.get("extruder") or {}).get("info") or []) if ext is not None and int(x.get("id", -1)) == int(ext)), None)
+                s = int(_f((now or {}).get("snow"), 0xFFFF) or 0)
+                cur = next((t for u in _units(p.get("ams") or {}) if int(_f(u.get("id"), -1)) == s >> 8
+                            for t in u.get("tray") or [] if int(_f(t.get("id"), -1)) == s & 0xFF), {}) if s != 0xFFFF else {}
+                return cmd(command="ams_change_filament", ams_id=uid, target=gid, slot_id=tid, curr_temp=mid(cur), tar_temp=mid(tray),
+                           **({"extruder_id": int(ext)} if ext is not None else {}))
             return cmd(command="ams_change_filament", ams_id=uid, target=255, slot_id=255, curr_temp=mid(tray), tar_temp=mid(tray))
         if action in ("dry", "dry_stop"):
             uid = num("ams")
@@ -1217,7 +1225,8 @@ class BambuThread(threading.Thread):
                 merge(self.raw, data)
             pr = data.get("print") if isinstance(data, dict) else None
             if isinstance(pr, dict) and pr.get("result") and pr.get("command") not in (None, "push_status"):
-                self._reply = (str(pr.get("sequence_id", "")), str(pr.get("result")).upper(), str(pr.get("reason") or ""))
+                self._reply = (str(pr.get("sequence_id", "")), str(pr.get("result")).upper(), str(pr.get("reason") or json.dumps(
+                {k: v for k, v in pr.items() if k not in ("command", "sequence_id", "result")})[:300]))
             if isinstance(data, dict) and isinstance(data.get("print"), dict) and data["print"].get("ams_mapping"):
                 self._map_at = time.time()
             self._changed()

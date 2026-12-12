@@ -933,6 +933,7 @@
  "Load": "Laden",
  "Load a 3MF file from Bambu Studio: PixxelSpool shows the filaments used, estimates the amount needed and compares everything with your storage.": "3MF-Datei aus Bambu Studio laden: PixxelSpool zeigt die verwendeten Filamente, schätzt den Bedarf und gleicht alles mit dem Lager ab.",
  "Load a picture and tap the spots whose color you are looking for. For each point PixxelSpool shows the closest Bambu filaments.": "Bild laden und auf die Stellen tippen, deren Farbe du suchst. Zu jedem Punkt zeigt PixxelSpool die ähnlichsten Bambu-Filamente.",
+ "Load into {0}": "In {0} laden",
  "Location": "Ort",
  "Lock slot": "Platz sperren",
  "Lock slots": "Plätze sperren",

@@ -2413,15 +2413,19 @@ function drawAms() {
 const ctl = (pid, action, body = {}) => api("api/printer/ctl", { method: "POST", body: { printer: pid, action, ...body } });
 async function amsSlotMenu(b) {
   const t = (overview?.ams || []).find((x) => x.entity === b.dataset.slotctl && x.printer === b.dataset.printer); if (!t) return;
-  const busy = PACTIVE.includes((printerData?.printers || []).find((p) => p.id === t.printer)?.state), ams = !isExt(t) && !busy;
-  const choices = [ams && !t.loaded && { label: L("Load"), value: "load" }, ams && t.loaded && { label: L("Unload"), value: "unload" },
+  const pr = (printerData?.printers || []).find((p) => p.id === t.printer), busy = PACTIVE.includes(pr?.state), ams = !isExt(t) && !busy;
+  // with a Filament Track Switch the printer asks which nozzle to feed
+  const load = !ams || t.loaded ? [] : pr?.switch ? [["Nozzle L", 1], ["Nozzle R", 0]].map(([n, x]) => ({ label: L("Load into {0}", tr(n)), value: `load:${x}` }))
+    : [{ label: L("Load"), value: "load" }];
+  const choices = [...load, ams && t.loaded && { label: L("Unload"), value: "unload" },
     ams && { label: L("Read again"), value: "reread" }, t.spool?.ams_bound && { label: L("Send to the printer"), value: "slot_info" }].filter(Boolean);
   const v = await ask(t.spool ? `${t.spool.line} ${cname(t.spool)}` : t.type || tr(t.name), { title: tr(t.name), cls: "stack", choices });
   if (!v) return;
   try {
     if (v === "reread") await api("api/printer/reread", { method: "POST", body: { printer: t.printer, entity: t.entity } });
-    else await ctl(t.printer, v, { entity: t.entity });
-    toast(L({ reread: "The AMS reads the slot again.", load: "The printer loads the filament.", unload: "The printer unloads the filament.", slot_info: "Sent to the printer." }[v]));
+    const [act, ext] = v.split(":");     // "load:1": into nozzle 1
+    if (act !== "reread") await ctl(t.printer, act, { entity: t.entity, ...(ext != null ? { extruder: +ext } : {}) });
+    toast(L({ reread: "The AMS reads the slot again.", load: "The printer loads the filament.", unload: "The printer unloads the filament.", slot_info: "Sent to the printer." }[act]));
   } catch (err) { toast(tr(err.message)); await loadPrinter(); }   // refused for good: the buttons go away
 }
 // drying in an AMS 2 Pro or AMS HT: start with the values for the loaded material (Bambu Lab's), or stop
