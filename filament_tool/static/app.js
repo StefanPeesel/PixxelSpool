@@ -7635,9 +7635,11 @@ function pfull(p) {
   const tv = (t) => `${Math.round(tconv(t.cur))}°${t.tar ? `<small>/${Math.round(tconv(t.tar))}°</small>` : ""}`;
   // a nozzle's tile: its diameter and kind below the temperature, the filament and running time on hover or tap
   const nozOf = (t) => (p.mounted || []).find((n) => n.where === t.label);
-  const nozFoot = (n) => n ? [n.diameter != null ? `${n.diameter.toFixed(1)} mm` : "", tr(n.material || ""), n.flow === "High Flow" ? n.flow : ""].filter(Boolean).join(" · ") : "";
+  // short, and broken only between the parts: "0.4 mm · hardened"
+  const nozFoot = (n) => n ? [n.diameter != null ? `${n.diameter.toFixed(1)} mm` : "", { "hardened steel": L("hardened"), "stainless steel": L("stainless") }[n.material] ?? tr(n.material || ""),
+    n.flow === "High Flow" ? n.flow : ""].filter(Boolean).map((x) => `<span class="nw">${esc(x)}</span>`).join(" · ") : "";
   const nozTip = (n) => n ? [n.filament || "", n.hours != null ? L("{0} h running time", n.hours) : ""].filter(Boolean).join(" · ") : "";
-  const tiles = [...(p.temps || []).filter((t) => t.cur != null).map((t) => detTile(esc(tr(t.label)), tv(t), { foot: esc(nozFoot(nozOf(t))), tip: nozTip(nozOf(t)) })), p.air ? detTile(L("Air"), esc(tr(p.air))) : ""].filter(Boolean);
+  const tiles = [...(p.temps || []).filter((t) => t.cur != null).map((t) => detTile(esc(tr(t.label)), tv(t), { foot: nozFoot(nozOf(t)), tip: nozTip(nozOf(t)) })), p.air ? detTile(L("Air"), esc(tr(p.air))) : ""].filter(Boolean);
   return `${showJob ? `<div class="pjob pjobnew"><div class="pjobhead"><b class="grow jobname" role="button" tabindex="0" data-file="${esc(p.file || "")}" data-project="${esc(p.project || "")}" title="${esc(L("Tap to rename"))}">${esc(p.name || L("Print job"))}${p.project ? ` <span class="pprojtag">${esc(p.project)}</span>` : ""}</b>${meta ? `<span class="sub">${esc(meta)}</span>` : ""}</div>
     ${active ? jobTiles(p) : ""}</div>` : ""}
     ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${pams(p, true)}${pext(p)}${rack.replace('<details class="rack"', '<details class="rack dfold"')}`;
