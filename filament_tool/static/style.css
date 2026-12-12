@@ -3982,8 +3982,8 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 .ctlcam .ctllight.on { background: #ffd54a; color: #3a2f00; }
 .ctlcam .ctllight svg { width: 18px; height: 18px; }
 /* turning on advanced control: the part about risk and liability stands out */
-.dlg p.liab { padding: 10px 12px; border-radius: 12px; color: var(--ink); background: color-mix(in srgb, var(--warn) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); }
+.dlg p.liab { padding: 10px 12px; border-radius: 12px; color: var(--ink); font-weight: 600; background: color-mix(in srgb, var(--warn) 24%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--warn) 75%, transparent); }
 /* tidy up, step 1: a warning under a switch; the number of free slots next to it */
 .tgl .sub.warntxt { color: var(--warn); }
 .tgl .tglnum { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; align-self: center; }
