@@ -229,8 +229,8 @@ open `http://<address>:8000`.
 - Data lives in `data` next to `docker-compose.yml` (`/data` in the container).
 - The compose file uses the host network; on Docker Desktop (Mac/Windows) use the `ports` lines instead of
   `network_mode: host`.
-- Update with `docker compose pull && docker compose up -d`. Image tags: the version, or `beta` for the newest
-  beta.
+- Update with `docker compose pull && docker compose up -d`. Image tags: the version, `beta` for the newest
+  beta, or `alpha` to also get alpha versions.
 - A reader on Linux (for tinkerers): see the `devices:` lines in `docker-compose.yml`. Stop a host `pcscd`
   and block `pn533_usb` for the ACR122U.
 - Not available in Docker: shutting down the computer, Tailscale setup, installing updates from the interface.
