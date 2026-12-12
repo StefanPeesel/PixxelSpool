@@ -2989,7 +2989,7 @@ async function tidyStart(cab = SORT.cab || "") {
   const rowsOf = (k) => (k ? cabs.filter((c) => c.key === k) : cabs).some((c) => c.line_rows);
   const st = { cab, by: TIDY_HOW.by || "color", groups: new Set(TIDY_HOW.groups || []), gap: !!TIDY_HOW.gap, rows: rowsOf(cab),
     hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
-  const tgl = (k, on, label, sub = "") => `<label class="tgl"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}><span class="tglui" aria-hidden="true"></span><span>${esc(label)}${sub ? `<br><span class="sub">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.slice(1))}` : esc(sub)}</span>` : ""}</span></label>`;
+  const tgl = (k, on, label, sub = "", off = false) => `<label class="tgl${off ? " off" : ""}"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}${off ? " disabled" : ""}><span class="tglui" aria-hidden="true"></span><span>${esc(label)}${sub ? `<br><span class="sub">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.slice(1))}` : esc(sub)}</span>` : ""}</span></label>`;
   // small pictures of the two ways: framed groups with a name, the dots inside carry B / M (Basic, Matte)
   const grp = (name, cols) => `<span class="thgrp"><small>${esc(name) || "&nbsp;"}</small><span>${cols.map(([c, t]) => `<i style="background:${c}${t ? `;color:${textOn(c)}` : ""}">${t || ""}</i>`).join("")}</span></span>`;
   const dots = (...g) => `<span class="thdots" aria-hidden="true">${g.join("")}</span>`;
@@ -3087,6 +3087,12 @@ async function tidyStart(cab = SORT.cab || "") {
     const lv = live();
     // the looks counted: what is in the storage, and what comes in from the reserve when that is switched on
     const spools = [...inCab(st.cab), ...(st.res ? allSpools().filter((x) => waitHome[x.id] && (!st.cab || waitHome[x.id] === st.cab)) : [])], looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
+    // blocks per storage (as the server forms them): with only one, "new level" and "free slot" change nothing
+    const home = new Map(overview.slots.filter((x) => x.kind === "cabinet").flatMap((x) => x.spools.map((y) => [y.id, x.cabinet])));
+    const blkOf = (x) => st.by === "line" ? x.line : `${st.by === "mix" ? "" : tidyMat(x.line) || x.line}|${st.groups.has(lookOf(x)) ? lookOf(x) : ""}`;
+    const blks = {};
+    for (const x of spools) (blks[home.get(x.id) || waitHome[x.id] || ""] ||= new Set()).add(blkOf(x));
+    const oneBlk = spools.length > 0 && Object.values(blks).every((b) => b.size < 2);
     // locked slots (by you, not the storage option) stay as they are
     const nLocked = overview.slots.filter((x) => x.kind === "cabinet" && x.lock && !x.lock.auto && (!st.cab || x.cabinet === st.cab)).length;
     const pic = pics(spools);
@@ -3115,8 +3121,10 @@ async function tidyStart(cab = SORT.cab || "") {
         ? Lp(noNum, "{0} spool without a Bambu number (other brand): in its line it stands by color family.", "{0} spools without a Bambu number (other brands): in their line they stand by color family.")
         : Lp(noNum, "{0} spool without a Bambu number (other brand): it stands behind the Bambu colors, there by color family.", "{0} spools without a Bambu number (other brands): they stand behind the Bambu colors, there by color family."))}</p>` : ""}
       <h4>${L("Room")}</h4>
-      ${tgl("rows", st.rows, st.by !== "line" ? L("Each block starts on a new level") : L("Each line starts on a new level"), st.rows !== rowsOf(st.cab) ? "!" + L("Differs from the storage's setting: only for this time.") : L("As set in the storage."))}
-      ${tgl("gap", st.gap, st.by !== "line" ? L("A free slot after each block") : L("A free slot after each line"), L("Room for the next new color."))}
+      ${tgl("rows", st.rows, st.by !== "line" ? L("Each block starts on a new level") : L("Each line starts on a new level"),
+        oneBlk ? (st.by === "line" ? L("Only one line here, nothing to separate.") : looks.length ? L("Only one block here. Choose a look above as a block of its own.") : L("Only one block here, nothing to separate."))
+          : st.rows !== rowsOf(st.cab) ? "!" + L("Differs from the storage's setting: only for this time.") : L("As set in the storage."), oneBlk)}
+      ${tgl("gap", st.gap, st.by !== "line" ? L("A free slot after each block") : L("A free slot after each line"), L("Room for the next new color."), oneBlk)}
       ${waiting ? tgl("res", st.res, Lp(waiting, "Sort in {0} spool from the reserve", "Sort in {0} spools from the reserve"), L("Colors that have no place in the storage yet.")) : ""}
       ${onOrder ? tgl("orders", st.orders, Lp(onOrder, "Keep a slot for {0} ordered color", "Keep slots for {0} ordered colors"), L("Colors on the way that have no place yet: their slot stays free.")) : ""}
       ${nLocked ? `<p class="sub">${withI(esc(Lp(nLocked, "{0} locked slot stays as it is.", "{0} locked slots stay as they are.")), ihelp(L("Should a spool keep its slot when tidying up? Lock its slot: tap the spool, then “…” › Lock slot. In the preview you can also select it and tap “Lock slot”.")))}</p>` : ""}
