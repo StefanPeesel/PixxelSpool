@@ -2411,7 +2411,7 @@ function drawAms() {
 // advanced control of a slot (as in Bambu Studio): load, unload, read the tag again, tell the printer which spool
 // was assigned by hand; the slot refreshes by itself once the printer reports it
 const ctl = (pid, action, body = {}) => api("api/printer/ctl", { method: "POST", body: { printer: pid, action, ...body } });
-async function slotMenu(b) {
+async function amsSlotMenu(b) {
   const t = (overview?.ams || []).find((x) => x.entity === b.dataset.slotctl && x.printer === b.dataset.printer); if (!t) return;
   const busy = PACTIVE.includes((printerData?.printers || []).find((p) => p.id === t.printer)?.state), ams = !isExt(t) && !busy;
   const choices = [ams && !t.loaded && { label: L("Load"), value: "load" }, ams && t.loaded && { label: L("Unload"), value: "unload" },
@@ -2482,7 +2482,7 @@ function pprint(p) {
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-slotctl], [data-amsdry], [data-pctlmore], [data-pctl], [data-ctlair], [data-ctlext]"); if (!b || b.disabled) return;
   e.stopPropagation(); e.preventDefault();
-  if (b.dataset.slotctl) return slotMenu(b);
+  if (b.dataset.slotctl) return amsSlotMenu(b);
   if (b.dataset.amsdry) return dryDialog(b.dataset.amsdry);
   if (b.dataset.pctlmore) return openCtl(b.dataset.pctlmore);
   const pid = b.dataset.printer || b.closest("[data-printer]")?.dataset.printer;
