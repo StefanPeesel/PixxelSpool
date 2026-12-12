@@ -2132,7 +2132,7 @@ function markUnscanned() {
   document.body.classList.toggle("unscanview", UNSCAN);
   document.querySelectorAll("#storage [data-spool]").forEach((e) => e.classList.toggle("us", UNSCAN && ids.has(+e.dataset.spool)));
   const b = $("#unscanview");
-  if (b) { b.hidden = !ids.size; b.textContent = unscanLabel(ids.size); b.setAttribute("aria-checked", UNSCAN); b.classList.toggle("on", UNSCAN); }
+  if (b) { b.hidden = !ids.size; b.textContent = L("Highlight unscanned spools"); b.setAttribute("aria-checked", UNSCAN); b.classList.toggle("on", UNSCAN); }
   const bar = $("#unscanbar");
   if (UNSCAN) { bar.innerHTML = `<b>${esc(unscanLabel(ids.size))}</b><button type="button" data-unscanoff>${esc(L("Hide"))}</button>`; if (bar.hidden) fadeShow(bar); }
   else if (!bar.hidden) fadeHide(bar);
@@ -3805,8 +3805,9 @@ function markTidy() {
 function tidyShow() {       // the spool to take, in view above the card
   const t = $("#storage .slot.tfrom") || $("#storage .slot.tto") || $("#storage .slot.tout"); if (!t) return;
   const r = t.getBoundingClientRect(), bottom = innerHeight - ($("#sortbar")?.offsetHeight || 0) - 30;
-  if (r.top < (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--headh")) || 64) + 10 || r.bottom > bottom)
-    t.scrollIntoView({ block: "center", behavior: CALM.matches ? "auto" : "smooth" });
+  const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--headh")) || 64) + 10;
+  // into the middle of the room above the card (the card with the list of places is tall)
+  if (r.top < top || r.bottom > bottom) scrollBy({ top: r.top + r.height / 2 - (top + Math.max(top, bottom)) / 2, behavior: CALM.matches ? "auto" : "smooth" });
 }
 // a reserve by its name, a storage slot by its code
 const tidyTo = (id) => { const sl = slotById(id); return sl && sl.kind !== "cabinet" ? T("shelf", sl.cabinet, sl.row) : id; };
@@ -3819,16 +3820,25 @@ function tidyCardEmpty() {
       <button class="primary" data-tidyout>${L("Emptied")}</button></div>`;
   }
   const cur = left.find((x) => x.id === TIDY.focus);
+  const prog = `<div class="tnav"><span class="tprog"><span class="dbar"><i style="width:${Math.round(d / f.length * 100)}%"></i></span><span class="sub">${esc(L("{0} of {1} put away", d, f.length))}</span></span>`;
+  const row = (x) => `<li data-tfocus="${x.id}" class="${x.id === TIDY.focus ? "cur" : ""}">${sw(x.sp)}<span>${title(x.sp)}<br><span class="sub">${esc(x.sp.bambu_no ?? "")}${x.out || TIDY.batch ? "" : " · " + esc(L("from the reserve"))}</span></span>
+        <span class="path">→ ${esc(tidyTo(x.to))}</span><button class="primary small" data-tidyput="${x.id}" aria-label="${esc(L("Put away"))}"><span class="bl">${L("Put away")}</span><span class="bk" aria-hidden="true">✓</span></button></li>`;
+  // storing many spools: the list of places right away, the reader only when it is not clear which spool is which
+  // (a spool held to the reader or tapped: on top, large, with its slot)
+  if (TIDY.batch) return `${cur ? `<div class="tcard">${sw(cur.sp)}<span class="tname"><b>${title(cur.sp)}</b><span class="sub">${esc(cur.sp.bambu_no ?? "")}</span></span>
+      <span class="tpath"><span class="arr">→</span><b>${esc(tidyTo(cur.to))}</b></span><button class="primary" data-tidyput="${cur.id}">${L("Put away")}</button></div>`
+    : `<div class="tcard"><span class="tname"><b>${esc(Lp(left.length, "{0} spool to put away", "{0} spools to put away"))}</b>
+      <span class="sub">${esc(L("Or hold a spool to the reader, then PixxelSpool shows its slot."))}</span></span></div>`}
+    ${left.length > (cur ? 1 : 0) ? `<div class="tlist bulkin"><ol class="reorg tidylist">${left.filter((x) => x !== cur).map(row).join("")}</ol></div>` : ""}
+    ${prog}<button type="button" class="small" data-tidyall>${L("All done")}</button></div>`;
   const card = cur ? `<div class="tcard">${sw(cur.sp)}<span class="tname"><b>${title(cur.sp)}</b><span class="sub">${esc(cur.sp.bambu_no ?? "")}</span></span>
       <span class="tpath"><span class="arr">→</span><b>${esc(tidyTo(cur.to))}</b></span><button class="primary" data-tidyput="${cur.id}">${L("Put away")}</button></div>`
     : `<div class="tcard"><span class="tname"><span class="sub">${esc(L("Hold a spool to the reader or pick it in the list."))}</span></span></div>`;
   const list = TIDY_LIST ? `<div class="tlist"><p class="sub">${esc(L("Still out: tap one to see its slot."))}</p>
       <div class="actions"><button class="small" data-tidyall>${L("All done")}</button></div>
-      <ol class="reorg tidylist">${left.map((x) => `<li data-tfocus="${x.id}" class="${x.id === TIDY.focus ? "cur" : ""}">${sw(x.sp)}<span>${title(x.sp)}<br><span class="sub">${esc(x.sp.bambu_no ?? "")}${x.out ? "" : " · " + esc(L("from the reserve"))}</span></span>
-        <span class="path">→ ${esc(tidyTo(x.to))}</span><button class="primary small" data-tidyput="${x.id}">${L("Put away")}</button></li>`).join("")}</ol></div>` : "";
+      <ol class="reorg tidylist">${left.map(row).join("")}</ol></div>` : "";
   return `${list}${card}
-    <div class="tnav"><span class="tprog"><span class="dbar"><i style="width:${Math.round(d / f.length * 100)}%"></i></span><span class="sub">${esc(L("{0} of {1} put away", d, f.length))}</span></span>
-      <button type="button" class="small${TIDY_LIST ? " on" : ""}" data-tlist aria-expanded="${TIDY_LIST}">${L("List")}</button></div>`;
+    ${prog}<button type="button" class="small${TIDY_LIST ? " on" : ""}" data-tlist aria-expanded="${TIDY_LIST}">${L("List")}</button></div>`;
 }
 // the marked spools are out: in the data they go to the reserve in one go; spools in the AMS get their new slot right away
 async function tidyOut() {
@@ -3856,15 +3866,17 @@ async function tidyScanEmpty(sp) {
   if (!TIDY.fin.some((x) => x.id === sp.id && !TIDY.placed.includes(x.id))) { toast(L("{0} stays where it is.", cname(sp))); return; }
   if (TIDY.focus != null && TIDY.focus !== sp.id) await tidyPut(TIDY.focus, true);
   if (TIDY) { TIDY.focus = sp.id; tidySave(); }
-  await refresh(); drawStorage(); drawSortBar(); tidyShow();
+  await refresh(); drawStorage(); drawSortBar(); tidyShow(); tidyRowShow();
 }
+const tidyRowShow = () => { const l = $("#sortbar .tlist.bulkin"); if (l) l.scrollTop = 0; };      // the list from the top again after a scan
 document.addEventListener("click", async (e) => {
   if (!TIDY || TIDY.mode !== "empty") return;
   if (e.target.closest("[data-tidyout]")) { e.target.closest("button").disabled = true; tidyOut(); return; }
   const b = e.target.closest("[data-tidyput]");
   if (b) { b.disabled = true; await tidyPut(+b.dataset.tidyput); await refresh(); drawStorage(); drawSortBar(); return; }
   const li = e.target.closest("[data-tfocus]");
-  if (li) { TIDY.focus = +li.dataset.tfocus; TIDY_LIST = false; tidySave(); drawStorage(); drawSortBar(); tidyShow(); }
+  if (li) { const top = $("#sortbar .tlist.bulkin")?.scrollTop; TIDY.focus = +li.dataset.tfocus; TIDY_LIST = false; tidySave(); drawStorage(); drawSortBar(); tidyShow();
+    const l = $("#sortbar .tlist.bulkin"); if (l && top != null) l.scrollTop = top; }     // the list stays where it was
 });
 function tidyCard() {
   if (TIDY.mode === "empty") return tidyCardEmpty();
@@ -10858,6 +10870,8 @@ $("#touropen").onclick = () => startTour();
 
 document.body.dataset.view = view;
 applyLang();
+// the arranging card's height, so the storage can scroll its last rows above it
+if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty("--sbh", ($("#sortbar").offsetHeight || 0) + "px")).observe($("#sortbar"));
 const booted = refresh().then(render);
 api("api/batch").then(async (b) => { batch = b; drawBatch(); await booted; manyResume(); });
 connectLive();

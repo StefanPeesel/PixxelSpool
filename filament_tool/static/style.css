@@ -3855,7 +3855,7 @@ body[data-host="haapp"] #wizbody .nohaappwiz { display: none; }   /* the wizard 
 .modebar button.link.strong { font-weight: 700; }
 body.arranging header, body.arranging #tabbar, body.arranging #tidypill { visibility: hidden; pointer-events: none; }
 body.arranging #today, body.arranging #returns, body.arranging #jobnote, body.arranging #drynote, body.arranging #ordmenu, body.arranging #selmode { display: none !important; }
-body.arranging main { padding-bottom: 240px; }
+body.arranging main { padding-bottom: max(240px, calc(var(--sbh, 0px) + 24px)); }   /* room to scroll the last rows above the card */
 .tsteps { display: flex; align-items: center; gap: 8px; list-style: none; margin: 0; padding: 0; font-size: 14px; color: var(--quiet); }
 .tsteps li { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .tsteps li + li::before { content: ""; width: 26px; height: 1.5px; border-radius: 1px; background: var(--line); margin-right: 1px; }
@@ -3900,6 +3900,16 @@ body.sorting .slot.picked { outline: 4px solid var(--ink); outline-offset: -4px;
 .sortbar.work .tlist .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
 .sortbar.work .tlist .reorg li { cursor: pointer; padding: 8px 10px; margin-bottom: 6px; }
 .sortbar.work .tlist .reorg li.cur { box-shadow: inset 0 0 0 2px var(--accent); }
+.sortbar.work .tlist.bulkin { max-height: 34vh; overflow: auto; overscroll-behavior: contain; margin: 10px 0; }   /* storing many spools: the list of places */
+.reorg button .bk { display: none; }
+/* phones: one line per spool, the button only a tick */
+@media (max-width: 640px) { .sortbar.work .tlist.bulkin { max-height: 26vh; }
+  .sortbar.work .tlist.bulkin .reorg li { flex-wrap: nowrap; gap: 10px; }
+  .sortbar.work .tlist.bulkin .reorg li > span:not(.path) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tlist.bulkin .reorg button .bl { display: none; } .tlist.bulkin .reorg button .bk { display: inline; }
+  .tlist.bulkin .reorg button { min-width: 40px; } }
+.sortbar.work .tlist.bulkin .reorg { margin: 0; }
+.sortbar.work .tlist.bulkin .reorg li:last-child { margin-bottom: 0; }
 .sortbar.work > .msg { margin-bottom: 10px; }
 @media (max-width: 560px) { .sortbar.work .tcard { grid-template-columns: auto minmax(0, 1fr); }
   .sortbar.work .tpath, .sortbar.work .tcard > button, .sortbar.work .twait { grid-column: 1 / -1; } .sortbar.work .tcard > button { width: 100%; } }
