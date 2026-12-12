@@ -1375,6 +1375,7 @@
  "PixxelSpool tells you when it is done.": "PixxelSpool te avisa cuando termine.",
  "PixxelSpool then counts it as in the AMS until the slot is empty, and subtracts what finished prints use. Its storage slot stays free for it.": "PixxelSpool la considera en el AMS hasta que la ranura quede vacía y resta lo que consumen las impresiones terminadas. Su lugar en el almacén queda reservado.",
  "PixxelSpool then gets an encrypted address of its own that only your devices can open.": "PixxelSpool recibe así una dirección cifrada propia que solo pueden abrir tus dispositivos.",
+ "PixxelSpool then sends commands straight to your printer: temperatures, fans, axes, loading and unloading. Bambu does not officially support this. Use at your own risk; we accept no liability for damage to the printer, accessories or prints.": "PixxelSpool enviará órdenes directamente a tu impresora: temperaturas, ventiladores, ejes, carga y descarga. Bambu no admite oficialmente esta vía. El uso es bajo tu propia responsabilidad; no asumimos ninguna responsabilidad por daños en la impresora, los accesorios o las impresiones.",
  "PixxelSpool ticks it off there and takes over the price.": "PixxelSpool la marca allí y toma el precio.",
  "Place": "Lugar",
  "Place a spool": "Coloca una bobina",

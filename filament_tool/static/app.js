@@ -1405,8 +1405,9 @@ $("#hmsquiet").onchange = async () => { await saveSettings({ hms_quiet: $("#hmsq
 // advanced control: switched on only after the user knows what LAN-only mode costs
 $("#lanctl").onchange = async () => {
   const on = $("#lanctl").checked;
-  if (on && !await askConfirm(L("This only works when your printer runs in LAN-only mode with developer mode (on the printer: Settings › LAN only, then developer mode). In this mode you can no longer control the printer with the Bambu Handy app or through the cloud. Bambu Studio and PixxelSpool keep working in your network."),
-    { title: L("Turn on advanced control?"), ok: L("Turn on") })) { $("#lanctl").checked = false; return; }
+  if (on && !await askConfirm(`${esc(L("This only works when your printer runs in LAN-only mode with developer mode (on the printer: Settings › LAN only, then developer mode). In this mode you can no longer control the printer with the Bambu Handy app or through the cloud. Bambu Studio and PixxelSpool keep working in your network."))}</p>
+    <p>${esc(L("PixxelSpool then sends commands straight to your printer: temperatures, fans, axes, loading and unloading. Bambu does not officially support this. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}`,
+    { html: true, title: L("Turn on advanced control?"), ok: L("Turn on") })) { $("#lanctl").checked = false; return; }
   await saveSettings({ lan_control: on }); await loadPrinter();
 };
 // advanced control on: each printer with what it allows, read from its own status (nothing is sent)
