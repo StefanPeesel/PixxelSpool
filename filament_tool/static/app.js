@@ -324,7 +324,7 @@ function drawConts() {
   box.innerHTML = `<h4>${withI(L("Cans and boxes"), ihelp(L("An opened spool takes up moisture from the air and has to be dried at some point. In a closed can or box that takes longer. With desiccant (e.g. silica gel) or in a vacuum bag it stays dry. Enter here what you have, then PixxelSpool tells you which opened spools should go in first."), "cans"))}</h4>
     <p class="sub">${esc(L("Do you use cans, dry boxes or vacuum bags? Then PixxelSpool knows which spools stay dry and which should go in."))}</p>
     ${list.map((c, i) => `<div class="cabedit contedit" data-ci="${i}">
-      <div class="cehead"><span class="cetitle"><b>${esc(contName(c))}</b><span class="sub">${esc(c.count > 1 ? L("{0} × {1} spools", c.count, c.per) : Lp(c.per, "{0} spool", "{0} spools"))}${used[c.id] != null ? " · " + esc(L("{0} of {1} used", used[c.id], c.count * c.per)) : ""}</span></span>${ceDel(`data-cdel="${i}"`)}</div>
+      <div class="cehead"><span class="cetitle"><b>${contIco(c)}${esc(contName(c))}</b><span class="sub">${c.name ? esc(contKind(c.kind)) + " · " : ""}${esc(c.count > 1 ? L("{0} × {1} spools", c.count, c.per) : Lp(c.per, "{0} spool", "{0} spools"))}${used[c.id] != null ? " · " + esc(L("{0} of {1} used", used[c.id], c.count * c.per)) : ""}</span></span>${ceDel(`data-cdel="${i}"`)}</div>
       <div class="cegrid">
         <label>${L("Kind")}${ceSeg("kind", c.kind, [["can", L("Can")], ["box", L("Dry box")], ["vacuum", L("Vacuum bag")]])}</label>
         <label>${L("Name")}<input data-cf="name" value="${esc(c.name || "")}" maxlength="24" placeholder="${esc(contKind(c.kind))}"></label>
@@ -335,7 +335,9 @@ function drawConts() {
       ${c.desiccant ? `<div class="cegrid"><label>${L("Remind me to check the desiccant")}<select data-cf="check_weeks">${[0, 2, 4, 8, 12].map((w) => `<option value="${w}"${+c.check_weeks === w ? " selected" : ""}>${w ? esc(Lp(w, "every {0} week", "every {0} weeks")) : esc(L("never"))}</option>`).join("")}</select></label>
         ${c.id ? `<label>${L("Last checked")}<span class="contchk">${c.checked_at ? esc(fmtDay(parseDay(c.checked_at))) : "–"} <button type="button" class="small" data-cchk="${esc(c.id)}">${L("Checked today")}</button></span></label>` : ""}</div>` : ""}`}
     </div>`).join("")}
-    <div class="actions"><button type="button" id="contadd">${L(list.length ? "Add more" : "Yes, add")}</button></div>
+    <div class="actions contadd">${[["can", L("Add a can")], ["box", L("Add a dry box")], ["vacuum", L("Add a vacuum bag")]].map(([k, t]) =>
+      `<button type="button" data-cadd="${k}">${contIco({ kind: k })}${esc(t)}</button>`).join("")}</div>
+    ${list.length ? "" : `<p class="sub">${esc(L("You can add several, of different kinds."))}</p>`}
     ${(plan.put || []).length ? `<div class="contplan"><b>${L("Should go in first")}</b><span class="sub">${esc(L("Opened spools that suffer most from moisture and are rarely used. If one is already in there, tap “Lies inside”."))}</span>
       ${plan.put.map((sp) => `<div class="controw"><span>${name(sp)}</span><button type="button" class="small" data-cput="${sp.id}">${L("Lies inside")}</button></div>`).join("")}${plan.put.length > 1 ? `<div class="actions"><button type="button" class="small" id="contall">${L("All lie inside")}</button></div>` : ""}</div>` : ""}
     ${(plan.swap || []).length ? `<div class="contplan"><b>${L("Better swap")}</b><span class="sub">${esc(L("All full: the first one needs it more than the second one inside."))}</span>
@@ -356,7 +358,8 @@ function drawConts() {
     d[i][f] = el.type === "checkbox" ? el.checked : f === "name" ? el.value : +el.value; save(d);
   }));
   box.querySelectorAll("[data-cdel]").forEach((b) => (b.onclick = () => { const d = cur(); d.splice(+b.dataset.cdel, 1); save(d); }));
-  $("#contadd").onclick = () => save([...cur(), { kind: "can", name: "", count: 1, per: 1, desiccant: true, check_weeks: 0 }]);
+  box.querySelectorAll("[data-cadd]").forEach((b) => (b.onclick = () =>
+    save([...cur(), { kind: b.dataset.cadd, name: "", count: 1, per: 1, desiccant: b.dataset.cadd !== "vacuum", check_weeks: 0 }])));
   box.querySelectorAll("[data-cchk]").forEach((b) => (b.onclick = async () => {
     await api(`api/containers/${b.dataset.cchk}/checked`, { method: "POST" }).catch((e) => toast(e.message));
     overview.settings = await api("api/settings"); drawConts(); toast(L("Saved"));

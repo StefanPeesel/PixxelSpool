@@ -3739,3 +3739,6 @@ body.tidyprev .slot.kept { filter: saturate(.85); }
   #cabs .slot.hascont .nm { padding-right: 12px; }
   #cabs .slot.hascont.haslock .nm { padding-right: 24px; }
 }
+.contedit .cetitle .contico { width: 16px; height: 16px; vertical-align: -2px; margin-right: 6px; opacity: .8; }
+.contadd { flex-wrap: wrap; }
+.contadd button .contico { width: 15px; height: 15px; vertical-align: -2px; margin-right: 6px; }
