@@ -3950,3 +3950,11 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
   background: color-mix(in srgb, var(--ink) 8%, transparent); display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
 .ctlpair button:disabled { opacity: .35; }
 .ctlpair svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Options › LAN mode: each printer with what advanced control can do there */
+.lanprn .optrow { border-top: 1px solid var(--line); }
+.lanst { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap;
+  background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--quiet); }
+.lanst::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.lanst.ok { color: #30d158; background: color-mix(in srgb, #30d158 14%, transparent); }
+.lanst.warn { color: #ff9f0a; background: color-mix(in srgb, #ff9f0a 14%, transparent); }

@@ -1409,6 +1409,15 @@ $("#lanctl").onchange = async () => {
     { title: L("Turn on advanced control?"), ok: L("Turn on") })) { $("#lanctl").checked = false; return; }
   await saveSettings({ lan_control: on }); await loadPrinter();
 };
+// advanced control on: each printer with what it allows, read from its own status (nothing is sent)
+function drawLanPrinters() {
+  const box = $("#lanprn"); if (!box) return;
+  const ps = printerData?.printers || [];
+  box.hidden = SET().lan_control !== true || !ps.length;
+  if (box.hidden) return;
+  const st = (p) => !p.connected ? ["off", L("Not connected")] : p.locked ? ["warn", L("Developer mode off")] : ["ok", L("Can be controlled")];
+  box.innerHTML = ps.map((p) => { const [k, t] = st(p); return `<div class="optrow"><span>${esc(p.printer_name || p.model || p.id)}${k === "warn" ? `<small class="ohint">${esc(L("To control it, on the printer: Settings › LAN only, then developer mode."))}</small>` : ""}</span><span class="lanst ${k}">${esc(t)}</span></div>`; }).join("");
+}
 $("#exthide").onchange = async () => { await saveSettings({ show_ext: !$("#exthide").checked }); drawAms(); drawPrinter(); };
 $("#jobdoneh").onchange = async () => { await saveSettings({ job_done_h: +$("#jobdoneh").value }); };
 document.querySelectorAll("[data-amsview]").forEach((b) => (b.onclick = async () => { await saveSettings({ ams_view: b.dataset.amsview }); drawAms(); }));
@@ -7591,7 +7600,7 @@ let printerData = null, rackOpen = pref("rackOpen", "0") === "1", extOpen = pref
 const LIGHT_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z"/></svg>`;
 async function loadPrinter() {
   try { printerData = await api("api/printer"); } catch (e) { printerData = null; }
-  drawPrinter(); wizSync();
+  drawPrinter(); wizSync(); drawLanPrinters();
   if (overview) { drawAms(); drawJob(); }   // external spools move between AMS card and printer card; the job card needs the print state
 }
 // AMS slots with the same filament that take over when this one runs out (filament backup)
