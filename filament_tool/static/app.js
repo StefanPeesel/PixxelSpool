@@ -3957,6 +3957,7 @@ function ghostFade(el) {
   Object.assign(g.style, { position: "absolute", left: el.offsetLeft + "px", top: el.offsetTop + "px", width: el.offsetWidth + "px", margin: 0, pointerEvents: "none" });
   el.after(g);
   requestAnimationFrame(() => g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, easing: "ease" }).finished.then(() => g.remove(), () => g.remove()));
+  setTimeout(() => g.remove(), 1200);     // a page in the background runs no animations: never leave the copy lying there
 }
 function drawStorage() {
   if (FROZEN) return;
@@ -4521,6 +4522,7 @@ function render() {
     if (getComputedStyle(el).position === "static") { el.style.position = "relative"; setTimeout(() => (el.style.position = ""), 320); }
     el.append(ghost);
     ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: "ease", fill: "forwards" }).finished.then(() => ghost.remove(), () => ghost.remove());
+    setTimeout(() => { ghost.remove(); el.style.overflow = ""; }, 600);      // also when the page runs no animations (in the background)
     [...el.children].filter((x) => x !== ghost && !x.matches(".sheetclose")).forEach((x) =>
       x.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 260, delay: 90, easing: ease, fill: "backwards" }));
     if (Math.abs(h1 - r0.height) > 2) {
