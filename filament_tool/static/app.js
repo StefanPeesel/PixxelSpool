@@ -2781,15 +2781,14 @@ const tidySave = () => setPref("tidy", TIDY ? JSON.stringify(TIDY) : "");
 // block from a new level, color strip or Bambu number. by/groups/gap are remembered, rows and hue start from the
 // storage's settings every time.
 let TIDY_HOW = (() => { try { return JSON.parse(pref("tidyHow", "") || "{}") || {}; } catch (e) { return {}; } })();
-const tidyLooks = () => [["clear", L("Translucent")], ["silk", L("Silk")], ["sparkle", L("Glitter")], ["metal", L("Metal")], ["multi", L("Multi-color")], ["glow", L("Glow")], ["wood", L("Wood & marble")]];
-const METAL_RE = /\b(gold|golden|silver|bronze|copper|brass|titan|titanium|chrome|aluminium|aluminum|steel)\b/i;
+const tidyLooks = () => [["clear", L("Translucent")], ["silk", L("Silk")], ["sparkle", L("Galaxy & glitter")], ["metal", L("Metal")], ["multi", L("Multi-color")], ["glow", L("Glow")], ["wood", L("Wood & marble")]];
 function lookOf(sp) {      // the same as _look in logic.py
   const line = sp.line || "", name = sp.name_en || sp.color_name || "", low = (line + " " + name).toLowerCase();
   if (/translucent|transparent|\bclear\b/.test(low)) return "clear";
   if ((sp.kind || "single") !== "single" || /multi-color|gradient|dynamic/.test(low)) return "multi";
   if (low.includes("silk")) return "silk";
   if (/sparkle|galaxy|glitter/.test(low)) return "sparkle";
-  if (/metal/i.test(line) || METAL_RE.test(name)) return "metal";
+  if (/metal/i.test(line)) return "metal";
   if (low.includes("glow")) return "glow";
   if (/wood|marble/.test(low)) return "wood";
   return "";
@@ -2813,7 +2812,8 @@ async function tidySuggest(cab, h = SORT.how) {
 async function tidyStart(cab = SORT.cab || "") {
   const cabs = CABS().filter((c) => overview.slots.some((x) => x.kind === "cabinet" && x.cabinet === c.key && x.spools.length));
   const inCab = (k) => overview.slots.filter((x) => x.kind === "cabinet" && (!k || x.cabinet === k)).flatMap((x) => x.spools);
-  let waiting = 0, onOrder = 0; try { const r0 = await api(tidyQuery(cab, { by: "line" })); waiting = r0.waiting || 0; onOrder = r0.on_order || 0; } catch (e) {}
+  let waiting = 0, onOrder = 0, waitHome = {};
+  try { const r0 = await api(tidyQuery(cab, { by: "line" })); waiting = r0.waiting || 0; onOrder = r0.on_order || 0; waitHome = r0.waiting_home || {}; } catch (e) {}
   const rowsOf = (k) => (k ? cabs.filter((c) => c.key === k) : cabs).some((c) => c.line_rows);
   const st = { cab, by: TIDY_HOW.by || "line", groups: new Set(TIDY_HOW.groups || []), gap: !!TIDY_HOW.gap, rows: rowsOf(cab),
     hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
@@ -2823,7 +2823,8 @@ async function tidyStart(cab = SORT.cab || "") {
   const dots = (...g) => `<span class="thdots" aria-hidden="true">${g.join("")}</span>`;
   const legend = `<span class="thleg" aria-hidden="true"><i>B</i> Basic <i>M</i> Matte <i>S</i> Silk</span>`;
   const draw = () => {
-    const spools = inCab(st.cab), looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
+    // the looks counted: what is in the storage, and what comes in from the reserve when that is switched on
+    const spools = [...inCab(st.cab), ...(st.res ? allSpools().filter((x) => waitHome[x.id] && (!st.cab || waitHome[x.id] === st.cab)) : [])], looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
     const manual = spools.filter((x) => x.manual_place).length;
     return `<div class="tidyset">${tidySteps(1)}
       ${cabs.length > 1 ? `<h4>${L("Which storage?")}</h4><div class="seg on-always thcab" role="group">${[["", L("All storages")], ...cabs.map((c) => [c.key, cabName(c.key)])].map(([k, t]) =>
@@ -2858,7 +2859,7 @@ async function tidyStart(cab = SORT.cab || "") {
     else if (b.dataset.thby) st.by = b.dataset.thby;
     else if (b.dataset.thlook) st.groups.has(b.dataset.thlook) ? st.groups.delete(b.dataset.thlook) : st.groups.add(b.dataset.thlook);
     else if (b.dataset.thhue) st.hue = b.dataset.thhue === "1";
-    else if (e.type === "change") { const k = b.dataset.th; st[k] = b.checked; if (k === "rows") st.rowsSet = true; else if (k !== "keep") return; }
+    else if (e.type === "change") { const k = b.dataset.th; st[k] = b.checked; if (k === "rows") st.rowsSet = true; else if (k !== "keep" && k !== "res") return; }
     else return;
     box.outerHTML = draw();
   };
@@ -4098,6 +4099,13 @@ async function spoolAction(s, act, sure = false) {
       await refresh(); showSpool(r.spool, null, () => esc(L("Tag removed.")));
       return;
     }
+    // what "empty" does, before it happens (it can be undone right after, in the message at the bottom)
+    if (act === "empty" && !await askConfirm(`<p>${esc(L("The spool then counts as used up:"))}</p><ul class="dlglist">
+        ${s.in_cabinet && s.slot_id ? `<li>${esc(L("Its slot {0} becomes free for another spool.", s.slot_id))}</li>` : ""}
+        <li>${esc(L("It no longer counts as stock. If it was your last spool of this color or you keep a minimum for it, the color appears in what to buy."))}</li>
+        <li>${esc(L("It stays in the statistics and the history."))}</li></ul>${emptyHint()}
+        <span class="dlgnote">${esc(L("Right after, you can still undo it."))}</span>`,
+      { title: L("Mark {0} as empty?", `${s.line} ${cname(s)}`), ok: L("Empty"), danger: true, html: true })) return;
     if (act.startsWith("swapwith:")) {
       const [, oid, force] = act.split(":");
       const res = await api(`api/spools/${s.id}/swapwith`, { method: "POST", body: { other: +oid, force: !!force } });

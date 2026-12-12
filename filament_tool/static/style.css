@@ -3723,3 +3723,4 @@ body.tidyprev .slot.kept { filter: saturate(.85); }
 .thcard .thleg i:first-child { margin-left: 0; }
 /* the spool number: a short explanation on hover */
 .spno { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+.askdlg .dlglist { margin: 6px 0 10px; padding-left: 20px; display: grid; gap: 4px; }

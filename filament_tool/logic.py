@@ -302,7 +302,7 @@ def _look(s: dict) -> str:
         return "silk"
     if "sparkle" in low or "galaxy" in low or "glitter" in low:
         return "sparkle"
-    if "metal" in line.lower() or _METAL.search(name):
+    if "metal" in line.lower():         # a plain gold or silver (PLA Basic Gold) is no metal look
         return "metal"
     if "glow" in low:
         return "glow"
@@ -603,7 +603,8 @@ def tidy_plan(conn: sqlite3.Connection, cab: str = "", keep_manual: bool = False
     return {"steps": steps, "target": {str(k): v for k, v in target.items()}, "tight": tight, "manual": manual,
             "ordered": ordered, "on_order": len(_on_order(conn)),
             "reserve": sum(1 for sid in target if not spools[sid]["in_cabinet"]), "left": len(left),
-            "waiting": len(_waiting(conn))}
+            "waiting": len(_waiting(conn)),
+            "waiting_home": {str(w["id"]): db.home_cabinet(w["line"]) for w in _waiting(conn)}}
 
 
 def _multi_slot(conn: sqlite3.Connection, product_id: int, line: str) -> Optional[str]:
