@@ -3074,9 +3074,9 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 #log .logday:first-child { margin-top: 4px; }
 /* 1.1: a day is one card; its rows are single lines, in columns when there is room (the lines between them are
    shadows outside each row, the card cuts off those at its edges) */
-#log .loggrp { border: 1px solid var(--lg-edge); border-radius: 16px; overflow: hidden;
+#log .loggrp { border: 1px solid var(--lg-edge); border-radius: 16px; overflow: hidden;   /* the list sits 1px up and left: no line doubles the edge */
   background: color-mix(in srgb, var(--card) 82%, transparent); }   /* no blur per card: the history can be long */
-#log .loggrp > ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
+#log .loggrp > ul { list-style: none; margin: -1px 0 0 -1px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
 #log .logrow { border: 0; border-radius: 0; background: none; padding: 8px 12px; gap: 10px; min-height: 44px;
   box-shadow: 0 -.5px 0 var(--line), -.5px 0 0 var(--line); }
 #log .logrow[data-logspool]:hover { background: var(--lg-strong); }
