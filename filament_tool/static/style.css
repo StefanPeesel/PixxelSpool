@@ -2839,7 +2839,7 @@ button.dtile:hover { background: color-mix(in srgb, var(--ink) 9%, transparent) 
 .addon { display: inline-flex; cursor: default; }
 .addon:focus { outline: none; }
 .addon svg { width: 24px; height: 24px; }
-.addon.power svg { fill: #f5c400; stroke: none; }
+.addon.power svg { fill: currentColor; stroke: none; }
 .addon.switch svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .addon[data-tip]:is(:hover, :focus)::after { content: attr(data-tip); position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: max-content; max-width: 100%;
   padding: 8px 10px; border-radius: 10px; background: var(--card, #2a2a2a); color: var(--ink); font-size: 12.5px; font-weight: 400; line-height: 1.35;
@@ -3910,3 +3910,42 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 .ptrash button { background: none; border: 0; padding: 4px 2px; min-height: 0; color: var(--quiet); font: inherit; font-size: 13px; cursor: pointer; }
 .ptrash button:hover { color: var(--accent); }
 .ptrashdlg li button { min-height: 0; padding: 4px 12px; font-size: 13px; margin-left: 10px; }
+
+/* advanced control: tiles like the printer card, a round pad for X/Y */
+.dlg.ctlwide { width: min(520px, 100%); }
+.dlg.ctlwide .actions { position: sticky; bottom: -1px; background: var(--card); padding-top: 10px; margin-top: 6px; }   /* "Done" stays in reach */
+.ctltiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+.ctltile { gap: 4px; }
+.ctltile > b { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ctltile .dlab { font-size: 12px; color: var(--quiet); }
+.ctltile.heating { background: color-mix(in srgb, #ff9f0a 16%, transparent); }
+.ctltile.heating > b { color: #ff9f0a; }
+.ctlstep { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
+.ctlstep button { width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; font-size: 18px; line-height: 1; color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 8%, transparent); display: grid; place-items: center; flex: none; }
+.ctlstep input { flex: 1; min-width: 0; width: 100%; margin: 0; padding: 4px 0; min-height: 0; border: 0; background: transparent; color: var(--ink);
+  text-align: center; font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+.ctlstep input::-webkit-inner-spin-button, .ctlstep input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.ctltile input[type="range"] { width: 100%; margin: 4px 0 0; height: 26px; -webkit-appearance: none; appearance: none; border-radius: 99px; cursor: pointer;
+  background: linear-gradient(90deg, var(--accent, #0a84ff) var(--v, 0%), color-mix(in srgb, var(--ink) 10%, transparent) var(--v, 0%)); }
+.ctltile input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.ctltile input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.ctlseg { display: flex; gap: 4px; padding: 3px; margin-bottom: 6px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.ctlseg button { flex: 1; min-height: 0; padding: 7px 8px; border: 0; border-radius: 99px; background: transparent; color: var(--ink); font-size: 13px; }
+.ctlseg button.on { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.2); font-weight: 600; }
+.jog { position: relative; width: 216px; height: 216px; margin: 4px auto; border-radius: 50%; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.jog::before { content: ""; position: absolute; inset: 46px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.jog button { position: absolute; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); display: grid; place-items: center; }
+.jog button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.jog button:disabled { opacity: .3; cursor: default; }
+.jog svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.jog .jt2 { top: 4px; left: 88px; } .jog .jt1 { top: 50px; left: 88px; } .jog .jb1 { bottom: 50px; left: 88px; } .jog .jb2 { bottom: 4px; left: 88px; }
+.jog .jl2 { left: 4px; top: 88px; } .jog .jl1 { left: 50px; top: 88px; } .jog .jr1 { right: 50px; top: 88px; } .jog .jr2 { right: 4px; top: 88px; }
+.jog .jhome { width: 44px; height: 44px; left: 86px; top: 86px; background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.jog .jhome.need { background: var(--accent, #0a84ff); color: #fff; }
+.ctlnote { text-align: center; margin: 4px 0 0; }
+.ctlpair { display: flex; gap: 6px; margin-top: 4px; }
+.ctlpair button { flex: 1; min-height: 0; padding: 7px 6px; border: 0; border-radius: 99px; font-size: 13px; color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 8%, transparent); display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
+.ctlpair button:disabled { opacity: .35; }
+.ctlpair svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }

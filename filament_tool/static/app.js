@@ -2463,19 +2463,24 @@ const CTL_ICO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 
 function openCtl(pid) {
   const p = (printerData?.printers || []).find((x) => x.id === pid), c = p?.ctl; if (!c) return;
   const active = PACTIVE.includes(p.state), max = { nozzle: 350, bed: 120, chamber: 65 };
-  const heat = c.heat.filter((h) => h.cur != null).map((h) => `<label class="ctlrow"><span>${esc(tr(h.label))} <small class="sub">${Math.round(tconv(h.cur))}°</small></span>
-    <span class="ctlin"><input type="number" inputmode="numeric" min="0" max="${inT(max[h.part])}" step="5" value="${inT(h.tar || 0)}" data-ctltemp="${h.part}" data-nozzle="${h.nozzle ?? 0}">${TSYM()}</span></label>`).join("");
-  const air = c.air_modes.length ? `<div class="ctlrow"><span>${esc(L("Air duct"))}</span><span class="pctlbtns">${c.air_modes.map((m) => `<button type="button" data-ctlair="${m.id}" class="${m.id === c.air_mode ? "on" : ""}">${esc(tr(m.name))}</button>`).join("")}</span></div>` : "";
-  const fans = c.fans.map((f) => `<label class="ctlrow"><span>${esc({ 1: L("Part cooling fan"), 2: L("Auxiliary fan"), 3: L("Chamber fan") }[f.id] || f.name)}</span><span class="ctlin"><input type="range" min="0" max="100" step="10" value="${f.pct}" data-ctlfan="${f.id}"><output>${f.pct} %</output></span></label>`).join("");
-  const mv = (ax) => `<div class="ctlrow"><span>${ax}</span><span class="pctlbtns">${[-10, -1, 1, 10].map((s) => `<button type="button" data-pmove="${s}" data-axis="${ax}" data-printer="${esc(p.id)}" ${p.home_z ? "" : "disabled"}>${s < 0 ? "−" : "+"}${Math.abs(s)}</button>`).join("")}</span></div>`;
-  const axes = active ? "" : mv("X") + mv("Y") + (p.home_z ? "" : `<p class="sub">${esc(L("Press Home first so the printer knows where its axes are."))}</p>`);
+  // tiles like the printer card: the temperature big, the target below with − and + (or typed in)
+  const heat = c.heat.filter((h) => h.cur != null).map((h) => `<div class="dtile ctltile${h.tar > 0 ? " heating" : ""}"><span class="dlab">${esc(tr(h.label))}</span><b>${Math.round(tconv(h.cur))}°</b>
+    <span class="ctlstep"><button type="button" data-tstep="-5" aria-label="−5">−</button><input type="number" inputmode="numeric" min="0" max="${inT(max[h.part])}" step="5" value="${inT(h.tar || 0)}" data-ctltemp="${h.part}" data-nozzle="${h.nozzle ?? 0}" aria-label="${esc(tr(h.label))}"><button type="button" data-tstep="5" aria-label="+5">+</button></span></div>`).join("");
+  const air = c.air_modes.length ? `<div class="ctlseg">${c.air_modes.map((m) => `<button type="button" data-ctlair="${m.id}" class="${m.id === c.air_mode ? "on" : ""}">${esc(tr(m.name))}</button>`).join("")}</div>` : "";
+  const fans = c.fans.map((f) => `<label class="dtile ctltile"><span class="dlab">${esc({ 1: L("Part cooling fan"), 2: L("Auxiliary fan"), 3: L("Chamber fan") }[f.id] || f.name)}</span><b><output>${f.pct}</output> %</b>
+    <input type="range" min="0" max="100" step="10" value="${f.pct}" style="--v:${f.pct}%" data-ctlfan="${f.id}"></label>`).join("");
+  // X and Y on a round pad as in Bambu Studio: inner ring 1 mm, outer ring 10 mm, Home in the middle
+  const jb = (ax, s, rot, pos) => `<button type="button" class="j${pos}" data-pmove="${s}" data-axis="${ax}" data-printer="${esc(p.id)}" ${p.home_z ? "" : "disabled"} title="${ax} ${s > 0 ? "+" : "−"}${Math.abs(s)} mm" aria-label="${ax} ${s > 0 ? "+" : "−"}${Math.abs(s)} mm"><svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${rot}deg)"><path d="${MOVE_ICO[Math.abs(s) === 10 ? "up2" : "up"]}"/></svg></button>`;
+  const axes = active ? "" : `<div class="jog">${jb("Y", 10, 0, "t2")}${jb("Y", 1, 0, "t1")}${jb("Y", -1, 180, "b1")}${jb("Y", -10, 180, "b2")}${jb("X", -10, -90, "l2")}${jb("X", -1, -90, "l1")}${jb("X", 1, 90, "r1")}${jb("X", 10, 90, "r2")}
+    <button type="button" class="jhome${p.home_z ? "" : " need"}" data-phome="${esc(p.id)}" title="${esc(L("Home all axes"))}" aria-label="${esc(L("Home all axes"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/></svg></button></div>`
+    + (p.home_z ? "" : `<p class="sub ctlnote">${esc(L("Press Home first so the printer knows where its axes are."))}</p>`);
   const ext = active ? "" : c.heat.filter((h) => h.part === "nozzle").map((h) => {
-    const cold = (h.cur ?? 0) < 170, b = (v, ico, t) => `<button type="button" data-ctlext="${v}" data-nozzle="${h.nozzle}" ${cold ? "disabled" : ""} title="${esc(t)}" aria-label="${esc(t)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOVE_ICO[ico]}"/></svg><small>10</small></button>`;
-    return `<div class="ctlrow"><span>${esc(tr(h.label))}${cold ? ` <small class="sub">${esc(L("at least {0}", fmtT(170)))}</small>` : ""}</span><span class="pctlbtns">${b(-10, "up", L("Retract 10 mm"))}${b(10, "dn", L("Extrude 10 mm"))}</span></div>`;
+    const cold = (h.cur ?? 0) < 170, b = (v, ico, t) => `<button type="button" data-ctlext="${v}" data-nozzle="${h.nozzle}" ${cold ? "disabled" : ""} title="${esc(t)}" aria-label="${esc(t)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOVE_ICO[ico]}"/></svg>10 mm</button>`;
+    return `<div class="dtile ctltile"><span class="dlab">${esc(tr(h.label))}</span>${cold ? `<small class="sub">${esc(L("at least {0}", fmtT(170)))}</small>` : ""}<span class="ctlpair">${b(-10, "up", L("Retract 10 mm"))}${b(10, "dn", L("Extrude 10 mm"))}</span></div>`;
   }).join("");
-  const sec = (t, h) => h ? `<h4 class="ctlh">${esc(t)}</h4>${h}` : "";
-  ask(`<div class="ctldlg" data-printer="${esc(p.id)}">${sec(L("Temperatures"), heat)}${sec(L("Fans"), air + fans)}${sec(L("Axes"), axes)}${sec(L("Extruder"), ext)}</div>`,
-    { block: true, noCancel: true, title: `${L("Control")} · ${p.printer_name || p.model || ""}`, ok: L("Done") });
+  const sec = (t, h, cls = "") => h ? `<h4 class="ctlh">${esc(t)}</h4>${cls ? `<div class="${cls}">${h}</div>` : h}` : "";
+  ask(`<div class="ctldlg" data-printer="${esc(p.id)}">${sec(L("Temperatures"), heat, "ctltiles")}${sec(L("Fans"), air + (fans ? `<div class="ctltiles">${fans}</div>` : ""))}${sec(L("Axes"), axes)}${sec(L("Extruder"), ext, "ctltiles")}</div>`,
+    { block: true, noCancel: true, cls: "ctlwide", title: `${L("Control")} · ${p.printer_name || p.model || ""}`, ok: L("Done") });
 }
 // while printing: pause or resume, cancel, the speed level
 const PRINT_ICO = { pause: "M8 5v14M16 5v14", resume: "M7 4.5v15l12-7.5z", stop: "M6 6h12v12H6z" };
@@ -2513,7 +2518,18 @@ document.addEventListener("change", async (e) => {
     toast(L("Sent to the printer."));
   } catch (err) { toast(tr(err.message)); }
 });
-document.addEventListener("input", (e) => { const r = e.target.closest("[data-ctlfan]"); if (r) r.nextElementSibling.textContent = `${r.value} %`; });
+document.addEventListener("input", (e) => {
+  const r = e.target.closest("[data-ctlfan]"); if (!r) return;
+  r.style.setProperty("--v", r.value + "%"); r.closest(".ctltile").querySelector("output").textContent = r.value;
+});
+// − and + next to a target temperature: sent once the taps stop for a moment
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tstep]"); if (!b) return;
+  const i = b.parentElement.querySelector("input");
+  i.value = Math.max(0, Math.min(+i.max, (Math.round((+i.value || 0) / 5) * 5) + +b.dataset.tstep));
+  b.closest(".ctltile").classList.toggle("heating", +i.value > 0);
+  clearTimeout(i._t); i._t = setTimeout(() => i.dispatchEvent(new Event("change", { bubbles: true })), 700);
+});
 // buttons in AMS rows, also inside the printer card (capture: before the row's own click opens the spool)
 document.addEventListener("click", async (e) => {
   const em = e.target.closest("[data-emptyspool]"), ad = e.target.closest("[data-adopt]"), as = e.target.closest("[data-assign]");
