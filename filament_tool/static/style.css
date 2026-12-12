@@ -3219,6 +3219,8 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
   .v3dload i { clip-path: none; }
   .v3dload b { transform: translate(59px, -65px); }
 }
+.v3dmsg > span:not(.v3dload) { text-wrap: balance; }
+.v3dslow { margin-top: -8px; max-width: 30ch; font-size: 12px; opacity: .8; text-wrap: balance; animation: bootrise .5s ease both; }
 .v3dmsg[hidden] { display: none; }
 .v3dbar { display: flex; flex-direction: column; gap: 0; padding: 0 12px 8px; }
 .v3dbar[hidden] { display: none; }

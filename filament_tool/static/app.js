@@ -9101,7 +9101,7 @@ function viewer3d(box) {
   };
   async function load(url) {
     const my = ++token; head = null; bar.hidden = true; say(L("Loading the 3D view …"), true); draw();
-    const slow = setTimeout(() => { if (my === token && !head) msg.lastChild.textContent = L("Loading the 3D view …") + " " + L("Big prints take a moment the first time."); }, 4000);
+    const slow = setTimeout(() => { if (my === token && !head) msg.insertAdjacentHTML("beforeend", `<small class="v3dslow">${esc(L("Big prints take a moment the first time."))}</small>`); }, 5000);
     try {
       const gz = typeof DecompressionStream === "function";
       const res = await fetch(url + (url.includes("?") ? "&" : "?") + (gz ? "gz=1" : "gz=0"));
