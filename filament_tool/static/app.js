@@ -2982,8 +2982,11 @@ async function tidyHoldSel() {
 }
 document.addEventListener("click", (e) => {
   if (!SORT.on || SORT.before) return;
-  const t = e.target.closest(SORT.target ? "#storage .slot[data-slot]" : "#storage .slot[data-slot], #storage .shelf .chip[data-spool], #storage .shelf[data-slot]"); if (!t) return;
+  const t = e.target.closest(SORT.target ? "#storage .slot[data-slot], #storage .shelf .chip[data-spool]" : "#storage .slot[data-slot], #storage .shelf .chip[data-spool], #storage .shelf[data-slot]"); if (!t) return;
   const id = t.dataset.spool ? +t.dataset.spool : null;
+  // preview: in the reserve only a spool you left there can be picked (to let it move again)
+  if (SORT.target && t.classList.contains("chip") && !(SORT.hold || []).includes(id)) return;
+  if (SORT.target && t.classList.contains("chip") && SORT.sel != null && SORT.sel !== id) return;
   if (!SORT.target && SORT.sel == null && id == null) return;
   e.stopPropagation(); e.preventDefault();
   if (SORT.sel != null && SORT.sel !== id) {
