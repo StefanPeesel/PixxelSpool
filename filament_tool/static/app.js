@@ -1402,6 +1402,13 @@ $("#catmat").onchange = () => { catFilter.mat = $("#catmat").value; saveCatFilte
 $("#catq").oninput = () => { catFilter.q = $("#catq").value; drawCatalog(); };
 $("#onlyowned").onchange = drawCatalog;
 $("#hmsquiet").onchange = async () => { await saveSettings({ hms_quiet: $("#hmsquiet").checked }); };
+// advanced control: switched on only after the user knows what LAN-only mode costs
+$("#lanctl").onchange = async () => {
+  const on = $("#lanctl").checked;
+  if (on && !await askConfirm(L("This only works when your printer runs in LAN-only mode with developer mode (on the printer: Settings › LAN only, then developer mode). In this mode you can no longer control the printer with the Bambu Handy app or through the cloud. Bambu Studio and PixxelSpool keep working in your network."),
+    { title: L("Turn on advanced control?"), ok: L("Turn on") })) { $("#lanctl").checked = false; return; }
+  await saveSettings({ lan_control: on }); await loadPrinter();
+};
 $("#exthide").onchange = async () => { await saveSettings({ show_ext: !$("#exthide").checked }); drawAms(); drawPrinter(); };
 $("#jobdoneh").onchange = async () => { await saveSettings({ job_done_h: +$("#jobdoneh").value }); };
 document.querySelectorAll("[data-amsview]").forEach((b) => (b.onclick = async () => { await saveSettings({ ams_view: b.dataset.amsview }); drawAms(); }));
@@ -2309,7 +2316,7 @@ function amsItem(t, short = false) {
     <span class="slotname">${esc(short ? tr(t.name).split(" · ").pop() : tr(t.name))}${!empty && t.fit?.length ? ` <button class="fitwarn${t.fit.some((i) => i.level === "no") ? " no" : ""}" data-fitinfo="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Does not suit the nozzle or the printer"))}" aria-label="${esc(L("Does not suit the nozzle or the printer"))}">⚠</button>` : ""}${!short && t.own_power && / · Slot 1$/.test(t.name) ? ` <span class="pwr" title="${esc(L("This AMS has its own power supply"))}" aria-label="${esc(L("This AMS has its own power supply"))}">⚡</span>` : ""}</span>${empty ? "" : sp ? sw(sp) : sw(col)}
     <span class="what">${what}${pct != null ? `<div class="bar ${remainCls(pct)}"><i style="width:${pct}%"></i></div>` : ""}</span>
     ${pct != null ? `<span class="pct">${pct} %</span>` : ""}
-    ${!isExt(t) && !empty && !busy && !(printerData?.printers || []).find((p) => p.id === t.printer)?.locked ? `<button class="reread" data-reread="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Read again"))}" aria-label="${esc(L("Read again"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg></button>` : ""}
+    ${!isExt(t) && !empty && !busy && lanCtl(t.printer) ? `<button class="reread" data-reread="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Read again"))}" aria-label="${esc(L("Read again"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg></button>` : ""}
     ${sp && pct === 0 ? `<i class="lbreak"></i><button class="danger small" data-emptyspool="${sp.id}">${L("Empty – remove?")}</button>` : ""}
     ${!sp && t.tray_uuid ? `<i class="lbreak"></i><button class="primary small" data-adopt="${esc(t.entity)}" data-printer="${esc(t.printer || "")}">${L("Add to storage")}</button>` : ""}
     ${!sp && t.assignable ? `<i class="lbreak"></i><button class="small" data-assign="${esc(t.entity)}" data-printer="${esc(t.printer || "")}" title="${esc(L("Tell PixxelSpool which of your spools this is"))}">${L("Assign spool")}</button>` : ""}</li>`;
@@ -2352,6 +2359,8 @@ function amsUnits(ts, dflt) {
 // Options › Printer and devices › "Show the AMS": in the printer card (standard) or in its own card as before
 const amsInPrinter = () => SET().ams_view !== "card";
 // external holders can be hidden (option): most with an AMS never use them; one with a spool assigned shows anyway
+// advanced control (option, printers in LAN-only mode with developer mode): not for a printer that refused it
+const lanCtl = (pid) => SET().lan_control === true && !(printerData?.printers || []).find((p) => p.id === pid)?.locked;
 const extShown = (t) => !isExt(t) || SET().show_ext !== false || !!t.spool;
 const amsInCard = (t) => !isExt(t) && amsInPrinter() && printersShown().some((p) => p.id === t.printer && p.connected);
 function pams(p, cardOpen) {
@@ -2372,7 +2381,7 @@ document.addEventListener("keydown", (e) => {
 let amsSig = "";
 function drawAms() {
   // the AMS in the printer cards: redraw them when the AMS changed (the cards themselves refresh with the printer)
-  const sig = JSON.stringify(overview.ams || []) + SET().ams_view + SET().show_ext + (printerData?.printers || []).map((p) => (p.locked ? 1 : 0)).join("");
+  const sig = JSON.stringify(overview.ams || []) + SET().ams_view + SET().show_ext + SET().lan_control + (printerData?.printers || []).map((p) => (p.locked ? 1 : 0)).join("");
   if (sig !== amsSig) { amsSig = sig; if (printerData) drawPrinter(); }
   const list = (overview.ams || []).filter((t) => !extInCard(t) && !amsInCard(t) && extShown(t)), el = $("#ams");
   el.hidden = !list.length;
@@ -5784,7 +5793,7 @@ function fillSettings() {
   if (!cabDraft && !$("#cabeditor").contains(document.activeElement)) drawCabEditor();
   document.querySelectorAll("[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === (st.camera || "off")));
   drawTodayOpts();
-  $("#hmsquiet").checked = !!st.hms_quiet; $("#exthide").checked = st.show_ext === false; set("#jobdoneh", String(st.job_done_h ?? 12)); document.querySelectorAll("[data-amsview]").forEach((b) => b.classList.toggle("on", b.dataset.amsview === (st.ams_view === "card" ? "card" : "printer"))); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
+  $("#hmsquiet").checked = !!st.hms_quiet; $("#exthide").checked = st.show_ext === false; $("#lanctl").checked = st.lan_control === true; set("#jobdoneh", String(st.job_done_h ?? 12)); document.querySelectorAll("[data-amsview]").forEach((b) => b.classList.toggle("on", b.dataset.amsview === (st.ams_view === "card" ? "card" : "printer"))); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
   $("#calmset").checked = pref("calm", "0") === "1";
   drawStoreOpts();
   drawRegion($("#regionbox"), () => { render(); drawPrinter?.(); toast(L("Saved")); });

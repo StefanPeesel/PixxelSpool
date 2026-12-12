@@ -70,7 +70,8 @@ DEFAULTS = {
     # #173: which hints the "Today" bar shows ({hint id: on/off}; missing = its default)
     "today": {},         # which hints the "Today" box shows (hint id -> on/off)
     "ams_view": "printer",    # AMS in the printer card ("printer") or in its own card ("card")
-    "show_ext": True,         # external spool holders in the printer card (a spool assigned there shows anyway)
+    "show_ext": True,
+    "lan_control": False,     # advanced control of printers in LAN-only mode with developer mode (re-read AMS slots …)         # external spool holders in the printer card (a spool assigned there shows anyway)
     "job_done_h": 12,         # printer card: hide a finished/cancelled print after this many hours (0 = until the next print)
     "update_channel": "off",  # "off" = stable only, "beta" = also beta and rc, "alpha" = also alpha
     "pre_auto": False,        # the channel was set once automatically because a pre-release is installed
@@ -636,7 +637,7 @@ def save(patch: dict) -> dict:
             cur["ams_view"] = patch["ams_view"]
         if patch.get("update_channel") in ("off", "beta", "alpha"):
             cur["update_channel"] = patch["update_channel"]
-        for k in ("show_ext", "ha_on", "update_check", "auto_security", "dry_on", "ams_hum_on", "min_notice", "room_notice", "log_detail", "show_discontinued", "hms_quiet", "fit_warn", "space_warn", "show_reach", "ams_frees", "ask_empty"):
+        for k in ("show_ext", "lan_control", "ha_on", "update_check", "auto_security", "dry_on", "ams_hum_on", "min_notice", "room_notice", "log_detail", "show_discontinued", "hms_quiet", "fit_warn", "space_warn", "show_reach", "ams_frees", "ask_empty"):
             if k in patch:
                 cur[k] = bool(patch[k])
         if isinstance(patch.get("bulk"), dict):

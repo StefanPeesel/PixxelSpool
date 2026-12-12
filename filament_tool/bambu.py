@@ -900,19 +900,30 @@ class BambuThread(threading.Thread):
         with self._lock:
             p = self.raw.get("print") or {}
             np = all(k in p for k in ("cfg", "fun", "aux", "stat")) or bool(int(_f(p.get("flag3"), 0) or 0) >> 9 & 1)
+        return self.request({"print": {"command": "ams_get_rfid", "ams_id": uid, "slot_id": tid}} if np else
+                            {"print": {"command": "gcode_line", "param": f"M620 R{gid}\n"}})
+
+    def request(self, payload: dict, wait: float = 4) -> dict:
+        """Send a control command and wait for the printer's answer to it (matched by sequence_id): {"ok", "reason",
+        "locked"}. No answer within `wait` seconds counts as ok (not every command is answered). The ground for all
+        advanced control (option "lan_control"): Bambu's authorization control refuses it unless the printer runs in
+        LAN-only mode with developer mode ("failed" / "mqtt message verify failed"); that is kept in state["locked"]."""
         seq = str(int(time.time() * 1000) % 1000000000)
+        body = next(iter(payload.values()))
+        body["sequence_id"] = seq
         self._reply = None
-        self.command({"print": {"sequence_id": seq, "command": "ams_get_rfid", "ams_id": uid, "slot_id": tid}} if np else
-                     {"print": {"sequence_id": seq, "command": "gcode_line", "param": f"M620 R{gid}\n"}})
-        end = time.time() + 4
+        self.command(payload)
+        end = time.time() + wait
         while time.time() < end:
             r = self._reply
             if r and r[0] == seq:
                 if not r[1].startswith("FAIL"):
+                    self.state.pop("locked", None)
                     return {"ok": True, "reason": ""}
-                if "verify" in r[2].lower():
+                locked = "verify" in r[2].lower()
+                if locked:
                     self.state["locked"] = True
-                return {"ok": False, "reason": r[2], "locked": "verify" in r[2].lower()}
+                return {"ok": False, "reason": r[2], "locked": locked}
             time.sleep(0.2)
         return {"ok": True, "reason": ""}
 
@@ -996,7 +1007,7 @@ class BambuThread(threading.Thread):
             with self._lock:
                 merge(self.raw, data)
             pr = data.get("print") if isinstance(data, dict) else None
-            if isinstance(pr, dict) and pr.get("command") in ("ams_get_rfid", "gcode_line") and pr.get("result"):
+            if isinstance(pr, dict) and pr.get("result") and pr.get("command") not in (None, "push_status"):
                 self._reply = (str(pr.get("sequence_id", "")), str(pr.get("result")).upper(), str(pr.get("reason") or ""))
             if isinstance(data, dict) and isinstance(data.get("print"), dict) and data["print"].get("ams_mapping"):
                 self._map_at = time.time()

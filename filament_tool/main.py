@@ -2185,6 +2185,9 @@ def get_settings():
 def put_settings(payload: dict = Body(...)):
     old = settings.load()
     cur = settings.save(payload)
+    if cur.get("lan_control") and not old.get("lan_control"):     # switched on again: try every printer once more
+        for t in list(_printers.values()):
+            t.state.pop("locked", None)
     if cur.get("currency") != old.get("currency"):
         with db.session() as conn:
             brands.currency_changed(conn, old.get("currency"), cur.get("currency"))
@@ -2671,7 +2674,10 @@ def printer_light(payload: dict = Body(...)):
 
 @app.post("/api/printer/reread")
 def printer_reread(payload: dict = Body(...)):
-    """Let the AMS read a slot's tag again: {"printer": id, "entity": "bambu:<slot>"} (not the external holders)."""
+    """Let the AMS read a slot's tag again: {"printer": id, "entity": "bambu:<slot>"} (not the external holders).
+    Advanced control: only with the option "lan_control" (the printer in LAN-only mode with developer mode)."""
+    if not settings.load().get("lan_control"):
+        raise logic.InventoryError("Turn on advanced control in the options first")
     t = _printers.get(_pid(payload.get("printer") or ""))
     if not t:
         raise logic.InventoryError("Printer is not connected")
