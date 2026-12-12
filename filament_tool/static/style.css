@@ -3792,12 +3792,11 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 .amsdots .swatch { width: 14px; height: 14px; }
 .amsdots .swatch.none { background: transparent; border: 1.5px solid color-mix(in srgb, var(--quiet) 55%, transparent); }
 .amsdots .swatch.unknown { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--quiet) 60%, transparent) 0 2px, transparent 2px 4px); }
-.amsunit.open .amsdots, .amsunit:not(.open) .amstemp { display: none; }
-@media (max-width: 480px) { .amsunit:not(.open) .amsn { display: none; } }
-.ams .amsmisc { margin: 0 0 8px; }
+.amsunit.open .amsdots, .amsunit:not(.open) .amstemp, .amsunit:not(.open) .amsn, .amsunit:not(.open) .pwr { display: none; }   /* folded: the dots say it */
 .amsunit + .amsmisc { margin: 8px 0 0; }
 .ams div.amsprinter { font-weight: 600; font-size: 13px; color: var(--quiet); padding: 10px 0 6px; }
 .ams .foldbody > div.amsprinter:first-child { padding-top: 0; }
 #ams:not(.open) > .foldbody { display: none; }
 #ams .amsext { margin-top: 8px; }
 .pcard .pams { margin-top: 10px; }
+.amsuh .amsgap { flex: 1; }

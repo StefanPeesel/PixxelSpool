@@ -2349,7 +2349,7 @@ function amsUnits(ts, dflt) {
       : t.color && !/^#?0{6}00$/i.test(t.color) ? sw(t.color.slice(0, 7)) : '<span class="swatch unknown"></span>';
     const pwr = us.some((t) => t.own_power) ? `<span class="pwr" title="${esc(L("This AMS has its own power supply"))}" aria-label="${esc(L("This AMS has its own power supply"))}">⚡</span>` : "";
     return `<div class="amsunit ${open ? "open" : ""}" data-unit="${esc(key)}">
-      <div class="amsuh" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(tr(u))}</b>${pwr}${amsHum(us)}<span class="grow"></span><span class="amsdots" aria-hidden="true">${us.map(dot).join("")}</span><span class="sub amsn">${T("amsSummary", used)}</span><span class="chev">›</span></div>
+      <div class="amsuh" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(tr(u))}</b>${pwr}${amsHum(us)}<span class="amsgap"></span><span class="amsdots" aria-hidden="true">${us.map(dot).join("")}</span><span class="sub amsn">${T("amsSummary", used)}</span><span class="chev">›</span></div>
       <ul>${us.map((t) => amsItem(t, true)).join("")}</ul></div>`;
   }).join("");
 }
@@ -2390,7 +2390,7 @@ function drawAms() {
   const extUsed = ext.some((t) => !isEmpty(t));
   el.classList.toggle("open", amsOpen || view === "printerview");
   const units = groups.map((g) => { const ts = ams.filter((t) => t.printer === g); if (!ts.length) return "";
-    return `${groups.length > 1 ? `<div class="amsprinter">${esc(ts[0].printer_name || "")}</div>` : ""}${amsSwitch(ts)}${amsUnits(ts, true)}`; }).join("");
+    return `${groups.length > 1 ? `<div class="amsprinter">${esc(ts[0].printer_name || "")}</div>` : ""}${amsUnits(ts, true)}${amsSwitch(ts)}`; }).join("");
   el.innerHTML = `<h3 class="fold" id="amsfold">${T("amsTitle")} <span class="sub foldsum">${T("amsSummary", loaded)}</span><span class="chev">›</span></h3><div class="foldbody">` + units +
     (ext.length ? `<ul class="amsext"><li class="extrow"><details class="extfold" ${extUsed ? "open" : ""}><summary>${T("extTitle", ext.length)}</summary><ul>${byPrinter((ts) => ts.filter(isExt).map(item).join(""))}</ul></details></li></ul>` : "") +
     `</div>`;
