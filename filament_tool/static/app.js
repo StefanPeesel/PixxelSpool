@@ -2378,7 +2378,7 @@ function drawAms() {
   if (sig !== amsSig) { amsSig = sig; if (printerData) drawPrinter(); }
   const list = (overview.ams || []).filter((t) => !extInCard(t) && !amsInCard(t)), el = $("#ams");
   el.hidden = !list.length;
-  if (!list.length) return;
+  if (!list.length) { el.innerHTML = ""; return; }
   const isEmpty = isEmptyTray, item = amsItem;
   const loaded = list.filter((t) => !isEmpty(t)).length;
   // several printers: a heading per printer
