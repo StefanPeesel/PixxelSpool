@@ -2834,7 +2834,7 @@ async function tidyStart(cab = SORT.cab || "") {
         <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${dots(grp(L("White"), [["#f4f4f4", "B"], ["#e8e2d6", "M"]]), grp(L("Red"), [["#e03030", "B"], ["#c8102e", "M"]]), grp(L("Blue"), [["#2b6fd6", "B"], ["#3a4f7a", "M"]]))}
           <b>${L("By color across the lines")}</b><span class="sub">${L("All reds together, whether Basic, Matte or Silk. Each material on its own: PLA, then PETG …")}</span></button>
       </div>
-      ${st.by === "color" && looks.length ? `<h4>${L("As a block of their own")}</h4><p class="sub">${L("The chosen ones stand together after the plain colors of their material, the others go in among the colors.")}</p>
+      ${st.by === "color" && looks.length ? `<h4>${withI(L("As a block of their own"), ihelp(L("Example with Translucent chosen: first all plain PLA colors from white to purple, then all PLA Translucent colors from white to purple. Not chosen: Translucent Red stands with the reds, next to Basic Red and Matte Red. Choose the looks you look for as a group in the storage.")))}</h4><p class="sub">${L("The chosen ones stand together after the plain colors of their material, the others go in among the colors.")}</p>
         <div class="thlooks">${looks.map(([k, t, n]) => `<button type="button" class="chipbtn${st.groups.has(k) ? " on" : ""}" data-thlook="${k}" aria-pressed="${st.groups.has(k)}">${st.groups.has(k) ? "✓ " : ""}${esc(t)} <span class="sub">${n}</span></button>`).join("")}</div>` : ""}
       <h4>${L("Colors")}</h4><div class="seg on-always" role="group">
         <button type="button" data-thhue="1" class="${st.hue ? "on" : ""}">${L("By color family")}</button><button type="button" data-thhue="0" class="${st.hue ? "" : "on"}">${L("By Bambu number")}</button></div>
@@ -3590,7 +3590,8 @@ function ask(text, o = {}) {
       const tick = () => { okBtn.disabled = wait > 0; okBtn.textContent = (o.ok || L("OK")) + (wait > 0 ? ` (${wait})` : ""); if (wait-- > 0) waitT = setTimeout(tick, 1000); };
       tick();
     }
-    (field || (wait > 0 ? wrap.querySelector("[data-dc]") : okBtn) || okBtn || wrap.querySelector(".dlgpick .on, .dlgpick button")).focus(); field?.select();
+    // a long dialog opens at its top: the button at the bottom gets the focus without scrolling there
+    (field || (wait > 0 ? wrap.querySelector("[data-dc]") : okBtn) || okBtn || wrap.querySelector(".dlgpick .on, .dlgpick button")).focus({ preventScroll: !field }); field?.select();
     const done = (v) => { clearTimeout(waitT); document.removeEventListener("keydown", key, true); wrap.classList.remove("in"); setTimeout(() => wrap.remove(), 180); prev?.focus?.({ preventScroll: true }); resolve(v); };
     const okv = () => (o.input ? field.value : true), nov = o.input ? null : false;
     const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(nov); } else if (e.key === "Enter" && (field || document.activeElement === wrap.querySelector("[data-dok]"))) { e.preventDefault(); if (!okBtn.disabled) done(okv()); } };

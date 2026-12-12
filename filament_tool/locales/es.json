@@ -590,6 +590,7 @@
  "Exact values: slice in Bambu Studio, then File › Export › Export plate sliced file, and load the .gcode.3mf here.": "Valores exactos: lamina en Bambu Studio, luego Archivo › Exportar › Exportar archivo laminado de la placa, y carga aquí el .gcode.3mf.",
  "Example": "Ejemplo",
  "Example PETG: drying is due after": "Ejemplo PETG: toca secar tras",
+ "Example with Translucent chosen: first all plain PLA colors from white to purple, then all PLA Translucent colors from white to purple. Not chosen: Translucent Red stands with the reds, next to Basic Red and Matte Red. Choose the looks you look for as a group in the storage.": "Ejemplo con Translucent elegido: primero todos los colores PLA normales de blanco a morado, luego todos los PLA Translucent de blanco a morado. Sin elegir: Translucent Rojo va con los rojos, junto a Basic Rojo y Matte Rojo. Elige los acabados que buscas como grupo en el almacén.",
  "Example: 20 slots, 24 spools. While 4 spools are in the AMS, 4 others use their slots. When a spool comes out of the AMS, PixxelSpool suggests a free slot, or the reserve.": "Ejemplo: 20 sitios, 24 bobinas. Mientras 4 bobinas están en el AMS, otras 4 usan sus sitios. Cuando una sale del AMS, PixxelSpool propone un sitio libre o la reserva.",
  "Example: a rod on the wall": "Ejemplo: una barra en la pared",
  "Example: credits worth {0} on goods worth {1} make every spool 25 % cheaper. A refill for {2} then costs {3}.": "Ejemplo: créditos por valor de {0} en un pedido de {1} abaratan cada bobina un 25 %. Un refill de {2} cuesta entonces {3}.",
