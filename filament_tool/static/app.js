@@ -2460,12 +2460,12 @@ function openCtl(pid) {
   const heat = c.heat.filter((h) => h.cur != null).map((h) => `<label class="ctlrow"><span>${esc(tr(h.label))} <small class="sub">${Math.round(tconv(h.cur))}°</small></span>
     <span class="ctlin"><input type="number" inputmode="numeric" min="0" max="${inT(max[h.part])}" step="5" value="${inT(h.tar || 0)}" data-ctltemp="${h.part}" data-nozzle="${h.nozzle ?? 0}">${TSYM()}</span></label>`).join("");
   const air = c.air_modes.length ? `<div class="ctlrow"><span>${esc(L("Air duct"))}</span><span class="pctlbtns">${c.air_modes.map((m) => `<button type="button" data-ctlair="${m.id}" class="${m.id === c.air_mode ? "on" : ""}">${esc(tr(m.name))}</button>`).join("")}</span></div>` : "";
-  const fans = c.fans.map((f) => `<label class="ctlrow"><span>${esc(L(f.name))}</span><span class="ctlin"><input type="range" min="0" max="100" step="10" value="${f.pct}" data-ctlfan="${f.id}"><output>${f.pct} %</output></span></label>`).join("");
+  const fans = c.fans.map((f) => `<label class="ctlrow"><span>${esc({ 1: L("Part cooling fan"), 2: L("Auxiliary fan"), 3: L("Chamber fan") }[f.id] || f.name)}</span><span class="ctlin"><input type="range" min="0" max="100" step="10" value="${f.pct}" data-ctlfan="${f.id}"><output>${f.pct} %</output></span></label>`).join("");
   const mv = (ax) => `<div class="ctlrow"><span>${ax}</span><span class="pctlbtns">${[-10, -1, 1, 10].map((s) => `<button type="button" data-pmove="${s}" data-axis="${ax}" data-printer="${esc(p.id)}" ${p.home_z ? "" : "disabled"}>${s < 0 ? "−" : "+"}${Math.abs(s)}</button>`).join("")}</span></div>`;
   const axes = active ? "" : mv("X") + mv("Y") + (p.home_z ? "" : `<p class="sub">${esc(L("Press Home first so the printer knows where its axes are."))}</p>`);
   const ext = active ? "" : c.heat.filter((h) => h.part === "nozzle").map((h) => {
     const cold = (h.cur ?? 0) < 170, b = (v, ico, t) => `<button type="button" data-ctlext="${v}" data-nozzle="${h.nozzle}" ${cold ? "disabled" : ""} title="${esc(t)}" aria-label="${esc(t)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOVE_ICO[ico]}"/></svg><small>10</small></button>`;
-    return `<div class="ctlrow"><span>${esc(tr(h.label))}${cold ? ` <small class="sub">${esc(L("from {0}", fmtT(170)))}</small>` : ""}</span><span class="pctlbtns">${b(-10, "up", L("Retract 10 mm"))}${b(10, "dn", L("Extrude 10 mm"))}</span></div>`;
+    return `<div class="ctlrow"><span>${esc(tr(h.label))}${cold ? ` <small class="sub">${esc(L("at least {0}", fmtT(170)))}</small>` : ""}</span><span class="pctlbtns">${b(-10, "up", L("Retract 10 mm"))}${b(10, "dn", L("Extrude 10 mm"))}</span></div>`;
   }).join("");
   const sec = (t, h) => h ? `<h4 class="ctlh">${esc(t)}</h4>${h}` : "";
   ask(`<div class="ctldlg" data-printer="${esc(p.id)}">${sec(L("Temperatures"), heat)}${sec(L("Fans"), air + fans)}${sec(L("Axes"), axes)}${sec(L("Extruder"), ext)}</div>`,
