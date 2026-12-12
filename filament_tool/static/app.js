@@ -11,6 +11,29 @@
 if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) {
   const vp = document.querySelector('meta[name="viewport"]');
   if (vp && !/maximum-scale/.test(vp.content)) vp.content += ", maximum-scale=1";
+  // iPhone Duo opened on the outer display, unfolded and folded again: WebKit keeps the size of the inner display for
+  // fixed elements, the tab bar then stops halfway up and no longer stays at the bottom while scrolling. Handing it
+  // the viewport again after every change of size makes it measure anew.
+  if (vp) {
+    const base = vp.content;
+    let t, seen = "";
+    const anew = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const v = window.visualViewport, now = `${innerWidth}x${innerHeight}:${screen.width}x${screen.height}`;
+        const off = v && Math.abs(v.scale - 1) > 0.01;      // an old zoom left over
+        // not while typing: the keyboard changes the visible height, a new layout would close it
+        if ((now === seen && !off) || document.activeElement?.matches?.("input, textarea, select, [contenteditable]")) return;
+        seen = now;
+        vp.content = base + ", initial-scale=1.0";       // a different text: WebKit lays the page out again
+        requestAnimationFrame(() => { vp.content = base; window.scrollTo(window.scrollX, window.scrollY); });
+      }, 250);
+    };
+    addEventListener("resize", anew);
+    window.visualViewport?.addEventListener("resize", anew);
+    screen.orientation?.addEventListener?.("change", anew);
+    addEventListener("pageshow", anew);
+  }
 }
 const $ = (s) => document.querySelector(s);
 // escape text for use inside HTML

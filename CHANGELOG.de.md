@@ -8,6 +8,11 @@ nur für die Apps bekommen die Nummer der aktuellen Version mit dem Zusatz `-pat
 
 Der englische Changelog ist [CHANGELOG.md](CHANGELOG.md).
 
+## [Unreleased]
+
+### Behoben
+- **iPhone Duo: Navigationsleiste mitten im Bild:** Auf dem Außendisplay geöffnet, aufgeklappt und wieder zugeklappt, blieb die Leiste beim Scrollen nicht mehr unten. PixxelSpool baut die Seite jetzt nach jeder Änderung der Bildschirmgröße neu auf.
+
 ## [1.2.0-beta.1] – 2026-12-11
 
 **Das ist die Beta von 1.2.** Du kommst von 1.1.0-beta.4? 1.2 bringt PixxelSpool in Home Assistant, richtet Lager

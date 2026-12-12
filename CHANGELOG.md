@@ -8,6 +8,11 @@ get the current version plus `-patch.N` (e.g. 1.0.0-patch.1); the Pi does not of
 
 The German changelog is [CHANGELOG.de.md](CHANGELOG.de.md).
 
+## [Unreleased]
+
+### Fixed
+- **iPhone Duo: tab bar halfway up the screen:** opened on the outer display, unfolded and folded again, the tab bar no longer stayed at the bottom while scrolling. PixxelSpool now lays the page out anew after every change of screen size.
+
 ## [1.2.0-beta.1] – 2026-12-11
 
 **This is the beta of 1.2.** Coming from 1.1.0-beta.4? 1.2 brings PixxelSpool to Home Assistant, sets up storages
