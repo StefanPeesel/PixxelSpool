@@ -1402,7 +1402,7 @@ $("#catmat").onchange = () => { catFilter.mat = $("#catmat").value; saveCatFilte
 $("#catq").oninput = () => { catFilter.q = $("#catq").value; drawCatalog(); };
 $("#onlyowned").onchange = drawCatalog;
 $("#hmsquiet").onchange = async () => { await saveSettings({ hms_quiet: $("#hmsquiet").checked }); };
-$("#extshow").onchange = async () => { await saveSettings({ show_ext: $("#extshow").checked }); drawAms(); };
+$("#extshow").onchange = async () => { await saveSettings({ show_ext: $("#extshow").checked }); drawAms(); drawPrinter(); };
 $("#jobdoneh").onchange = async () => { await saveSettings({ job_done_h: +$("#jobdoneh").value }); };
 document.querySelectorAll("[data-amsview]").forEach((b) => (b.onclick = async () => { await saveSettings({ ams_view: b.dataset.amsview }); drawAms(); }));
 $("#fitwarn").onchange = async () => { await saveSettings({ fit_warn: $("#fitwarn").checked }); };
