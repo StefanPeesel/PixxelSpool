@@ -22,6 +22,8 @@ LINK = "https://e.bambulab.com/index.php?e={ecode}&d={dev}&s=device_hms&lang={la
 REFRESH = 7 * 24 * 3600
 LANGS = {"de": "de", "en": "en", "es": "es", "fr": "fr", "nl": "nl"}
 LEVEL = {1: "bad", 2: "bad", 3: "warn", 4: "info"}   # 1 fatal, 2 serious, 3 common, 4 info
+# codes without a text that the printer does not show either, whatever their level (camera status at a print start)
+SILENT = {"0C0001000002001B"}
 # part of the printer a code belongs to (first byte of the code), for codes Bambu Lab has no text for
 AREA = {"03": "Motion system", "05": "Mainboard / network", "07": "AMS", "08": "Toolhead", "0C": "Camera",
         "12": "AMS lite", "18": "AMS HT", "1A": "Hotend rack", "29": "Air filter"}
@@ -85,7 +87,7 @@ def _dev(serial: str) -> str:
 
 def decode(hms: list, print_error: int, serial: str, lang: str, quiet: bool = False) -> list:
     """Current messages as a list of {code, ecode, text, level, area, quiet, url}. Codes without a text that are only
-    "common" or "info" are left out unless `quiet` (Options: show them as a quiet line)."""
+    "common" or "info", or in SILENT, are left out unless `quiet` (Options: show them as a quiet line)."""
     lang = LANGS.get(lang, "en")
     dev = _dev(serial)
     t = _texts(dev, lang)
@@ -103,7 +105,7 @@ def decode(hms: list, print_error: int, serial: str, lang: str, quiet: bool = Fa
         # #110: no text and only "common"/"info": the printer itself does not show these (e.g. network codes)
         out.append({"code": "_".join(ecode[i:i + 4] for i in range(0, 16, 4)), "ecode": ecode,
                     "text": text, "level": level, "area": AREA.get(ecode[:2], ""),
-                    "quiet": not text and level in ("warn", "info"),
+                    "quiet": not text and (level in ("warn", "info") or ecode in SILENT),
                     "url": LINK.format(ecode=ecode, dev=dev, lang=lang)})
     try:
         pe = int(print_error or 0)
