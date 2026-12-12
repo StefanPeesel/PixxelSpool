@@ -315,10 +315,11 @@ def _look(s: dict) -> str:
 
 
 def _tidy_key(s: dict, how: dict) -> tuple:
-    """Order key of a spool for tidying up. how["by"]: "line" (lines one after another, in a line the colors) or
-    "color" (per material all colors across the lines, the chosen looks as blocks of their own after the plain ones)."""
+    """Order key of a spool for tidying up. how["by"]: "line" (lines one after another, in a line the colors),
+    "color" (per material all colors across the lines, the chosen looks as blocks of their own after the plain ones) or
+    "mix" (like "color", but the materials mixed: only the color counts)."""
     by_hue = how.get("hue")
-    if how.get("by") != "color":
+    if how.get("by") not in ("color", "mix"):
         return _spool_key(s["line"], s["bambu_no"], s["product_id"], s["hex"], by_hue, name=s.get("name_en") or "")
     mat = db.material(s["line"]) or s["line"]
     mats = list(dict.fromkeys(db.material(x) for x in db.LINE_ORDER))
@@ -328,17 +329,17 @@ def _tidy_key(s: dict, how: dict) -> tuple:
     # by Bambu number across the lines: without the first two digits (the line) the number is the color family
     # (1 white/grey/black, 2 red/pink ... 8 brown) and the color in it, so 10100, 11100 and 17100 (white) stand
     # together; other brands after the numbers
-    return ((mats.index(mat) if mat in mats else len(mats), mat), (TIDY_GROUPS.index(look) + 1) if look else 0, col,
+    return ((0, "") if how.get("by") == "mix" else (mats.index(mat) if mat in mats else len(mats), mat), (TIDY_GROUPS.index(look) + 1) if look else 0, col,
             db.sort_key(s["line"], s["bambu_no"]), s["product_id"] or 0)
 
 
 def _tidy_block(s: dict, how: dict):
     """What stands together as a block (a line, or a material with a look): a new block may start on a new level
     or after a free slot."""
-    if how.get("by") != "color":
+    if how.get("by") not in ("color", "mix"):
         return s["line"]
     look = _look(s)
-    return (db.material(s["line"]) or s["line"], look if look in how.get("groups", ()) else "")
+    return ("" if how.get("by") == "mix" else db.material(s["line"]) or s["line"], look if look in how.get("groups", ()) else "")
 
 
 def _levels(conn: sqlite3.Connection, cab: str) -> dict:

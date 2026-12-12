@@ -1657,7 +1657,7 @@ def reorg(mode: str = "zones"):
 @app.get("/api/tidy")
 def tidy(cab: str = "", keep: int = 0, reserve: int = 0, by: str = "", groups: str = "", gap: int = 0,
          rows: str = "", hue: str = "", pin: str = "", hold: str = "", orders: int = 0):
-    """by: "line" or "color"; groups: looks as blocks of their own (comma list); rows/hue: "" = the storage's settings;
+    """by: "line", "color" or "mix" (colors with the materials mixed); groups: looks as blocks of their own (comma list); rows/hue: "" = the storage's settings;
     pin: JSON {spool id: slot} moved by hand in the preview; hold: spool ids that stay (comma list)."""
     try:
         pins = {int(k): str(v) for k, v in (json.loads(pin) if pin else {}).items()}
