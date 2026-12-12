@@ -100,7 +100,7 @@
  "Address": "Adresse",
  "Address for on the go:": "Adresse für unterwegs:",
  "Address, token and the sensor assignments of your storage units are still saved.": "Adresse, Token und die Sensor-Zuordnung deiner Lager sind noch gespeichert.",
- "After": "Danach",
+ "After": "Nachher",
  "After an order, say when the storage has too few free slots": "Nach einer Bestellung melden, wenn im Lager zu wenig Plätze frei sind",
  "Air": "Luft",
  "Air filter": "Luftfilter",
@@ -2773,5 +2773,6 @@
  "“{0}” still holds {1} spools. Move them to another slot or check them out first, then the storage can be deleted.": "In „{0}“ liegen noch {1} Rollen. Leg sie erst auf einen anderen Platz oder markiere sie als leer, dann lässt sich das Lager löschen.",
  "… or create a new filament": "… oder neues Filament anlegen",
  "✓ connected": "✓ verbunden",
- "✓ ready": "✓ bereit"
+ "✓ ready": "✓ bereit",
+ "Before": "Vorher"
 }

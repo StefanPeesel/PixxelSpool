@@ -2773,5 +2773,6 @@
  "“{0}” still holds {1} spools. Move them to another slot or check them out first, then the storage can be deleted.": "En «{0}» todavía hay {1} bobinas. Muévelas a otra posición o dales salida primero; después podrás eliminar el almacén.",
  "… or create a new filament": "… o crear un filamento nuevo",
  "✓ connected": "✓ conectado",
- "✓ ready": "✓ listo"
+ "✓ ready": "✓ listo",
+ "Before": "Antes"
 }

@@ -2669,7 +2669,7 @@ function drawSortBar() {
           : `<br><span class="sub">${esc(L("Not quite right? Tap a spool, then the slot where it should go."))}${fixedN ? " " + esc(Lp(fixedN, "{0} spool placed by you.", "{0} spools placed by you.")) : ""}</span>`}
         ${SORT.tight?.length ? `<br><span class="sub">${esc(L("{0}: not enough levels for one line each, lines share levels there.", tightNames))}</span>` : ""}${SORT.res ? `<br><span class="sub">${esc(Lp(SORT.res, "{0} of them comes from the reserve.", "{0} of them come from the reserve."))}</span>` : ""}${SORT.left ? `<br><span class="sub">${esc(Lp(SORT.left, "{0} more does not fit in and stays there.", "{0} more do not fit in and stay there."))}</span>` : ""}</span>
       <button class="small" data-thhold${selSp ? "" : ' style="visibility:hidden" tabindex="-1"'}>${selSp && ((SORT.hold || []).includes(selSp.id) || SORT.pin?.[selSp.id]) ? L("Let it move again") : L("Keep it here")}</button>
-      <span class="seg on-always tbab" role="group"><button type="button" data-thab="0" class="${SORT.before ? "" : "on"}">${L("After")}</button><button type="button" data-thab="1" class="${SORT.before ? "on" : ""}">${L("Now")}</button></span>
+      <span class="seg on-always tbab" role="group"><button type="button" data-thab="1" class="${SORT.before ? "on" : ""}">${L("Before")}</button><button type="button" data-thab="0" class="${SORT.before ? "" : "on"}">${L("After")}</button></span>
       <button class="small" data-thset>${L("Settings")}</button>
       <button class="small" data-sortx>${n ? L("Discard") : L("Done")}</button>${n ? `<button class="small primary" data-tidygo>${L("Move the spools")}</button>` : ""}`
     : `<span class="grow">${n ? esc(Lp(n, "{0} change planned", "{0} changes planned"))
