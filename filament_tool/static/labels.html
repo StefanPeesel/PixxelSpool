@@ -150,8 +150,8 @@ const D = __DATA__, T0 = (k, ...a) => (D.T[k] || k).replace(/\{(\d)\}/g, (_, i) 
 const LETTER = () => D.fmt?.paper === "letter", PW = () => LETTER() ? 215.9 : 210, PH = () => LETTER() ? 279.4 : 297;
 const T = (k, ...a) => LETTER() ? T0(k, ...a).replace(/\bA4\b/g, "Letter") : T0(k, ...a);
 // a day as set in the options (auto: by language)
-const fmtDay = (iso) => { const [Y, M, Dd] = String(iso).split("-"), f = D.fmt?.date_fmt && D.fmt.date_fmt !== "auto" ? D.fmt.date_fmt : document.documentElement.lang === "de" ? "dmy." : "dmy/";
-  return { "dmy.": `${Dd}.${M}.${Y}`, "dmy/": `${Dd}/${M}/${Y}`, "mdy/": `${M}/${Dd}/${Y}`, "ymd-": `${Y}-${M}-${Dd}` }[f]; };
+const fmtDay = (iso) => { const [Y, M, Dd] = String(iso).split("-"), f = D.fmt?.date_fmt && D.fmt.date_fmt !== "auto" ? D.fmt.date_fmt : document.documentElement.lang === "de" ? "dmy." : document.documentElement.lang === "nl" ? "dmy-" : "dmy/";
+  return { "dmy.": `${Dd}.${M}.${Y}`, "dmy/": `${Dd}/${M}/${Y}`, "dmy-": `${Dd}-${M}-${Y}`, "mdy/": `${M}/${Dd}/${Y}`, "ymd-": `${Y}-${M}-${Dd}` }[f]; };
 // Safari and other WebKit browsers on the Mac/iPhone (Chrome, Edge and Firefox there name themselves)
 const WEBKIT = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|FxiOS|EdgiOS|Edg\/|Android/.test(navigator.userAgent);
 document.documentElement.classList.toggle("webkit", WEBKIT);

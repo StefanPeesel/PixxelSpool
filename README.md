@@ -6,7 +6,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-1f6feb" alt="AGPL-3.0 license"></a>
   <a href="../../releases"><img src="https://img.shields.io/badge/status-1.2_beta-d81b78" alt="Status: 1.2 beta"></a>
   <img src="https://img.shields.io/badge/runs_on-Windows_·_Mac_·_Home_Assistant_·_Raspberry_Pi_·_Docker-1d1d1b" alt="Windows, Mac, Home Assistant, Raspberry Pi, Docker">
-  <img src="https://img.shields.io/badge/languages-EN_·_DE_·_ES-6b6a65" alt="English, German, Spanish">
+  <img src="https://img.shields.io/badge/languages-EN_·_DE_·_ES_·_FR_·_NL-6b6a65" alt="English, German, Spanish, French, Dutch">
 </p>
 
 <p align="center">
@@ -302,7 +302,7 @@ Logs: **Options › System › Log** (secrets redacted), on the Pi also `journal
 
 ## Languages
 
-PixxelSpool speaks English, German and Spanish. The translations are made with AI and may contain mistakes. If you
+PixxelSpool speaks English, German, Spanish, French and Dutch. The translations are made with AI and may contain mistakes. If you
 find one, please [report it](../../issues/new/choose).
 
 ## For developers

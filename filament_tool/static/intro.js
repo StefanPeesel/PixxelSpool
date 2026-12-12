@@ -16,7 +16,7 @@ host.innerHTML = `<nav class="pi-bars" aria-label="${esc(L("Chapters"))}"></nav>
     <button type="button" data-c="prev" title="${esc(L("One step back"))}" aria-label="${esc(L("One step back"))}"><svg viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg></button>
     <button type="button" data-c="pause" class="big" title="${esc(L("Pause"))}" aria-label="${esc(L("Pause"))}" aria-pressed="false"><svg viewBox="0 0 24 24"><path class="ico-pause" d="M9 6.5v11M15 6.5v11"/><path class="ico-play" d="M8.5 6.2v11.6L18 12z"/><path class="ico-again" d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4v4.5H9"/></svg></button>
     <button type="button" data-c="next" title="${esc(L("One step forward"))}" aria-label="${esc(L("One step forward"))}"><svg viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg></button>
-    <button type="button" data-c="slow" class="txt" title="${esc(L("Half speed"))}" aria-label="${esc(L("Half speed"))}" aria-pressed="false">0.5×</button>
+    <button type="button" data-c="slow" class="txt" title="${esc(L("Double speed"))}" aria-label="${esc(L("Double speed"))}" aria-pressed="false">2×</button>
   </div>`;
 const root = host.querySelector("svg"), $c = (c) => host.querySelector(`[data-c="${c}"]`);
 const CALM = document.documentElement.classList.contains("calm");
@@ -1385,7 +1385,8 @@ function setPause(p) {
   pauseB.title = L(p ? "Resume" : "Pause"); pauseB.setAttribute("aria-label", pauseB.title);
 }
 pauseB.onclick = () => (ended ? run(0) : setPause(!PAUSED));
-slowB.onclick = () => { SLOW = SLOW === BASE ? BASE * 2 : BASE; slowB.setAttribute("aria-pressed", SLOW !== BASE); };
+slowB.onclick = () => { SLOW = SLOW === BASE ? BASE / 2 : BASE;     // 2×: SLOW stretches every step, half of it is twice as fast
+  slowB.setAttribute("aria-pressed", SLOW !== BASE); };
 $c("replay").onclick = () => run(0);
 $c("next").onclick = fwd;
 $c("prev").onclick = back;

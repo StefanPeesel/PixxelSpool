@@ -2,7 +2,7 @@
 """Add translations for new interface texts.
 
 1. Add the new English texts to the interface, then run `python3 tools/i18n.py`: it lists them as "missing".
-2. Put them into TRANSLATIONS below as  "English text": ("German", "Spanish"),  and run this script from the repo root.
+2. Put them into TRANSLATIONS below as  "English text": ("German", "Spanish", "French", "Dutch"),  and run this script from the repo root.
    Texts that no longer exist in the code ("unused") are removed from the locale files automatically.
 3. Run `python3 tools/i18n.py` again: de and es must both say N/N translated.
 """
@@ -17,7 +17,7 @@ TRANSLATIONS = {
 }
 
 out = subprocess.run([sys.executable, "tools/i18n.py"], capture_output=True, text=True).stdout
-for lang, idx in (("de", 0), ("es", 1)):
+for lang, idx in (("de", 0), ("es", 1), ("fr", 2), ("nl", 3)):
     path = LOCALES / f"{lang}.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     section = out.split(f"{lang}.json")[1].split(".json:")[0]
@@ -27,7 +27,7 @@ for lang, idx in (("de", 0), ("es", 1)):
             data.pop(line.split("unused:", 1)[1].strip(), None)
         elif line.startswith("missing:"):
             key = line.split("missing:", 1)[1].strip()
-            if key in TRANSLATIONS:
+            if len(TRANSLATIONS.get(key, ())) > idx:
                 data[key] = TRANSLATIONS[key][idx]
             else:
                 print("NO TRANSLATION", lang, key)

@@ -60,6 +60,20 @@ TEXTS = {
            "upfail": "No se pudo buscar actualizaciones: {0}",
            "pwreset": "Restablecer contraseña", "pwnone": "No hay ninguna contraseña.", "autostart_mac": "Abrir al iniciar sesión",
            "pwdone": "Se ha quitado la contraseña. Define una nueva en Opciones › Sistema."},
+    "fr": {"open": "Ouvrir PixxelSpool", "phone": "Sur ton réseau : {0}", "autostart": "Démarrer avec Windows",
+           "restart": "Redémarrer", "quit": "Quitter", "running": "PixxelSpool est en marche", "github": "PixxelSpool sur GitHub",
+           "update": "Rechercher des mises à jour", "uptodate": "PixxelSpool {0} est à jour.",
+           "available": "La version {0} est disponible. La page de téléchargement s'ouvre.",
+           "upfail": "Impossible de rechercher des mises à jour : {0}",
+           "pwreset": "Réinitialiser le mot de passe", "pwnone": "Aucun mot de passe n'est défini.", "autostart_mac": "Ouvrir à la connexion",
+           "pwdone": "Le mot de passe a été supprimé. Définis-en un nouveau dans Options › Système."},
+    "nl": {"open": "PixxelSpool openen", "phone": "In je netwerk: {0}", "autostart": "Starten met Windows",
+           "restart": "Opnieuw starten", "quit": "Afsluiten", "running": "PixxelSpool draait", "github": "PixxelSpool op GitHub",
+           "update": "Zoeken naar updates", "uptodate": "PixxelSpool {0} is up-to-date.",
+           "available": "Versie {0} is beschikbaar. De downloadpagina wordt geopend.",
+           "upfail": "Zoeken naar updates mislukt: {0}",
+           "pwreset": "Wachtwoord resetten", "pwnone": "Er is geen wachtwoord ingesteld.", "autostart_mac": "Openen bij inloggen",
+           "pwdone": "Het wachtwoord is verwijderd. Stel een nieuw in via Opties › Systeem."},
 }
 
 

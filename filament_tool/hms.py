@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 SOURCE = "https://e.bambulab.com/query.php?lang={lang}&d={dev}"
 LINK = "https://e.bambulab.com/index.php?e={ecode}&d={dev}&s=device_hms&lang={lang}"
 REFRESH = 7 * 24 * 3600
-LANGS = {"de": "de", "en": "en", "es": "es"}
+LANGS = {"de": "de", "en": "en", "es": "es", "fr": "fr", "nl": "nl"}
 LEVEL = {1: "bad", 2: "bad", 3: "warn", 4: "info"}   # 1 fatal, 2 serious, 3 common, 4 info
 # part of the printer a code belongs to (first byte of the code), for codes Bambu Lab has no text for
 AREA = {"03": "Motion system", "05": "Mainboard / network", "07": "AMS", "08": "Toolhead", "0C": "Camera",

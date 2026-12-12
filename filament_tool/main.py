@@ -1,6 +1,6 @@
 """Web server (FastAPI): REST API, live updates via server-sent events, the single-page UI and background threads.
 
-User-facing texts are English; the browser translates them with filament_tool/locales/*.json (de, es).
+User-facing texts are English; the browser translates them with filament_tool/locales/*.json (de, es, fr, nl).
 """
 from __future__ import annotations
 
@@ -1264,7 +1264,7 @@ def api_export(what: str):
     import csv
     import io
     from fastapi.responses import Response
-    de = settings.lang() in ("de", "es")
+    de = settings.lang() in ("de", "es", "fr", "nl")     # decimal comma
     num = (lambda v: "" if v is None else (f"{v:.2f}".replace(".", ",") if de else f"{v:.2f}")) 
     out = io.StringIO()
     w = csv.writer(out, delimiter=";" if de else ",")
@@ -2306,7 +2306,7 @@ def backup_download_locked(payload: dict = Body(...)):
 
 
 def _backup_name(now, ext: str) -> str:
-    word = {"de": "Sicherung", "es": "copia"}.get(settings.lang(), "backup")   # file name says what and when
+    word = {"de": "Sicherung", "es": "copia", "fr": "sauvegarde", "nl": "back-up"}.get(settings.lang(), "backup")   # file name says what and when
     return f"PixxelSpool-{word}-{now:%Y-%m-%d_%H-%M}{ext}"
 
 

@@ -40,8 +40,10 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // ------------------------------------------------------------ i18n (English is the source text, de/es come from filament_tool/locales/*.json)
 const LANG = window.PS_LANG || "en", DICT = window.PS_DICT || {};
+// the languages to choose from (welcome and Options), each in its own language
+const LANG_NAMES = [["de", "Deutsch"], ["en", "English"], ["es", "Español"], ["fr", "Français"], ["nl", "Nederlands"]];
 document.documentElement.lang = LANG;
-const LOCALE = { de: "de-DE", en: "en-GB", es: "es-ES" }[LANG] || "en-GB";
+const LOCALE = { de: "de-DE", en: "en-GB", es: "es-ES", fr: "fr-FR", nl: "nl-NL" }[LANG] || "en-GB";
 const fmt = (s, a) => String(s).replace(/\{(\d)\}/g, (m, i) => (a[i] ?? m));
 // L(englishText, …values): translated text with {0} {1} … replaced
 const L = (s, ...a) => unitText(fmt(DICT[s] || s, a));
@@ -163,11 +165,13 @@ SYS_CALM.addEventListener?.("change", applyCalm);
     return anim.call(this, k, o);
   };
 }
-// letters in slot codes: reserve prefix, back row, front row (German Ü/H/V, English RE/B/F, Spanish RE/T/D)
+// letters in slot codes: reserve prefix, back row, front row (German Ü/H/V, English RE/B/F, Spanish RE/T/D, French RE/A/D,
+// Dutch RE/A/V)
 const LET = () => SET().slot_letters || { res: "Ü", back: "H", front: "V" };
-const LET_SETS = { de: { res: "Ü", back: "H", front: "V" }, en: { res: "RE", back: "B", front: "F" }, es: { res: "RE", back: "T", front: "D" } };
+const LET_SETS = { de: { res: "Ü", back: "H", front: "V" }, en: { res: "RE", back: "B", front: "F" }, es: { res: "RE", back: "T", front: "D" },
+  fr: { res: "RE", back: "A", front: "D" }, nl: { res: "RE", back: "A", front: "V" } };
 // each letter can be picked on its own under Options › Set up storage (same list as settings.SLOT_CHOICES)
-const LET_CHOICES = { res: ["Ü", "R", "RE", "RS"], back: ["H", "B", "T", "R"], front: ["V", "F", "D"] };
+const LET_CHOICES = { res: ["Ü", "R", "RE", "RS"], back: ["H", "B", "T", "R", "A"], front: ["V", "F", "D"] };
 const letSample = (l) => `${l.res}-S1 · S-1-3${l.back}`;
 const letGerman = () => LET().res === "Ü" && LET().back === "H";
 // currency: € $ £ CHF as buttons, any other symbol in a field. Catalog prices (Bambu Lab shop) are euros: with
@@ -210,7 +214,7 @@ function countryDefaults(c) {
   return {
     store: EU_STORE.includes(c) ? "eu" : { US: "us", CA: "ca", GB: "uk", AU: "au", NZ: "au", JP: "jp", KR: "kr", MX: "mx" }[c] || "asia",
     currency: EURO_C.includes(c) ? "€" : COUNTRY_CUR[c] || "$",
-    date_fmt: inList("US PH", c) ? "mdy/" : inList("DE AT CH LI CZ SK PL NO DK FI TR HR SI EE LV RO BG IS UA", c) ? "dmy." : inList("JP KR CN TW SE LT HU CA", c) ? "ymd-" : "dmy/",
+    date_fmt: inList("US PH", c) ? "mdy/" : inList("DE AT CH LI CZ SK PL NO DK FI TR HR SI EE LV RO BG IS UA", c) ? "dmy." : inList("JP KR CN TW SE LT HU CA", c) ? "ymd-" : c === "NL" ? "dmy-" : "dmy/",
     time_fmt: inList("US CA AU NZ GB IN PH MX", c) ? "12" : "24",
     decimal: inList("US CA GB IE AU NZ JP KR CN TW HK SG MY TH PH IN MX IL", c) ? "." : ",",
     paper: inList("US CA MX PH CL CO", c) ? "letter" : "a4",
@@ -222,7 +226,7 @@ function countryGuess(ha) {
   if (ha?.country && COUNTRIES.includes(ha.country)) return ha.country;
   const r = ((navigator.languages || [])[0] || navigator.language || "").split("-")[1]?.toUpperCase();
   if (r && COUNTRIES.includes(r)) return r;
-  return { "£": "GB", CHF: "CH", $: "US" }[SET().currency] || { de: "DE", es: "ES" }[LANG] || "GB";
+  return { "£": "GB", CHF: "CH", $: "US" }[SET().currency] || { de: "DE", es: "ES", fr: "FR", nl: "NL" }[LANG] || "GB";
 }
 async function regionHint() { try { return await api("api/ha/region"); } catch (e) { return {}; } }
 // the values a country suggests, Home Assistant's currency and °C/°F on top (its unit system is what the user set there)
@@ -236,7 +240,7 @@ function regionHtml() {
   const now = regNow(), seg = (k, items) => `<div class="seg on-always" role="group">${items.map(([v, t]) => `<button type="button" data-rk="${k}" data-rv="${esc(v)}" class="${String(now[k]) === v ? "on" : ""}">${t}</button>`).join("")}</div>`;
   const byName = (l) => l.map((k) => [k, cName(k)]).sort((a, b) => a[1].localeCompare(b[1], LOCALE));
   const copt = ([k, n]) => `<option value="${k}"${k === c ? " selected" : ""}>${esc(n)}</option>`;
-  const dsamp = (f) => ({ "dmy.": "31.12.2026", "dmy/": "31/12/2026", "mdy/": "12/31/2026", "ymd-": "2026-12-31" }[f]);
+  const dsamp = (f) => ({ "dmy.": "31.12.2026", "dmy/": "31/12/2026", "dmy-": "31-12-2026", "mdy/": "12/31/2026", "ymd-": "2026-12-31" }[f]);
   return `<div class="optrow"><span>${L("Country")}</span><select data-rsel="country" aria-label="${esc(L("Country"))}">${c ? "" : `<option value="" selected>–</option>`}
       <optgroup label="${esc(L("Frequent"))}">${byName(COUNTRY_TOP).map(copt).join("")}</optgroup>
       <optgroup label="${esc(L("All countries"))}">${byName(COUNTRIES.filter((k) => !COUNTRY_TOP.includes(k))).map(copt).join("")}</optgroup></select></div>
@@ -248,7 +252,7 @@ function regionHtml() {
     <div class="optrow"><span>${L("Temperature")}</span>${seg("temp_unit", [["c", "°C"], ["f", "°F"]])}</div>
     <div class="optrow"><span>${L("Label paper")}</span>${seg("paper", [["a4", "A4"], ["letter", "US Letter"]])}</div>
     <h4 class="reghead">${L("Date and numbers")}</h4>
-    <div class="optrow"><span>${L("Date format")}</span><select data-rsel="date_fmt" aria-label="${esc(L("Date format"))}">${["dmy.", "dmy/", "mdy/", "ymd-"].map((f) =>
+    <div class="optrow"><span>${L("Date format")}</span><select data-rsel="date_fmt" aria-label="${esc(L("Date format"))}">${["dmy.", "dmy/", "dmy-", "mdy/", "ymd-"].map((f) =>
       `<option value="${f}"${f === DATE_FMT() ? " selected" : ""}>${dsamp(f)}</option>`).join("")}</select></div>
     <div class="optrow"><span>${L("Time")}</span>${seg("time_fmt", [["24", "24 h"], ["12", "12 h"]])}</div>
     <div class="optrow"><span>${L("Decimal mark")}</span>${seg("decimal", [[",", "12.345,67"], [".", "12,345.67"]])}</div>`;
@@ -796,7 +800,7 @@ const WUNIT = () => REG().weight_unit === "oz" ? "oz" : "g";
 const TUNIT = () => REG().temp_unit === "f" ? "f" : "c";
 const DEC = () => { const d = REG().decimal; return d === "," || d === "." ? d : LANG === "en" ? "." : ","; };
 // locale for numbers: its decimal mark is the chosen one (words like month names keep LOCALE)
-const NUMLOC = () => DEC() === "," ? (LANG === "es" ? "es-ES" : "de-DE") : "en-GB";
+const NUMLOC = () => DEC() === "," ? ({ es: "es-ES", fr: "fr-FR", nl: "nl-NL" }[LANG] || "de-DE") : "en-GB";
 const OZ = 28.349523125;
 const nfix = (v, d) => Number(v).toLocaleString(NUMLOC(), { minimumFractionDigits: d, maximumFractionDigits: d });
 // a weight: grams as they are ("850 g"), with oz/lb in ounces under a pound, else pounds
@@ -827,16 +831,16 @@ function unitText(t) {
   return t;
 }
 // date and time format from the options (auto: by language)
-const DATE_FMT = () => { const f = SET().date_fmt; return f && f !== "auto" ? f : LANG === "de" ? "dmy." : "dmy/"; };
+const DATE_FMT = () => { const f = SET().date_fmt; return f && f !== "auto" ? f : LANG === "de" ? "dmy." : LANG === "nl" ? "dmy-" : "dmy/"; };
 const HOUR12 = () => { const f = String(SET().time_fmt || "auto"); return f === "auto" ? LANG === "en" : f === "12"; };
 function fmtDay(d) {
   const p2 = (n) => String(n).padStart(2, "0"), D = p2(d.getDate()), M = p2(d.getMonth() + 1), Y = d.getFullYear();
-  return { "dmy.": `${D}.${M}.${Y}`, "dmy/": `${D}/${M}/${Y}`, "mdy/": `${M}/${D}/${Y}`, "ymd-": `${Y}-${M}-${D}` }[DATE_FMT()];
+  return { "dmy.": `${D}.${M}.${Y}`, "dmy/": `${D}/${M}/${Y}`, "dmy-": `${D}-${M}-${Y}`, "mdy/": `${M}/${D}/${Y}`, "ymd-": `${Y}-${M}-${D}` }[DATE_FMT()];
 }
 // without the year ("09.12.", "12/09") and a month of a chart ("12/26", "26-12")
 function fmtDayShort(d) {
   const p2 = (n) => String(n).padStart(2, "0"), D = p2(d.getDate()), M = p2(d.getMonth() + 1);
-  return { "dmy.": `${D}.${M}.`, "dmy/": `${D}/${M}`, "mdy/": `${M}/${D}`, "ymd-": `${M}-${D}` }[DATE_FMT()];
+  return { "dmy.": `${D}.${M}.`, "dmy/": `${D}/${M}`, "dmy-": `${D}-${M}`, "mdy/": `${M}/${D}`, "ymd-": `${M}-${D}` }[DATE_FMT()];
 }
 function fmtMonth(ym) {
   const Y = String(ym).slice(2, 4), M = String(ym).slice(5, 7);
@@ -1785,7 +1789,7 @@ function upCheck(d) {
   const s = SET(), out = [];
   if (d.credits) out.push(["cash", L("Compare your credits"), L("As at Bambu Lab, earned credits now only count 14 days after the delivery."), "ordertool"]);
   if (d.region) out.push(["globe", L("Country and units"), [cName(s.country), CUR(), WUNIT() === "oz" ? "oz/lb" : "g/kg", TSYM(), fmtDay(new Date(2026, 11, 31))].join(SEP), "langtool"]);
-  if (["en", "es"].includes(LANG) && letGerman() && ((s.reserves || []).length || CABS().some((c) => c.depth === 2)))
+  if (LANG !== "de" && LET_SETS[LANG] && letGerman() && ((s.reserves || []).length || CABS().some((c) => c.depth === 2)))
     out.push(["grid", L("Slot codes"), L("Yours use German letters (Ü, H, V). You can change them to: {0}.", letSample(LET_SETS[LANG])), "layouttool"]);
   if (pref("siderail", "") === "" && railWanted()) out.push(["layout", L("The menu at the edge is off"), L("You can switch it on again under Options › App."), "viewtool"]);
   return out;
@@ -9825,7 +9829,7 @@ const WIZ = [
     next: "Let's go",
     html: () => `<div class="wizwelcome"><img class="hero" src="static/icon-512.png?v=5" alt="">
       <h1>${L("Welcome to PixxelSpool")}</h1><div class="wizby">by pixxelhoff</div>
-      <div class="seg on-always wizlang">${[["de", "Deutsch"], ["en", "English"], ["es", "Español"]].map(([k, n]) =>
+      <div class="seg on-always wizlang">${LANG_NAMES.map(([k, n]) =>
         `<button data-wlang="${k}" class="${k === LANG ? "on" : ""}">${n}</button>`).join("")}</div>
       <p class="sub legal">${L("PixxelSpool is an independent hobby project and is not affiliated with Bambu Lab. “Bambu Lab” is a trademark of its owner. More under Options › Legal notice.")}</p>
       <button class="linkbtn wizrestore" data-wrestore>${L("Restore from a backup")}</button></div>` },

@@ -78,7 +78,7 @@ DEFAULTS = {
     "auto_security": True,    # Pi: install security releases by itself (daily check, rollback if it does not start)
     "spool_g_default": 250,   # empty Bambu spool weight for weighing; other brands set their own
     "currency": "€",
-    "date_fmt": "auto",       # auto (by language) | dmy. | dmy/ | mdy/ | ymd-
+    "date_fmt": "auto",       # auto (by language) | dmy. | dmy/ | dmy- | mdy/ | ymd-
     "time_fmt": "auto",       # auto (by language) | 24 | 12
     "country": "",            # ISO code of the country ("" = not chosen yet); suggests the values below, each can be changed
     "store": "eu",            # Bambu Lab store for shop links: us ca eu uk au jp kr asia mx
@@ -260,9 +260,11 @@ UNITS = ("rod", "level", "box")
 # reserve slots (RE-S1) would start like the slots of such a storage (RE-1-1).
 SLOT_LETTERS = {"de": {"res": "Ü", "back": "H", "front": "V"},
                 "en": {"res": "RE", "back": "B", "front": "F"},
-                "es": {"res": "RE", "back": "T", "front": "D"}}
+                "es": {"res": "RE", "back": "T", "front": "D"},
+                "fr": {"res": "RE", "back": "A", "front": "D"},      # arrière / devant
+                "nl": {"res": "RE", "back": "A", "front": "V"}}      # achter / voor
 # each letter can also be picked on its own (Options › Set up storage); the front letter only names the front row
-SLOT_CHOICES = {"res": ("Ü", "R", "RE", "RS"), "back": ("H", "B", "T", "R"), "front": ("V", "F", "D")}
+SLOT_CHOICES = {"res": ("Ü", "R", "RE", "RS"), "back": ("H", "B", "T", "R", "A"), "front": ("V", "F", "D")}
 
 
 def clean_slot_letters(raw) -> dict:
@@ -322,7 +324,7 @@ def fix_slot_letters() -> dict:
             cur["slot_letters"] = dict(slot_letters(cur))
             _store(cur)
         return cur["slot_letters"]
-LANGS = ("de", "en", "es")
+LANGS = ("de", "en", "es", "fr", "nl")
 
 
 # the 9 Bambu Lab online stores (shop links and label QR codes lead there)
@@ -622,7 +624,7 @@ def save(patch: dict) -> dict:
         if "pn532_port" in patch:
             port = str(patch["pn532_port"] or "").strip()[:64]
             cur["pn532_port"] = port if re.fullmatch(r"[\w./\\:-]*", port) else ""
-        if patch.get("date_fmt") in ("auto", "dmy.", "dmy/", "mdy/", "ymd-"):
+        if patch.get("date_fmt") in ("auto", "dmy.", "dmy/", "dmy-", "mdy/", "ymd-"):
             cur["date_fmt"] = patch["date_fmt"]
         if str(patch.get("time_fmt")) in ("auto", "24", "12"):
             cur["time_fmt"] = str(patch["time_fmt"])

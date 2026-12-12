@@ -96,7 +96,7 @@ EXTRA = [
 # Texts that stay the same in every language
 SKIP = {"%", "%s", "+", ",", "0", "19,99", "192.168.1.50", "2-digit", "55", "8", "ABS", "ACS ACR122U", "ACS ACR1252U",
         "ACS ACR1552U", "Abhängigkeiten ließen sich nicht installieren: ", "Anmeldung fehlgeschlagen: ", "Bambu Lab", "DE",
-        "Detail", "Deutsch", "EN", "ES", "English", "Español", "Extruder {0}", "FTP", "FTPS", "Filament-Check", "HA", "HA …",
+        "Detail", "Deutsch", "EN", "ES", "English", "Español", "FR", "Français", "NL", "Nederlands", "Extruder {0}", "FTP", "FTPS", "Filament-Check", "HA", "HA …",
         "HID Omnikey 5022 / 5427 CK", "HIPS", "High Flow", "Home Assistant", "Hotend-Rack", "Identiv uTrust 3700 F", "NFC",
         "Offline", "PA", "PC", "PETG", "PLA", "PLA+", "PN532 NFC Modul V3", "PVA", "Pi", "PixxelSpool", "Rack {0}",
         "Raspberry Pi", "Refill", "SL-123", "Server nicht erreichbar (", "Simulation", "Sport", "Standard",

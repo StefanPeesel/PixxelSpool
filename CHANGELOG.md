@@ -10,7 +10,11 @@ The German changelog is [CHANGELOG.de.md](CHANGELOG.de.md).
 
 ## [Unreleased]
 
+### Added
+- **French and Dutch:** PixxelSpool, the wireless reader page and the Home Assistant app now also speak French and Dutch (choose under Options › Language, country and units). Slot codes in these languages: RE for reserves, A for the back row, D (French) or V (Dutch) for the front row.
+
 ### Changed
+- **Intro:** the 0.5× button is now 2×, for a faster run-through.
 - **Tidying up, checked with many storages and settings:** two spools could end up on one slot when a spool was put on a slot by hand in a full storage, a spool could be put into a storage that does not take its material, spools of other brands are in color order also with “By Bambu number”.
 - **Tidying up in three steps, as one mode over the storage:** the steps on top, a glass bar at the bottom; the spools are moved right in the storage (the spool to take pulses, its new slot is framed), “Later” leaves a small pill to come back to it; “Arrange” in the storage head holds “Reorder” and “Move by hand”. 1. choose how: line by line, or by color across the lines (each material on its own), looks such as translucent, silk, glitter or metal as blocks of their own, a free slot after each line or block, each starting on a new level; the lines or blocks stand close together from the first slot, the free slots at the end; it starts from the storage's settings. 2. a preview of the storage as it will be: tap a spool, then the slot where it should go, or keep it where it is; switch between now and after. 3. move the spools: a scanned spool now stays in the list and shows big where it goes, instead of jumping back to the storage. Colors on order can get their slot kept free. The color order starts with the neutral tones: white and the pale tones such as beige, then black and anthracite, then grey (greyish blue too), then the colors as in a rainbow from red to pink, then the browns from light to dark and the metals: gold, silver, bronze, copper. Spools in the AMS get their slot in the order too and go there when they come back, instead of staying where they are. In the storage, **Reorder** and **Move** are two buttons now; Move also works by tapping on phones.
 
