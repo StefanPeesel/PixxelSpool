@@ -403,7 +403,7 @@ def _on_order(conn: sqlite3.Connection) -> list:
 def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] = None, keep_manual: bool = False,
                 reserve: bool = False, left: Optional[list] = None, how: Optional[dict] = None) -> dict:
     """Storage in order: in every storage (or only this one) the lines one after another, in a line the colors,
-    with as few moves as possible: of all arrangements in this order the one where most spools stay where they are.
+    close together from the first slot, the free slots at the end (see _pack).
     Spools in use (AMS) stay, and so do dry boxes, locked slots and slots kept for certain materials with what lies in them.
     reserve: spools waiting in the reserve get their place in the same go, as many as fit (left: those that don't).
     how: the way of ordering (see _tidy_key; None: the storage's settings), "gap": a free slot after every block,
@@ -458,11 +458,31 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
         lv = _levels(conn, c["key"])
         rows = c.get("line_rows") if how.get("rows") is None else how["rows"]
         gap = bool(how.get("gap"))
-        place = (_arrange(mov, seq, lv, gap) or (_arrange(mov, seq, lv) if gap else None)) if rows else None
+        place = (_pack(mov, seq, lv, gap) or (_pack(mov, seq, lv) if gap else None)) if rows else None
         if rows and place is None and tight is not None:
             tight.append(c["name"])      # not enough levels for one line each: lines share levels here
-        target.update(place or (gap and _arrange(mov, seq, None, True)) or _arrange(mov, seq, None) or {})
+        target.update(place or (gap and _pack(mov, seq, None, True)) or _pack(mov, seq, None) or {})
     return target
+
+
+def _pack(mov: list, seq: list, lv: Optional[dict], gap: bool = False) -> Optional[dict]:
+    """Spools (in order) on slots (in order), close together from the first slot: a block (s["_blk"]: a line, or a
+    material with its look) right after the one before, gap: one free slot between two blocks, lv (slot -> level):
+    every block from the start of the next level. The free slots that are left stay together at the end.
+    None if it does not fit."""
+    out, j, m = {}, 0, len(seq)
+    starts = [k for k in range(m) if k == 0 or (lv is not None and lv.get(seq[k - 1]) != lv.get(seq[k]))]
+    for i, s in enumerate(mov):
+        if i and s.get("_blk", s["line"]) != mov[i - 1].get("_blk", mov[i - 1]["line"]):
+            if lv is not None:
+                j = next((k for k in starts if k >= j), m)
+            elif gap:
+                j += 1
+        if j >= m:
+            return None
+        out[s["id"]] = seq[j]
+        j += 1
+    return out
 
 
 def _arrange(mov: list, seq: list, lv: Optional[dict], gap: bool = False) -> Optional[dict]:
