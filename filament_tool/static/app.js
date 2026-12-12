@@ -8947,7 +8947,8 @@ function viewer3d(box) {
   box.innerHTML = `<div class="v3d"><canvas tabindex="0" role="img" aria-label="${esc(L("3D view: drag to turn, scroll or pinch to zoom."))}"></canvas><p class="v3dmsg sub"></p></div>
     <div class="v3dbar" hidden><input type="range" min="1" step="1" aria-label="${esc(L("Layer"))}"><span class="sub"></span></div>`;
   const cv = box.querySelector("canvas"), msg = box.querySelector(".v3dmsg"), bar = box.querySelector(".v3dbar"), rng = bar.querySelector("input"), lab = bar.querySelector("span");
-  const say = (t) => { msg.textContent = t || ""; msg.hidden = !t; };
+  // while loading: a small print head lays down layer after layer
+  const say = (t, busy) => { msg.innerHTML = t ? `${busy ? `<span class="v3dload" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b></b></span>` : ""}<span>${esc(t)}</span>` : ""; msg.hidden = !t; };
   const gl = cv.getContext("webgl2", { antialias: true });
   if (!gl) { say(L("This browser cannot show the 3D view.")); return { load() {}, dispose() {} }; }
   const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
@@ -9081,8 +9082,8 @@ function viewer3d(box) {
     if (k) { e.preventDefault(); e.stopPropagation(); k(); draw(); }
   };
   async function load(url) {
-    const my = ++token; head = null; bar.hidden = true; say(L("Loading the 3D view …")); draw();
-    const slow = setTimeout(() => { if (my === token && !head) say(L("Loading the 3D view …") + " " + L("Big prints take a moment the first time.")); }, 4000);
+    const my = ++token; head = null; bar.hidden = true; say(L("Loading the 3D view …"), true); draw();
+    const slow = setTimeout(() => { if (my === token && !head) msg.lastChild.textContent = L("Loading the 3D view …") + " " + L("Big prints take a moment the first time."); }, 4000);
     try {
       const gz = typeof DecompressionStream === "function";
       const res = await fetch(url + (url.includes("?") ? "&" : "?") + (gz ? "gz=1" : "gz=0"));
@@ -9106,33 +9107,42 @@ function viewer3d(box) {
   }
   return { load, dispose() { dead = true; token++; ro.disconnect(); gl.getExtension("WEBGL_lose_context")?.loseContext(); } };
 }
+// the picture of a print with the "3D" switch: the print turns in 3D instead (viewer3d). st keeps the switch and the
+// viewer while a card is drawn again; bind3d again with another url (plate) loads that one
+const shot3d = (alt, src) => `<div class="pshot">${src ? `<img data-shotimg src="${src}" alt="${esc(alt)}">` : ""}<div class="v3dhost" hidden></div>
+  <button class="v3dbtn" data-v3d aria-pressed="false" aria-label="${esc(L("Show in 3D"))}">3D</button></div>`;
+function bind3d(shot, st, url) {
+  const host = shot.querySelector(".v3dhost"), btn = shot.querySelector("[data-v3d]");
+  if (st.v3dEl && st.v3dEl !== host) host.replaceWith(st.v3dEl);
+  const show = () => {
+    const h = st.v3dEl || host;
+    shot.classList.toggle("is3d", !!st.d3); btn.setAttribute("aria-pressed", String(!!st.d3)); h.hidden = !st.d3;
+    if (!st.d3) return;
+    if (!st.v3d) { st.v3d = viewer3d(h); st.v3dEl = h; }
+    if (st.v3dUrl !== url) { st.v3dUrl = url; st.v3d.load(url); }
+  };
+  btn.onclick = (e) => { e.stopPropagation(); st.d3 = !st.d3; show(); };
+  show();
+}
 async function printAgain(sha, pre = {}) {
   let plan; try { plan = await api(`api/archive/${sha}/plan`); } catch (e) { toast(tr(e.message)); return; }
   const can = plan.printers.filter((p) => !p.why), plates = plan.plates || [];
   const st = { printer: (can.find((p) => p.name === pre.printer) || can[0])?.id || "", plate: plates.some((x) => x.plate === pre.plate) ? pre.plate : plates[0]?.plate,
     slots: {}, level: true, lapse: false, empty: false };
   const name = fileStem(plan.name);
-  const pr = ask(`<div class="reprint"><div class="pshot"><img data-rpimg alt="${esc(name)}"><div class="v3dhost" hidden></div>
-    <button class="v3dbtn" data-rp3d aria-pressed="false" aria-label="${esc(L("Show in 3D"))}">3D</button></div><div data-rpbody></div></div>`,
+  const pr = ask(`<div class="reprint">${shot3d(name, "")}<div data-rpbody></div></div>`,
     { block: true, title: name, ok: L("Start print"), cls: "reprintdlg", extra: [{ label: L("Download"), value: "dl" }, { label: L("Remove"), value: "rm", danger: true }] });
   const dlg = [...document.querySelectorAll(".reprintdlg")].pop(), body = dlg.querySelector("[data-rpbody]"), okBtn = dlg.querySelector("[data-dok]");
   const pl = () => plates.find((x) => x.plate === st.plate), prn = () => plan.printers.find((x) => x.id === st.printer);
   const ready = () => { okBtn.disabled = !prn() || !st.empty || (pl()?.filaments || []).some((fe) => st.slots[fe.id] === "" || st.slots[fe.id] == null); };
   const slotSw = (p, gid) => { const s = p.slots.find((x) => String(x.gid) === String(gid)); return s ? sw(s.color) : sw("transparent", "none"); };
-  // the picture, or the print in 3D (viewer3d) for the chosen plate
-  const shot = dlg.querySelector(".pshot"), b3d = dlg.querySelector("[data-rp3d]");
-  let v3d = null, v3dPlate = null;
-  const show3d = () => {
-    shot.classList.toggle("is3d", !!st.d3); b3d.setAttribute("aria-pressed", String(!!st.d3)); shot.querySelector(".v3dhost").hidden = !st.d3;
-    if (!st.d3) return;
-    v3d ||= viewer3d(shot.querySelector(".v3dhost"));
-    if (v3dPlate !== st.plate) { v3dPlate = st.plate; v3d.load(`api/archive/${sha}/toolpath?plate=${st.plate}`); }
-  };
-  b3d.onclick = () => { st.d3 = !st.d3; show3d(); };
+  // the picture, or the print in 3D, of the chosen plate
+  const shot = dlg.querySelector(".pshot");
+  shot.insertAdjacentHTML("afterbegin", `<img data-shotimg alt="${esc(name)}">`);
   const draw = () => {
     const p = prn(), plate = pl(), pick = (p?.pick || {})[st.plate] || {};
-    dlg.querySelector("[data-rpimg]").src = `api/archive/${sha}/thumb?plate=${st.plate}&big=1`;
-    if (st.d3) show3d();
+    shot.querySelector("[data-shotimg]").src = `api/archive/${sha}/thumb?plate=${st.plate}&big=1`;
+    bind3d(shot, st, `api/archive/${sha}/toolpath?plate=${st.plate}`);
     for (const fe of plate?.filaments || []) if (!(fe.id in st.slots)) st.slots[fe.id] = pick[fe.id] ?? "";
     const why = !plan.printers.length ? L("No printer is set up.") : !p ? tr(plan.printers[0].why) : "";
     body.innerHTML = `<p class="sub">${esc([String(plan.model || "").replace(/^Bambu Lab /, ""), plate ? gkg(plate.grams) : "", plate?.minutes ? fmtMin(plate.minutes) : ""].filter(Boolean).join(" · "))}</p>
@@ -9156,7 +9166,7 @@ async function printAgain(sha, pre = {}) {
   };
   draw();
   const v = await pr;
-  v3d?.dispose();
+  st.v3d?.dispose();
   if (v === "dl") return downloadArchived(sha);
   if (v === "rm") {
     if (!await askConfirm(L("Remove “{0}” from the archive? The print and its picture stay in the statistics.", name), { ok: L("Remove"), danger: true })) return;
@@ -9211,6 +9221,7 @@ function openPrintSheet(p, list, li) {
 function closePrintSheet() {
   const ps = printSheet; if (!ps) return; printSheet = null;
   document.removeEventListener("keydown", ps.key, true);
+  ps.v3d?.dispose();
   ps.el.classList.remove("in"); setTimeout(() => ps.el.remove(), 180);
   if (ps.prev?.isConnected) ps.prev.focus?.();
 }
@@ -9227,7 +9238,8 @@ function drawPrintSheet() {
   ps.el.querySelector(".dlg").innerHTML = `<button class="sheetx" data-ps="close" aria-label="${esc(L("Close"))}">×</button>
     ${detHead(printIcon(p), esc(p.name || L("Print job")), [p.printer, dateTimeShort(p.ts)].filter(Boolean).map(esc).join(" · "))}
     ${detMain(main, more)}
-    ${p.thumb ? `<div class="pshot"><img src="api/prints/${p.id}/thumb?big=1" alt="${esc(p.name || L("Print job"))}"></div>` : ""}
+    ${p.archive ? shot3d(p.name || L("Print job"), p.thumb ? `api/prints/${p.id}/thumb?big=1` : `api/archive/${p.archive}/thumb?plate=${p.plate || 0}&big=1`)
+      : p.thumb ? `<div class="pshot"><img src="api/prints/${p.id}/thumb?big=1" alt="${esc(p.name || L("Print job"))}"></div>` : ""}
     <div class="psedit"></div>
     ${detTiles(detTile(L("Usage"), p.grams ? gkg(p.grams) : "–"),
       detTile(L("Costs"), p.cost != null ? money(p.cost) : "–", { foot: p.cost == null && p.grams ? esc(L("no price")) : "" }))}
@@ -9238,6 +9250,7 @@ function drawPrintSheet() {
     ])}
     ${rows.length ? `${p.note === "hand" ? `<p class="sub dnote">${L("Amounts entered by hand.")}</p>` : p.note === "copy" ? `<p class="sub dnote">${L("The print file could not be read: amounts taken from an earlier print of the same file.")}</p>` : ""}${detList(fil)}`
       : `<p class="sub dnote">${esc(L("No amounts were read from the print file, so usage and cost are unknown."))}</p>`}`;
+  if (p.archive) bind3d(ps.el.querySelector(".pshot"), ps, `api/archive/${p.archive}/toolpath?plate=${p.plate || 0}`);
 }
 // after a change: the print as stored now (amounts, cost), and the row in the list behind the card
 async function reloadPrint() {
