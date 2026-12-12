@@ -210,6 +210,29 @@ def remove(sha: str) -> bool:
         return True
 
 
+def previews() -> dict:
+    """The 3D previews kept beside the files (toolpath.py): how many and their size."""
+    fs = [x for d in {OUT, IN} if d.is_dir() for x in d.glob("*.bin")]
+    size = 0
+    for x in fs:
+        try:
+            size += x.stat().st_size
+        except OSError:
+            pass
+    return {"count": len(fs), "bytes": size}
+
+
+def clear_previews() -> int:
+    """All 3D previews gone: they are made again when a print is opened in 3D."""
+    n = 0
+    with _lock:
+        for d in {OUT, IN}:
+            for x in d.glob("*.bin") if d.is_dir() else []:
+                x.unlink(missing_ok=True)
+                n += 1
+    return n
+
+
 def clear() -> int:
     n = 0
     for f, _ in _files():

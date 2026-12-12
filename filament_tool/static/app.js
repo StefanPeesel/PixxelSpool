@@ -8314,7 +8314,7 @@ document.querySelectorAll("#tools .optcat > .tool").forEach((tool) => {
   h.onclick = () => { const on = !tool.classList.contains("open"); foldTo(tool, on);
     if (on && tool.id === "logtool") loadLogs();
     if (on && tool.id === "usedtool") loadUsedUp();
-    if (on && tool.id === "systool") loadSystem(); };
+    if (on && tool.id === "systool") { loadSystem(); loadCache(); } };
 });
 let optCat = "stock";
 function drawOptNav() {
@@ -8357,6 +8357,7 @@ function openOpt(id) {
   optCat = t.closest(".optcat")?.dataset.cat || optCat; drawOptNav(); filterOpts();
   (t.closest(".tool") || t).classList.add("open"); t.scrollIntoView({ block: "start" });      // also a part of a section, e.g. the network backup
   if (id === "logtool") loadLogs();
+  if (id === "systool") { loadSystem(); loadCache(); }
 }
 resetOpts();
 
@@ -8908,7 +8909,8 @@ function drawPriceChart() {
 // print archive (archive.py): the files of recorded prints, to print them again or open them in Bambu Studio
 let arcData = null;
 const fileStem = (n) => String(n || "").replace(/(\.gcode)?\.3mf$/i, "");
-const fmtSize = (b) => b >= 2 ** 30 ? L("{0} GB", (b / 2 ** 30).toLocaleString(LOCALE, { maximumFractionDigits: 1 })) : L("{0} MB", Math.max(1, Math.round((b || 0) / 2 ** 20)).toLocaleString(LOCALE));
+const fmtSize = (b) => b >= 2 ** 30 ? L("{0} GB", (b / 2 ** 30).toLocaleString(LOCALE, { maximumFractionDigits: 1 }))
+  : b >= 2 ** 20 ? L("{0} MB", Math.round(b / 2 ** 20).toLocaleString(LOCALE)) : L("{0} KB", Math.max(1, Math.round((b || 0) / 2 ** 10)).toLocaleString(LOCALE));
 async function loadArchive() {
   try { arcData = await api("api/archive"); } catch (e) { arcData = null; }
   drawArchive(); drawPrintBtns();
@@ -8930,11 +8932,25 @@ function drawArchive() {
     e.preventDefault(); printAgain(li.dataset.arc);
   }));
 }
-$("#arcclear").onclick = async () => {
+async function emptyArchive() {
   if (!await askConfirm(L("Remove all print files from the archive? Your prints and their pictures stay."), { ok: L("Empty archive"), danger: true })) return;
   try { await api("api/archive", { method: "DELETE" }); } catch (e) { toast(tr(e.message)); return; }
-  toast(L("Archive emptied")); loadArchive();
+  toast(L("Archive emptied")); loadArchive(); loadCache();
+}
+$("#arcclear").onclick = emptyArchive;
+// Options › System › Disk space: the 3D previews and the print files, how many and how big, each to delete
+async function loadCache() {
+  let d; try { d = await api("api/cache"); } catch (e) { return; }
+  const use = (x) => x.count ? `${Lp(x.count, "{0} file", "{0} files")} · ${fmtSize(x.bytes).replace(" ", "\u00a0")}` : L("Empty");
+  $("#cache3d").textContent = use(d.previews); $("#cache3dclear").disabled = !d.previews.count;
+  $("#cachearc").textContent = use(d.archive); $("#cachearcclear").disabled = !d.archive.count;
+}
+$("#cache3dclear").onclick = async () => {
+  if (!await askConfirm(L("Delete the 3D previews? They are made again when you open a print in 3D."), { ok: L("Delete") })) return;
+  try { await api("api/cache/previews", { method: "DELETE" }); } catch (e) { toast(tr(e.message)); return; }
+  toast(L("3D previews deleted")); loadCache();
 };
+$("#cachearcclear").onclick = emptyArchive;
 function downloadArchived(sha) {
   const a = document.createElement("a"); a.href = `api/archive/${sha}/file`; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
 }

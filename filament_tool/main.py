@@ -1323,6 +1323,17 @@ def archive_clear():
     return {"removed": archive.clear()}
 
 
+@app.get("/api/cache")
+def cache_usage():
+    """Options › System: what PixxelSpool keeps besides the data, each to delete: 3D previews and print files."""
+    return {"previews": archive.previews(), "archive": archive.usage()}
+
+
+@app.delete("/api/cache/previews")
+def cache_clear_previews():
+    return {"removed": archive.clear_previews()}
+
+
 def _archived(sha: str) -> dict:
     m = archive.meta(sha)
     if not m:

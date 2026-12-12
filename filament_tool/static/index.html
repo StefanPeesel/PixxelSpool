@@ -458,6 +458,12 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
       <div id="sysinfo" class="pi-only"></div>
       <p class="sub" data-t="sysIntro"></p>
       <div class="actions"><button id="sysrestart">Restart PixxelSpool</button><button id="sysreboot" data-t="sysReboot"></button><button class="danger" id="syspoweroff" data-t="sysPoweroff"></button></div>
+      <h4>Disk space</h4>
+      <div class="optcard">
+        <div class="optrow"><span>3D previews<small class="ohint" id="cache3d"></small></span><button class="small" id="cache3dclear">Delete</button></div>
+        <div class="optrow"><span>Print archive<small class="ohint" id="cachearc"></small></span><button class="small" id="cachearcclear">Empty archive</button></div>
+      </div>
+      <p class="sub">3D previews are made again when you open a print in 3D. Deleting print files keeps your prints and their pictures.</p>
     </div>
     <div class="tool danger-zone" id="resettool">
       <h3 data-t="resetTitle"></h3>
