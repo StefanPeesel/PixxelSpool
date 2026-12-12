@@ -4106,8 +4106,8 @@ function markSel() {
   document.body.classList.toggle("selecting", selMode);
   document.querySelectorAll("#storage .selbtn").forEach((b) => { b.classList.toggle("on", selMode); b.textContent = selMode ? L("Cancel") : L("Select"); });
   const bar = $("#selbar");
-  bar.hidden = !selMode;
-  if (!selMode) return;
+  if (!selMode) { fadeHide(bar); return; }
+  fadeShow(bar);
   for (const id of sel) document.querySelectorAll(`#storage [data-spool="${id}"]`).forEach((e) => e.classList.add("sel"));
   const n = sel.size;
   bar.innerHTML = `<b>${n ? Lp(n, "{0} spool selected", "{0} spools selected") : L("Tap spools to select them")}</b>
@@ -4399,9 +4399,13 @@ function render() {
   const had = !!el._card, calm = CALM.matches || !el.getClientRects().length;
   if (had && !panel && !calm) return leaveCard(el);
   const r0 = el.getBoundingClientRect(), cs0 = getComputedStyle(el), inFlow = cs0.position !== "fixed";
-  paint(); el._card = !!panel;
+  // another spool (scanned, or tapped) while a card is open: its content fades in instead of jumping
+  const key = panel ? [panel.kind, panel.spool?.id, panel.product?.id, panel.tag?.tray_uid].join("|") : "", swap = had && panel && el._key !== key;
+  paint(); el._card = !!panel; el._key = key;
   if (!had && panel && inFlow && sheetMode(el)) holdPlace(el, r0.height, cs0);
   if (!had && panel && !calm) enterCard(el);
+  else if (swap && !calm) [...el.children].filter((x) => !x.matches(".sheetclose")).forEach((x) =>
+    x.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "cubic-bezier(.2,.8,.3,1)" }));
 }
 const sheetMode = (el) => getComputedStyle(el).position === "fixed";
 // the small panel became the sheet: an empty block of its size stays where it was (removed when the sheet closes)
