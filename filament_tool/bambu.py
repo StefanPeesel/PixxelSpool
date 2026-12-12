@@ -902,32 +902,38 @@ def plate_pngs(z, plate) -> tuple:
     return big, png(f"Metadata/plate_{n}_small.png") if big else None
 
 
-def download_print_file(cfg: dict, name: str):
-    """The .3mf of a print from the printer (its SD card or USB stick) as a BytesIO. Raises NotYet if it is not there."""
+def download_print_file(cfg: dict, name: str = "", path: str = ""):
+    """The .3mf of a print from the printer (its SD card or USB stick) as a BytesIO: the file at path, else the one
+    named name in /cache or /. Raises NotYet if it is not there."""
     import io
     f = _ftp(cfg)
     try:
-        cands = []
-        for d in ("/cache", "/"):
-            try:
-                for n in f.nlst(d):
-                    base = n.rsplit("/", 1)[-1]
-                    if base.lower().endswith(".3mf") and base.startswith(name):
-                        exact = base in (f"{name}.gcode.3mf", f"{name}.3mf", name)
-                        # #187: the A1 lists bare names, the H2C full paths
-                        cands.append((exact, d == "/cache", n if n.startswith("/") else d.rstrip("/") + "/" + base))
-            except ftplib.Error:
-                pass
-        if not cands:
-            raise NotYet("no print file named %s on the printer" % name)
-        cands.sort(reverse=True)
+        if not path:
+            cands = []
+            for d in ("/cache", "/"):
+                try:
+                    for n in f.nlst(d):
+                        base = n.rsplit("/", 1)[-1]
+                        if base.lower().endswith(".3mf") and base.startswith(name):
+                            exact = base in (f"{name}.gcode.3mf", f"{name}.3mf", name)
+                            # #187: the A1 lists bare names, the H2C full paths
+                            cands.append((exact, d == "/cache", n if n.startswith("/") else d.rstrip("/") + "/" + base))
+                except ftplib.Error:
+                    pass
+            if not cands:
+                raise NotYet("no print file named %s on the printer" % name)
+            cands.sort(reverse=True)
+            path = cands[0][2]
         buf = io.BytesIO()
 
         def take(chunk: bytes) -> None:      # a print file is a few MB; anything far bigger is not one (or not the printer)
             if buf.tell() + len(chunk) > 400 * 1024 * 1024:
                 raise ValueError("Print file too large")
             buf.write(chunk)
-        f.retrbinary("RETR " + cands[0][2], take)
+        try:
+            f.retrbinary("RETR " + path, take)
+        except ftplib.error_perm as e:
+            raise NotYet("%s: %s" % (path, e))
     finally:
         try:
             f.quit()
@@ -937,12 +943,88 @@ def download_print_file(cfg: dict, name: str):
     return buf
 
 
-def print_file_pngs(cfg: dict, name: str) -> tuple:
-    """The plate picture (big, small) of an earlier print whose file is still on the printer. The plate: the only one
-    sliced in the file, else the first."""
+# folders on the SD card without print files (camera, logs): not searched
+_NO_PRINT_DIRS = {"timelapse", "ipcam", "logger", "log", "logs", "image", "images", "recorder", "corelogger", "fwupdate",
+                  "verify_job", "lost+found"}
+
+
+def list_print_files(cfg: dict) -> list:
+    """Paths of all print files (.3mf) on the printer's SD card or USB stick, up to three folders deep."""
+    f = _ftp(cfg)
+    out: list = []
+    seen: set = set()
+
+    def walk(d: str, depth: int) -> None:
+        try:
+            names = f.nlst(d)
+        except ftplib.Error:
+            return
+        for n in names:
+            base = n.rstrip("/").rsplit("/", 1)[-1]
+            path = n if n.startswith("/") else d.rstrip("/") + "/" + base      # #187: bare names or full paths
+            if base in ("", ".", "..") or path in seen or len(seen) > 5000:
+                continue
+            seen.add(path)
+            if base.lower().endswith(".3mf"):
+                out.append(path)
+            elif "." not in base and depth < 3 and base.lower() not in _NO_PRINT_DIRS:
+                walk(path, depth + 1)
+    try:
+        walk("/", 0)
+    finally:
+        try:
+            f.quit()
+        except Exception:
+            pass
+    return out
+
+
+def _file_key(s: str) -> str:
+    """A file or job name to compare: no folder, no extension, case and separators ignored."""
+    s = str(s or "").rsplit("/", 1)[-1].lower()
+    for ext in (".gcode.3mf", ".3mf", ".gcode"):
+        if s.endswith(ext):
+            s = s[:-len(ext)]
+            break
+    return re.sub(r"[\s_\-.]+", " ", s).strip()
+
+
+def match_print_file(files: list, *names: str) -> Optional[str]:
+    """The print file among files (paths) that belongs to a print with these names (its file and job name): the same
+    name, else one that has more in its name, else one whose name the job name starts with (e.g. "… Plate 1")."""
+    keys: dict = {}
+    for p in files:
+        keys.setdefault(_file_key(p), []).append(p)
+    pick = lambda ps: sorted(ps, key=lambda p: ("/cache/" in p, p))[0]      # a kept file before a cached copy
+    wanted = [k for k in dict.fromkeys(_file_key(n) for n in names if n) if k]
+    for k in wanted:
+        if k in keys:
+            return pick(keys[k])
+    for k in wanted:
+        c = [key for key in keys if key.startswith(k + " ")] if len(k) >= 6 else []
+        if c:
+            return pick(keys[min(c, key=len)])
+    for k in wanted:
+        c = [key for key in keys if len(key) >= 6 and k.startswith(key + " ")]
+        if c:
+            return pick(keys[max(c, key=len)])
+    return None
+
+
+def plate_of(name: str) -> int:
+    """The plate a job name ends with ("… Plate 2", "…_Platte 1"), 0 if none."""
+    m = re.search(r"(?:plate|platte|plaque|placa|plaat)[\s_]*(\d+)\s*$", str(name or ""), re.I)
+    return int(m.group(1)) if m else 0
+
+
+def print_file_pngs(cfg: dict, name: str = "", path: str = "", plate: int = 0) -> tuple:
+    """The plate picture (big, small) of an earlier print whose file is still on the printer. The plate: the given one,
+    else the only one sliced in the file, else the first."""
     import zipfile
     import xml.etree.ElementTree as ET
-    z = zipfile.ZipFile(download_print_file(cfg, name))
+    z = zipfile.ZipFile(download_print_file(cfg, name, path))
+    if plate and "Metadata/plate_%d.png" % plate in z.namelist():
+        return plate_pngs(z, plate)
     plate = 1
     try:
         if z.getinfo("Metadata/slice_info.config").file_size <= 5 * 1024 * 1024:

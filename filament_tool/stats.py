@@ -319,12 +319,20 @@ def _tkey(kind: str, s: str) -> str:
     return kind + "-" + hashlib.sha1(s.encode("utf-8", "replace")).hexdigest()[:20]
 
 
-def save_thumb(task: str, name: str, big: Optional[bytes], small: Optional[bytes] = None) -> None:
+def _tasked(task) -> str:
+    """The job id of a print, "" when there is none: "0" stands for many prints (printed from the SD card)."""
+    task = str(task or "").split("|")[0]
+    return "" if task in ("", "0") else task
+
+
+def save_thumb(task: str, name: str, big: Optional[bytes], small: Optional[bytes] = None, print_id: int = 0) -> None:
+    """Keeps the plate picture under the job id and the file name (a running print), or the recorded print's id."""
     if not big:
         return
     try:
         THUMBS.mkdir(parents=True, exist_ok=True)
-        for key in {_tkey("t", task) if task else "", _tkey("n", name) if name else ""} - {""}:
+        task = _tasked(task)
+        for key in {_tkey("t", task) if task else "", _tkey("n", name) if name else "", "p-%d" % print_id if print_id else ""} - {""}:
             (THUMBS / f"{key}.png").write_bytes(big)
             if small:
                 (THUMBS / f"{key}-s.png").write_bytes(small)
@@ -339,8 +347,9 @@ def save_thumb(task: str, name: str, big: Optional[bytes], small: Optional[bytes
 
 def thumb_file(row: dict, small: bool = True):
     """The picture of a recorded print (row: task, name, file), the small one if there is one; None if there is none."""
-    task = str(row.get("task") or "").split("|")[0]
-    for key in (_tkey("t", task) if task else "", _tkey("n", row.get("file") or "") if row.get("file") else ""):
+    task = _tasked(row.get("task"))
+    for key in ("p-%d" % row["id"] if row.get("id") else "", _tkey("t", task) if task else "",
+                _tkey("n", row.get("file") or "") if row.get("file") else ""):
         if not key:
             continue
         for p in ((THUMBS / f"{key}-s.png", THUMBS / f"{key}.png") if small else (THUMBS / f"{key}.png",)):

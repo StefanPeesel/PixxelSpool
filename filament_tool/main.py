@@ -595,42 +595,60 @@ async def startup() -> None:
 
 def _thumbs_backfill() -> None:
     """Pictures for prints recorded before PixxelSpool kept them (stats.save_thumb): their print files, as long as
-    they are still on the printer, read once, newest first, each file once, and only while that printer is not
-    printing. Done for good once every file was tried (a marker in the picture folder); a printer that was busy or
-    not reachable is asked again later."""
-    done = stats.THUMBS / ".filled"
+    they are still on the printer (any folder of its SD card), read once, and only while that printer is not
+    printing. Done for good once every printer was asked (a marker in the picture folder); a printer that was busy
+    or not reachable is asked again later."""
+    log = logging.getLogger("bambu")
+    done = stats.THUMBS / ".filled2"         # 2: also prints without a stored file name, all folders of the SD card
     if done.exists():
         return
     time.sleep(90)                      # the printers connect first
-    tried: set = set()
+    busy = lambda t: not t.snapshot() or bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause")
     for _ in range(12):                 # at most a few hours of attempts, then again at the next start
         later = False
         with db.session() as conn:
             rows = [dict(r) for r in conn.execute("SELECT id, task, name, file, printer FROM prints ORDER BY id DESC LIMIT 300")]
-        first = next(iter(_printers), "")
+        first, todo = next(iter(_printers), ""), {}
         for r in rows:
-            name = r.get("file") or ""
-            if not name or name in tried or stats.thumb_file(r):
-                continue
-            pid = next((p for p in list(_printers) if bambu.name_of(p) == r.get("printer")), first if not r.get("printer") else "")
+            if not stats.thumb_file(r) and (r.get("file") or r.get("name")):
+                pid = next((p for p in list(_printers) if bambu.name_of(p) == r.get("printer")), first if not r.get("printer") else "")
+                todo.setdefault(pid, []).append(r)
+        for pid, rs in todo.items():
             cfg, t = bambu.get(pid) if pid else None, _printers.get(pid)
             if not cfg or not t:
-                tried.add(name)          # that printer is gone: nothing to read
-                continue
-            if bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause") or not t.snapshot():
+                continue                 # that printer is gone: nothing to read
+            if busy(t):
                 later = True             # printing (or not connected): this printer's files wait
                 continue
             try:
-                big, small = bambu.print_file_pngs(cfg, name)
-                stats.save_thumb(str(r.get("task") or "").split("|")[0], name, big, small)
-                tried.add(name)
-                logging.getLogger("bambu").info("Print picture of %s: %s", name, "read" if big else "none in the file")
-            except bambu.NotYet:
-                tried.add(name)          # no longer on the printer
+                files = bambu.list_print_files(cfg)
             except Exception as e:
                 later = True
-                logging.getLogger("bambu").info("Print picture of %s: %s", name, e)
-            time.sleep(3)
+                log.info("Print pictures, %s: %s", bambu.name_of(pid), e)
+                continue
+            got, missing, read = 0, [], {}
+            for r in rs:
+                path = bambu.match_print_file(files, r.get("file"), r.get("name"))
+                if not path:
+                    missing.append(r.get("name") or r.get("file"))
+                    continue
+                if busy(t):
+                    later = True
+                    break
+                try:
+                    if path not in read:
+                        read[path] = bambu.print_file_pngs(cfg, path=path, plate=bambu.plate_of(r.get("name")))
+                        time.sleep(2)
+                    big, small = read[path]
+                    stats.save_thumb(r.get("task"), r.get("file"), big, small, print_id=r["id"])
+                    got += big is not None
+                except bambu.NotYet:
+                    missing.append(r.get("name") or r.get("file"))
+                except Exception as e:
+                    later = True
+                    log.info("Print picture of %s: %s", r.get("name"), e)
+            log.info("Print pictures, %s: %d of %d read (%d print files on the printer)%s", bambu.name_of(pid), got, len(rs),
+                     len(files), "; no file for: " + ", ".join(dict.fromkeys(missing)) if missing else "")
         if not later:
             try:
                 stats.THUMBS.mkdir(parents=True, exist_ok=True)
@@ -1244,7 +1262,7 @@ def print_delete(print_id: int):
 def print_thumb(print_id: int, big: int = 0):
     """The plate picture of a recorded print, from its print file (small unless big=1)."""
     with db.session() as conn:
-        row = conn.execute("SELECT task, name, file FROM prints WHERE id = ?", (print_id,)).fetchone()
+        row = conn.execute("SELECT id, task, name, file FROM prints WHERE id = ?", (print_id,)).fetchone()
     p = stats.thumb_file(dict(row), small=not big) if row else None
     if not p:
         return JSONResponse({"detail": "No picture"}, status_code=404)
