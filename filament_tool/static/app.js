@@ -3150,7 +3150,7 @@ function drawStorage() {
   const asList = cabMode === "list" && !pick;          // choosing a slot needs the cabinet grid
   $("#spoollist").hidden = !asList;
   $("#cabmode").hidden = false; $("#selmode").hidden = false;
-  ordMenu(asList || !cabs.length);   // every device: the order suggestion works without a mouse, dragging only with one
+  ordMenu(asList || !CABS().length);   // every device: the order suggestion works without a mouse, dragging only with one
   $("#today").hidden = !$("#today .tchip");
   $("#cabs").hidden = asList;
   $("#ovhead").hidden = asList;
