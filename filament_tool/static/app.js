@@ -2469,7 +2469,7 @@ function openCtl(pid) {
   }).join("");
   const sec = (t, h) => h ? `<h4 class="ctlh">${esc(t)}</h4>${h}` : "";
   ask(`<div class="ctldlg" data-printer="${esc(p.id)}">${sec(L("Temperatures"), heat)}${sec(L("Fans"), air + fans)}${sec(L("Axes"), axes)}${sec(L("Extruder"), ext)}</div>`,
-    { block: true, noCancel: true, title: `${L("Control")} · ${p.name || p.model || ""}`, ok: L("Done") });
+    { block: true, noCancel: true, title: `${L("Control")} · ${p.printer_name || p.model || ""}`, ok: L("Done") });
 }
 // while printing: pause or resume, cancel, the speed level
 const PRINT_ICO = { pause: "M8 5v14M16 5v14", resume: "M7 4.5v15l12-7.5z", stop: "M6 6h12v12H6z" };
