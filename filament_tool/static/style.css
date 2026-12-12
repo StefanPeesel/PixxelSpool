@@ -3996,3 +3996,6 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 .thnote { grid-column: 1 / -1; display: flex; align-items: center; padding: 12px 14px; border-radius: 16px; border: 1.5px dashed var(--line);
   font-size: 12.5px; line-height: 1.4; color: var(--quiet); margin: 0; }
 @media (min-width: 960px) { .thnote { grid-column: auto; grid-row: span 3; } }
+/* list: where a spool lies (can, vacuum bag ...) */
+.lrow .lcont { white-space: nowrap; }
+.lrow .lcont .contico { width: 12px; height: 12px; margin-right: 3px; vertical-align: -1px; }

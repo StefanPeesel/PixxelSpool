@@ -4028,7 +4028,7 @@ function drawSpoolList() {
     ${filt ? `<div class="lfilter"><span class="sub">${L("Filter")}</span>${filt}</div>` : ""}
     <div class="lhead"><span></span><span>${L("Spool")}</span><span class="lx">${L("Material")}</span><span class="lx">${T("received")}</span><span class="lx">${L("Opened")}</span><span class="lx">${L("Price")}</span><span>${L("Place")}</span><span>${L("Remaining")}</span></div>
     <ul class="lrows">${rows.map(({ sp, pct, g, place, day, mat, price }) => `<li class="lrow${sp.is_refill ? " refill" : ""}" data-spool="${sp.id}" data-lslot="${esc(sp.slot_id ?? "")}">${sw(sp)}
-      <span class="lname"><b>${esc(sp.line)}</b> ${esc(cname(sp))}<span class="sub">${esc(sp.bambu_no ?? "")}${sp.is_refill ? " · " + T("refill") : ""}${sp.status === "in_use" ? " · " + T("in_use") : ""}<span class="lxs">${
+      <span class="lname"><b>${esc(sp.line)}</b> ${esc(cname(sp))}<span class="sub">${esc(sp.bambu_no ?? "")}${sp.is_refill ? " · " + T("refill") : ""}${sp.status === "in_use" ? " · " + T("in_use") : ""}${contOf(sp) ? ` · <span class="lcont">${contIco(contOf(sp))}${esc(contName(contOf(sp)))}</span>` : ""}<span class="lxs">${
         listSort === "date" && parseDay(day) ? " · " + fmtDay(parseDay(day)) : listSort === "opened" && sp.opened_at ? " · " + L("opened {0}", when(sp.opened_at)) : listSort === "price" && price != null ? " · " + esc(money(price)) : ""}</span></span></span>
       ${ext(sp, day, mat, price)}
       <span class="lplace">${esc(place)}</span>
