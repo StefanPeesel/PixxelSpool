@@ -176,7 +176,7 @@ def ams_back_slot(conn: sqlite3.Connection, spool_id: int) -> None:
         slot, in_cab = propose_slot(conn, row["product_id"])
     except InventoryError:
         try:
-            slot, in_cab = reserve_slot(conn, db.home_cabinet(_line_of(conn, row["product_id"]))), 0
+            slot, in_cab = reserve_for(conn, _line_of(conn, row["product_id"])), 0
         except InventoryError:
             return
     conn.execute("UPDATE spools SET slot_id = ?, in_cabinet = ?, ams_from = NULL WHERE id = ?", (slot, in_cab, spool_id))
@@ -209,7 +209,7 @@ def propose_slot(conn: sqlite3.Connection, product_id: int) -> tuple:
         multi = _multi_slot(conn, product_id, line)
         if multi:
             return multi, 1
-    return reserve_slot(conn, home), 0
+    return reserve_slot(conn, home, line), 0
 
 
 def _slot_choices(conn: sqlite3.Connection, product_id: int, line: str) -> list:
@@ -709,11 +709,30 @@ def _gap_slot(conn: sqlite3.Connection, s: dict, free: list, how: dict, ways: di
     return min(free, key=cost)
 
 
+def _lock_ok(conn: sqlite3.Connection, product_id: int, slot_id: str) -> bool:
+    try:
+        _check_lock(conn, product_id, slot_id)
+        return True
+    except InventoryError:
+        return False
+
+
+def lift(conn: sqlite3.Connection, spool_id: int) -> None:
+    """Tidying up without a place to park: the spool is held in the hand, in the data it has no slot until its next
+    move (rings of spools that wait for each other's slots)."""
+    s = get_spool(conn, spool_id)
+    if s["slot_id"] is None:
+        return
+    conn.execute("UPDATE spools SET slot_id = NULL, in_cabinet = 0, updated_at = datetime('now','localtime') WHERE id = ?", (spool_id,))
+    log(conn, spool_id, "moved", f"{s['slot_id']} -> hand")
+
+
 def tidy_steps(conn: sqlite3.Connection, target: dict) -> tuple:
     """The moves, one after another, that bring spools to the slots in target {spool id: slot}: a spool goes where
     the slot is free; a ring (each spool waits for the next one's slot) is opened by holding one spool in the hand.
     Also takes the spools back when tidying up is stopped (target: where they were). (steps, spools by id)"""
-    spools = {r["id"]: dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 OR s.slot_id IS NOT NULL")}
+    spools = {r["id"]: dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 OR s.slot_id IS NOT NULL "
+                                                     "OR (s.status = 'stored' AND s.slot_id IS NULL)")}     # held in the hand (lift)
     target = {sid: t for sid, t in target.items() if sid in spools}
     cur = {sid: s["slot_id"] for sid, s in spools.items()}
     order = {x: i for i, x in enumerate(free_slots_ordered(conn))}
@@ -724,7 +743,7 @@ def tidy_steps(conn: sqlite3.Connection, target: dict) -> tuple:
     # first (into the reserve, like a spool held in the hand) and get their new slot when it is free
     for sid in sorted((x for x in pending if spools[x]["status"] == "in_use" and cur[x] in order), key=lambda x: order[cur[x]]):
         try:
-            park = reserve_slot(conn, db.home_cabinet(spools[sid]["line"]))
+            park = reserve_for(conn, spools[sid]["line"])
         except InventoryError:
             park = None
         steps.append({"spool": spools[sid], "from": cur[sid], "to": "hand", "hold": True, "park": park, "ams": True})
@@ -746,9 +765,9 @@ def tidy_steps(conn: sqlite3.Connection, target: dict) -> tuple:
             break
         sid = min(ring, key=lambda x: order[cur[x]])
         try:
-            park = reserve_slot(conn, db.home_cabinet(spools[sid]["line"]))
+            park = reserve_for(conn, spools[sid]["line"])
         except InventoryError:
-            park = next((x for x in order if x not in occ and x not in target.values()), None)
+            park = next((x for x in order if x not in occ and x not in target.values() and _lock_ok(conn, spools[sid]["product_id"], x)), None)
         steps.append({"spool": spools[sid], "from": cur[sid], "to": "hand", "hold": True, "park": park})
         occ.pop(cur[sid], None); cur[sid] = "hand"
     return steps, spools
@@ -872,16 +891,19 @@ def rare_back(conn: sqlite3.Connection, spool_id: int) -> None:
     log(conn, spool_id, "moved", f"{row['slot_id']} -> {slot} (printed again)")
 
 
-def reserve_slot(conn: sqlite3.Connection, home: str) -> str:
+def reserve_slot(conn: sqlite3.Connection, home: str, line: str = "") -> str:
     """The reserve for a spare spool of a storage: a reserve that belongs to that storage, then one in a place of its
-    own (the one matching the dry zone first), then one of another storage. Raises when there is no reserve at all:
-    then a second spool of a color already on a rod has no place."""
+    own (the one matching the dry zone first), then one of another storage. line: the spool's line – a reserve that
+    names its material comes first, then one that takes everything, one set for other materials only last.
+    Raises when there is no reserve at all: then a second spool of a color already on a rod has no place."""
     res = db.reserves()
     mats = next((c.get("mats") or [] for c in db.cabinets() if c["key"] == home), [])
     fit = lambda r: (0 if not r.get("mats") else 1 if set(r["mats"]) & set(mats or db.MAT_GROUPS) else 2)
     order = ([r for r in res if r.get("cab") == home]
              + sorted([r for r in res if not r.get("cab")], key=fit)
              + sorted([r for r in res if r.get("cab") and r.get("cab") != home], key=fit))
+    if line:
+        order.sort(key=lambda r: -db.takes(r, line))     # stable: the order above stays within each group
     for r in order:
         if conn.execute("SELECT 1 FROM slots WHERE id = ?", (db.overflow_id(r["key"]),)).fetchone():
             return db.overflow_id(r["key"])
@@ -889,6 +911,11 @@ def reserve_slot(conn: sqlite3.Connection, home: str) -> str:
     if r:
         return r["id"]
     raise InventoryError("A spool of this type is already in storage, and there is no reserve for further spools.")
+
+
+def reserve_for(conn: sqlite3.Connection, line: str) -> str:
+    """The reserve for a spare spool of this line (see reserve_slot)."""
+    return reserve_slot(conn, db.home_cabinet(line), line)
 
 
 def default_overflow(conn: sqlite3.Connection) -> str:
@@ -958,7 +985,7 @@ def plan_moves(conn: sqlite3.Connection, target: dict) -> list:
             continue
         sid = pending[0]   # break up a circular swap
         spare = next((x for x in all_slots if x not in occ and x not in target.values()), None)
-        do(sid, spare or reserve_slot(conn, db.home_cabinet(spools[sid]['line'])), temp=True)
+        do(sid, spare or reserve_for(conn, spools[sid]['line']), temp=True)
     now_free = set(free_cabinet_slots(conn))
     seen = set()
     for st in steps:   # doable now: target is free and it is this spool's first step
@@ -997,7 +1024,7 @@ def reorg_plan(conn: sqlite3.Connection) -> list:
         if s["in_cabinet"] or s.get("manual_place"):
             continue
         try:   # #174: the reserve it belongs to may be one without storage unit
-            dest = reserve_slot(conn, db.home_cabinet(s['line']))
+            dest = reserve_for(conn, s['line'])
         except InventoryError:
             continue
         if not s["slot_id"].startswith(re.sub(r"\d+$", "", dest)):
@@ -1053,7 +1080,7 @@ def handle_scan(conn: sqlite3.Connection, tag: dict, ask_order: bool = False) ->
             return link()
         return {"kind": "duplicate", "tag": tag, "product": product, "msg": str(e)}
     try:            # where it would go as a spare (delivery scan: "to reserve")
-        spare = slot if not in_cab else reserve_slot(conn, db.home_cabinet(product.get("line") or ""))
+        spare = slot if not in_cab else reserve_for(conn, product.get("line") or "")
     except InventoryError:
         spare = None
     swap = None
@@ -1137,7 +1164,7 @@ def store_auto(conn: sqlite3.Connection, tag: dict, product_id: int, reserve: bo
         return dict(old), False
     from . import insights
     o = (insights.next_order(conn, product_id, prefer) if prefer else None) or insights.next_order(conn, product_id) or {}
-    slot = reserve_slot(conn, db.home_cabinet(_line_of(conn, product_id))) if reserve else propose_slot(conn, product_id)[0]
+    slot = reserve_for(conn, _line_of(conn, product_id)) if reserve else propose_slot(conn, product_id)[0]
     return store_new(conn, tag, product_id, slot, bool(o.get("refill")), o.get("price"), order=o.get("order") or ""), True
 
 
@@ -1483,7 +1510,7 @@ def batch_commit(conn: sqlite3.Connection, tags: list, reserve: bool = False, fr
         r = handle_scan(conn, tag, ask_order=from_order)
         if r["kind"] == "new":
             if reserve:
-                slot = reserve_slot(conn, db.home_cabinet(r["product"].get("line") or _line_of(conn, r["product"]["id"])))
+                slot = reserve_for(conn, r["product"].get("line") or _line_of(conn, r["product"]["id"]))
             else:
                 slot, _cab = propose_slot(conn, r["product"]["id"])
             o = insights.next_order(conn, r["product"]["id"])
@@ -1868,7 +1895,7 @@ def to_reserve(conn: sqlite3.Connection, spool_id: int) -> dict:
     s = get_spool(conn, spool_id)
     if not s["in_cabinet"]:
         raise InventoryError("Spool is already in the reserve")
-    target = reserve_slot(conn, db.home_cabinet(s['line']))
+    target = reserve_for(conn, s['line'])
     conn.execute("UPDATE spools SET slot_id = ?, in_cabinet = 0, updated_at = datetime('now','localtime') WHERE id = ?",
                  (target, spool_id))
     log(conn, spool_id, "to_reserve", f"{s['slot_id']} -> {target}")
@@ -1902,7 +1929,7 @@ def add_manual(conn: sqlite3.Connection, product_id: int, reserve: bool = False,
     refill = 1 if o.get("refill") else 0
     price = o.get("price") if price is None else price
     line = _line_of(conn, product_id)
-    slot, in_cab = (reserve_slot(conn, db.home_cabinet(line)), 0) if reserve else propose_slot(conn, product_id)
+    slot, in_cab = (reserve_for(conn, line), 0) if reserve else propose_slot(conn, product_id)
     cur = conn.execute("INSERT INTO spools (product_id, slot_id, in_cabinet, note, received_at, price, is_refill, bought_refill, not_ordered, order_id) "
                        "VALUES (?, ?, ?, 'manuell erfasst', date('now','localtime'), ?, ?, ?, ?, ?)",
                        (product_id, slot, in_cab, price, refill, refill, 1 if from_order is False else 0, o.get("order") or None))

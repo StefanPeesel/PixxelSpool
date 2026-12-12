@@ -432,7 +432,7 @@ def _place(conn: sqlite3.Connection, product_id: int, where: str) -> tuple:
     """(slot_id, in_cabinet) like "Add spool manually"; falls back to the other choice, then any reserve."""
     from .logic import _line_of
     home = db.home_cabinet(_line_of(conn, product_id))
-    tries = [lambda: (reserve_slot(conn, home), 0), lambda: propose_slot(conn, product_id)]
+    tries = [lambda: (reserve_slot(conn, home, _line_of(conn, product_id)), 0), lambda: propose_slot(conn, product_id)]
     if where != "reserve":
         tries.reverse()
     tries.append(lambda: (default_overflow(conn), 0))

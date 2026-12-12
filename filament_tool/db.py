@@ -407,7 +407,7 @@ def for_older_version(version: tuple) -> None:
                               "WHERE s.in_cabinet = 1 AND EXISTS (SELECT 1 FROM spools o WHERE o.in_cabinet = 1 AND o.product_id = s.product_id "
                               "AND o.id < s.id)").fetchall():
             try:
-                slot = logic.reserve_slot(conn, home_cabinet(r["name"]))
+                slot = logic.reserve_for(conn, r["name"])
             except logic.InventoryError:
                 slot = None
             conn.execute("UPDATE spools SET in_cabinet = 0, slot_id = ? WHERE id = ?", (slot, r["id"]))

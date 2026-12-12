@@ -3754,21 +3754,30 @@ def spools_bulk(payload: dict = Body(...)):
 @app.post("/api/spools/moves")
 def spools_moves(payload: dict = Body(...)):
     """Several moves in one go and in this order, e.g. "All done" after tidying up: {"moves": [{"id", "slot_id"}]}
-    ({"id", "reserve": true}: into the reserve).
-    All or none: when one cannot be made, the others are undone as well. One backup before, one refresh after."""
+    ({"id", "reserve": true}: into the reserve; {"id", "hold": true}: held in the hand, no slot until its next move).
+    All or none: when one cannot be made, the others are undone as well. One backup before, one refresh after.
+    A plan made earlier may name spools used up or deleted since: they are left out, never brought back ("skipped")."""
     items = payload.get("moves")
     if not isinstance(items, list) or not items or len(items) > 5000 \
-            or not all(isinstance(x, dict) and "id" in x and ("slot_id" in x or x.get("reserve") is True) for x in items):
+            or not all(isinstance(x, dict) and isinstance(x.get("id"), int) and not isinstance(x.get("id"), bool)
+                       and ("slot_id" in x or x.get("reserve") is True or x.get("hold") is True) for x in items):
         raise logic.InventoryError("Invalid request")
     db.backup("before-tidy", series=False)
+    skipped = set()
     with db.session() as conn:
         for x in items:         # {"id", "reserve": true}: into the reserve of its storage (tidying up: emptied first)
-            if x.get("reserve") is True:
-                logic.to_reserve(conn, int(x["id"]))
+            sid = x["id"]
+            row = conn.execute("SELECT status FROM spools WHERE id = ?", (sid,)).fetchone()
+            if row is None or row["status"] == "empty":
+                skipped.add(sid)
+            elif x.get("hold") is True:
+                logic.lift(conn, sid)
+            elif x.get("reserve") is True:
+                logic.to_reserve(conn, sid)
             else:
-                logic.move(conn, int(x["id"]), str(x["slot_id"]))
+                logic.move(conn, sid, str(x["slot_id"]))
     broadcast({"type": "changed"})
-    return {"ok": True, "count": len(items)}
+    return {"ok": True, "count": len(items), "skipped": len(skipped)}
 
 
 _bulk_undo: Optional[dict] = None

@@ -1745,9 +1745,10 @@ async function manyResume() {
   if (!SORT.plan) await manyPlan(SORT.batch.mode);     // a hand-placed slot is no longer free: start the way anew
 }
 // step 2 "Later": the new spools are in the reserve by now (in the data); they stay there, or the scans are discarded
+// the new spools still in the reserve, in the data (the storage shows the preview): SORT.start
+const manyWaiting = () => (SORT.batch?.ids || []).filter((id) => { const sl = slotById(SORT.start.get(id)); return sl && sl.kind !== "cabinet"; });
 async function manyLater() {
-  // where they are in the data (the storage shows the preview): SORT.start
-  const ids = (SORT.batch?.ids || []).filter((id) => { const sl = slotById(SORT.start.get(id)); return sl && sl.kind !== "cabinet"; }), n = ids.length;
+  const ids = manyWaiting(), n = ids.length;
   if (!n) return sortEnd(false);
   const v = await ask(`<p>${esc(Lp(n, "{0} new spool is in the reserve now, not on its slot yet.", "{0} new spools are in the reserve now, not on their slots yet."))}</p>
     <p class="sub">${esc(L("Discarded, they are removed again as if never scanned. Spools that were in the storage before stay."))}</p>`,
@@ -1812,7 +1813,7 @@ document.addEventListener("click", async (e) => {
     drawBatch(); const l = $("#sortbar .bulklist"); if (l) l.scrollTop = top; return;
   }
   const md = e.target.closest("[data-bmode]"); if (md && SORT.batch && SORT.batch.mode !== md.dataset.bmode) return manyPlan(md.dataset.bmode);
-  if (e.target.closest("[data-bdone]")) { const b = SORT.batch; SORT.batch = null; manyForget(); await sortEnd(false); return manyDone(b); }
+  if (e.target.closest("[data-bdone]")) { if (manyWaiting().length) return manyLater(); const b = SORT.batch; SORT.batch = null; manyForget(); await sortEnd(false); return manyDone(b); }
 });
 $("#resetword").addEventListener("input", (e) => ($("#resetbtn").disabled = e.target.value.trim() !== "RESET"));
 $("#factorybtn").onclick = async () => {
@@ -3041,8 +3042,9 @@ function tidyApplyLocal(target) {
   for (const [sp, to] of moving) { const t = overview.slots.find((x) => x.id === to); if (t) { t.spools = [...t.spools, sp]; sp.slot_id = to; } }
 }
 // #55: the count and the marks show the net result: a spool moved there and back again is no change
-const sortMoved = () => overview.slots.flatMap((sl) => sl.spools.filter((s) => SORT.start.has(s.id) && SORT.start.get(s.id) !== sl.id)
-  .map((s) => ({ id: s.id, slot: sl.id, from: SORT.start.get(s.id) })));
+// "Before" only shows the storage as it is: the moves of the plan stay (counted from the last "After")
+const sortMoved = () => SORT.before && SORT.movedAfter ? SORT.movedAfter : (SORT.movedAfter = overview.slots.flatMap((sl) => sl.spools.filter((s) => SORT.start.has(s.id) && SORT.start.get(s.id) !== sl.id)
+  .map((s) => ({ id: s.id, slot: sl.id, from: SORT.start.get(s.id) }))));
 function sortSummary() {        // "2 spools swapped, 1 spool moved"
   const m = sortMoved(), sw = m.filter((a) => m.some((b) => b.from === a.slot && b.slot === a.from)).length, mv = m.length - sw;
   return [sw ? Lp(sw, "{0} spool swapped", "{0} spools swapped") : "", mv ? Lp(mv, "{0} spool moved", "{0} spools moved") : ""].filter(Boolean).join(", ");
@@ -3694,6 +3696,7 @@ async function tidyGo() {
   let mode = "live";
   // storing many spools and only new ones move (from the reserve): the pile is out already, scanning shows each slot
   if (bulk && ids.length && ids.every((id) => slotById(SORT.start.get(id))?.kind !== "cabinet")) mode = "empty";
+  else if (ids.length && !overview.slots.some((x) => x.kind === "overflow")) mode = "live";      // no reserve to empty into
   else if (ids.length) {
     const all = overview.slots.filter((x) => x.kind === "cabinet" && (!SORT.cab || x.cabinet === SORT.cab)).reduce((n, x) => n + x.spools.length, 0);
     const many = ids.length > 30 || ids.length * 3 > all;
@@ -3757,12 +3760,14 @@ async function tidyDo(i) {
     toast(L("Hold it for a moment, it comes back shortly.")); drawStorage(); drawSortBar(); tidyShow(); return;
   }
   try {
-    const to = overview.slots.find((x) => x.id === st.to);
+    const to = overview.slots.find((x) => x.id === st.to), lift = [];
     for (const h of to?.kind === "cabinet" ? to.spools.filter((x) => tidyHeld().includes(x.id)) : []) {
       const park = TIDY.steps.find((x) => x.hold && x.id === h.id)?.park;     // in the data the held spool leaves its slot now
       if (park) await api(`api/spools/${h.id}/move`, { method: "POST", body: { slot_id: park } });
+      else lift.push({ id: h.id, hold: true });       // no reserve or free slot: in the hand, without a slot in the data
     }
-    await api(`api/spools/${st.id}/move`, { method: "POST", body: { slot_id: st.to } });
+    if (lift.length) await api("api/spools/moves", { method: "POST", body: { moves: [...lift, { id: st.id, slot_id: st.to }] } });
+    else await api(`api/spools/${st.id}/move`, { method: "POST", body: { slot_id: st.to } });
   } catch (err) { toast(tr(err.message)); return; }
   TIDY.held = tidyHeld().filter((x) => x !== st.id);
   TIDY.done.push(i); if (TIDY.focus === st.id) TIDY.focus = null;
@@ -3782,6 +3787,17 @@ async function tidyEnd() {
       { label: L("Stop, keep as it is"), value: "stop", sub: keep }] });
     if (!v) return;
     if (v === "undo") return tidyBack();
+    for (const id of tidyHeld()) {      // held without a slot in the data: back to where it was, else its new slot, else a free one
+      const h = TIDY.steps.find((x) => x.hold && x.id === id);
+      if (!h || !(overview.loose || []).some((x) => x.id === id)) continue;
+      const free = overview.slots.filter((x) => x.kind === "cabinet" && !x.spools.length).map((x) => x.id);
+      const to = [...TIDY.steps].reverse().find((x) => x.id === id && !x.hold)?.to;
+      let err = null;
+      for (const slot of [...new Set([h.from, to, ...free].filter((x) => x && free.includes(x)))]) {
+        try { await api(`api/spools/${id}/move`, { method: "POST", body: { slot_id: slot } }); err = null; break; } catch (e) { err = e; }
+      }
+      if (err) toast(tr(err.message));
+    }
   }
   TIDY = null; TIDY_OPEN = false; TIDY_LIST = false; tidySave(); drawStorage(); drawSortBar(); refresh();
 }
@@ -3941,12 +3957,13 @@ async function tidyAll() {
   // all moves in one request, in the order of the list (the server makes all or none)
   const moves = [];
   for (const id of new Set(tidyHeld())) {        // held in the hand, in the data still on its old slot
-    const h = TIDY.steps.find((x) => x.hold && x.id === id); if (h?.park && slotOf(id)?.id === h.from) moves.push({ id, slot_id: h.park });
+    const h = TIDY.steps.find((x) => x.hold && x.id === id); if (h && slotOf(id)?.id === h.from) moves.push(h.park ? { id, slot_id: h.park } : { id, hold: true });
   }
-  for (const [st] of open) { if (!st.hold) moves.push({ id: st.id, slot_id: st.to }); else if (st.park) moves.push({ id: st.id, slot_id: st.park }); }
+  for (const [st] of open) { if (!st.hold) moves.push({ id: st.id, slot_id: st.to }); else moves.push(st.park ? { id: st.id, slot_id: st.park } : { id: st.id, hold: true }); }
   try {
-    if (moves.length) await api("api/spools/moves", { method: "POST", body: { moves } });
+    const r = moves.length ? await api("api/spools/moves", { method: "POST", body: { moves } }) : null;
     tidyFinished();
+    if (r?.skipped) toast(Lp(r.skipped, "{0} spool was used up or removed meanwhile, it stays out.", "{0} spools were used up or removed meanwhile, they stay out."));
   } catch (err) { toast(tr(err.message)); }
   tidySave(); await refresh();
 }
