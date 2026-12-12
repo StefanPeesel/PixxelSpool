@@ -2952,6 +2952,13 @@ function tidyKeys(lineOrder) {
     },
   };
 }
+// width of a frame name in the tidy pictures (10.5 px, semibold)
+let thCtx = null;
+function thTextW(t) {
+  if (!t) return 0;
+  if (!thCtx) { thCtx = document.createElement("canvas").getContext("2d"); thCtx.font = `600 10.5px ${getComputedStyle(document.body).fontFamily}`; }
+  return thCtx.measureText(t).width;
+}
 // example colors for the pictures when the storage holds none yet
 const TIDY_DEMO = [["PLA Basic", 10100, "#FFFFFF", "Jade White"], ["PLA Basic", 10101, "#000000", "Black"], ["PLA Basic", 10103, "#8E9089", "Gray"], ["PLA Basic", 10200, "#C12E1F", "Red"],
   ["PLA Basic", 10201, "#F7E6DE", "Beige"], ["PLA Basic", 10300, "#FF6A13", "Orange"], ["PLA Basic", 10400, "#F4EE2A", "Yellow"], ["PLA Basic", 10501, "#00AE42", "Bambu Green"],
@@ -3022,8 +3029,15 @@ async function tidyStart(cab = SORT.cab || "") {
       });
       const named = new Map();
       pieces.flat().filter((x) => x.cells).forEach((x) => { const k = `${x.b}|${x.g}`; if (!named.has(k) || named.get(k).cells.length < x.cells.length) named.set(k, x); });
-      return pieces.map((r) => `<span class="throw">${r.map((x) => x.cells ? grp(named.get(`${x.b}|${x.g}`) === x ? x.fam : "", x.cells.map((c) => [c.hex || "#888888", c.t]))
-        : x.more ? MORE : `<i class="${x.free ? "thfree" : "threst"}"></i>`).join("")}</span>`).join("");
+      // a name wider than its colors widens the frame (no "Sch…"); the empty slots right after it make room for that
+      return pieces.map((r) => { let skip = 0;
+        return `<span class="throw">${r.map((x) => {
+          if (x.rest && skip) { skip--; return ""; }
+          if (!x.cells) return x.more ? MORE : `<i class="${x.free ? "thfree" : "threst"}"></i>`;
+          const name = named.get(`${x.b}|${x.g}`) === x ? x.fam : "";
+          skip = Math.max(0, Math.ceil((thTextW(name) - (x.cells.length * 20 - 3)) / 20));
+          return grp(name, x.cells.map((c) => [c.hex || "#888888", c.t]));
+        }).join("")}</span>`; }).join("");
     };
     const left = levels(lines.map((l) => { const p = famPick(l.c, 7, 1, st.hue); return { cells: p.runs.flatMap((r) => r.c.map((x) => ({ hex: x.hex, fam: l.name }))), more: p.more }; }), 10, 3);
     // by color: the first material (mix: all materials together), its plain colors in their families, then the looks

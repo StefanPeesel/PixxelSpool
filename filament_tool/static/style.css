@@ -3765,7 +3765,7 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 .thcard .thdots { flex-direction: column; align-items: flex-start; gap: 5px; }
 .thcard .throw { display: flex; gap: 3px; align-items: flex-end; }
 .thcard .throw .thgrp { padding: 4px 4px 5px; }
-.thcard .throw .thgrp small { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thcard .throw .thgrp small { white-space: nowrap; }   /* the frame grows with its name (app.js gives up empty slots for it) */
 .thcard .throw .thfree, .thcard .throw .threst { flex: none; width: 17px; height: 17px; margin-bottom: 6.5px; border-radius: 4px; box-shadow: none; box-sizing: border-box; }
 .thcard .throw .thfree { border: 1.5px dashed color-mix(in srgb, var(--quiet) 75%, transparent); }
 .thcard .throw .threst { background: color-mix(in srgb, var(--quiet) 26%, transparent); }
@@ -3808,3 +3808,9 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 .thcard.wide > .thdots { grid-area: pic; } .thcard.wide > b { grid-area: title; } .thcard.wide > .sub { grid-area: text; }
 .thcard.wide > .thleg { grid-area: leg; margin-top: 2px; }
 @media (max-width: 520px) { .thcard.wide { display: flex; } }
+/* wide screens: a wider window and the three ways side by side */
+@media (min-width: 960px) {
+  .tidydlg:has(.thcards) { width: min(880px, 100%); }
+  .thcards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .thcard.wide { grid-column: auto; display: flex; }
+}
