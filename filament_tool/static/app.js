@@ -428,25 +428,29 @@ const slotById = (id) => overview?.slots.find((x) => x.id === id);
 const lockName = (k) => k.product ? `${k.product.line} ${cname(k.product)}` : k.line || "";
 const lockFits = (k, sp) => !k || (k.product ? k.product.id === sp.product_id : k.line_id === sp.line_id);
 // a spool goes onto a slot kept for something else: "unlock" (freed first) or null (cancelled)
-async function askLock(sl, sp) {
+async function askLock(sl, sp, defer = false) {
   // locked means locked: only the color or line it is kept for goes there; the way out is to unlock it
   const v = await ask(L("{0} is locked for {1}.", sl.id, lockName(sl.lock)) + " " + (sl.lock.product ? L("Only this color goes there.") : L("Only spools of {0} go there.", sl.lock.line || "")),
     { title: L("Slot is locked"), ok: L("Unlock and put it there"), cls: "stack" });
-  if (v) { await api("api/slots/lock", { method: "POST", body: { slots: [sl.id], for: null } }); delete sl.lock; return "unlock"; }
+  // defer (Move mode): the lock is only lifted with "Apply", so "Discard" keeps it
+  if (v) { if (!defer) await api("api/slots/lock", { method: "POST", body: { slots: [sl.id], for: null } }); delete sl.lock; return "unlock"; }
   return null;
 }
 // a spool on the slot locked for its color stays there: true once the lock is lifted, false = cancelled
-async function askKept(sl, sp) {
-  if (!(sl?.kind === "cabinet" && sl.lock?.product?.id === sp.product_id)) return true;
+// a lock from the storage option "fixed slots" (auto) just goes along, as before
+async function askKept(sl, sp, defer = false) {
+  if (!(sl?.kind === "cabinet" && !sl.lock?.auto && sl.lock?.product?.id === sp.product_id)) return true;
   if (!await ask(L("{0} is locked for {1}. The spool stays where it is.", sl.id, `${sp.line} ${cname(sp)}`), { title: L("Slot is locked"), ok: L("Unlock and move"), cls: "stack" })) return false;
+  if (defer) return "unlock";
   await api("api/slots/lock", { method: "POST", body: { slots: [sl.id], for: null } }); delete sl.lock; return true;
 }
 // true = go on (with force), false = go on as usual, null = cancelled. other: the spool there, for a swap: a lock for
 // its own color goes along with it
-async function lockOk(slotId, sp, other = null) {
+async function lockOk(slotId, sp, other = null, defer = null) {
   const sl = slotById(slotId); if (!sl?.lock || lockFits(sl.lock, sp)) return false;
   if (other && sp.in_cabinet && sl.lock.product?.id === other.product_id) return false;
-  const v = await askLock(sl, sp); return v === null ? null : v === "force";
+  const v = await askLock(sl, sp, !!defer); if (v === "unlock" && defer) defer.push(slotId);
+  return v === null ? null : v === "force";
 }
 // lock the slots of these spools: for the color, for the line, or unlock them
 async function lockDialog(spools) {
@@ -2767,6 +2771,7 @@ async function sortEnd(apply) {
     document.querySelectorAll("#storage .slot.sorted, #storage .slot.picked").forEach((t) => t.classList.remove("sorted", "picked"));
     for (const op of ops) {
       try {
+        if (op.unlock) await api("api/slots/lock", { method: "POST", body: { slots: op.unlock, for: null } });
         if (op.kind === "swap") await api(`api/spools/${op.id}/swapwith`, { method: "POST", body: { other: op.other, force: !!op.force } });
         else await api(`api/spools/${op.id}/move`, { method: "POST", body: { slot_id: op.slot, manual: true, force: !!op.force } });
       } catch (err) { toast(tr(err.message)); failed = true; break; }
@@ -2883,6 +2888,8 @@ async function tidyStart(cab = SORT.cab || "") {
     return `<div class="tidyset">${tidySteps(1)}
       ${cabs.length > 1 ? `<h4>${L("Which storage?")}</h4><div class="seg on-always thcab" role="group">${[["", L("All storages")], ...cabs.map((c) => [c.key, cabName(c.key)])].map(([k, t]) =>
         `<button type="button" data-thcab="${esc(k)}" class="${st.cab === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}
+      ${(() => { const fxNames = (l) => l.map((c) => cabName(c.key)).join(" & "), fx = cabs.filter((c) => c.lock && (!st.cab || c.key === st.cab)); return fx.length   // "fixed slots": every spool there keeps its slot
+        ? `<p class="sub">${esc(L("{0} has fixed slots: the spools there keep their slot, only free slots get filled.", fxNames(fx)))}</p>` : ""; })()}
       <h4>${L("Order by")}</h4>
       <div class="thcards">
         <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${lv.lines.length ? dots(...lv.lines.map(([n, h]) => grp(n, h.map((c) => [c])))) : dots(grp("PLA Basic", [["#f4f4f4"], ["#f2c200"], ["#f07a1a"], ["#e03030"], ["#2fa84f"], ["#2b6fd6"], ["#111111"]]),
@@ -3120,22 +3127,23 @@ async function sortDropOn(t, id) {
   const toSl = overview.slots.find((x) => x.id === slot), sp = fromSl?.spools.find((s) => s.id === id);
   const otherSp = other ? toSl?.spools.find((s) => s.id === other) : null;
   // a spool on a slot locked for its color stays there; the way out is to unlock the slot (locked means locked)
-  const kept = [[fromSl, sp], [toSl, otherSp]].filter(([sl, x]) => x && sl?.kind === "cabinet" && sl.lock?.product?.id === x.product_id);
+  const un = [];       // locks to lift, only with "Apply"
+  const kept = [[fromSl, sp], [toSl, otherSp]].filter(([sl, x]) => x && sl?.kind === "cabinet" && !sl.lock?.auto && sl.lock?.product?.id === x.product_id);
   if (kept.length) {
     const nm = ([, x]) => `${x.line} ${cname(x)}`, two = kept.length === 2;
     const v = await ask(two ? L("{0} and {1} are locked: for {2} and {3}. The spools stay where they are.", kept[0][0].id, kept[1][0].id, nm(kept[0]), nm(kept[1]))
         : L("{0} is locked for {1}. The spool stays where it is.", kept[0][0].id, nm(kept[0])),
       { title: L(two ? "Slots are locked" : "Slot is locked"), ok: L(two ? "Unlock both and swap" : "Unlock and move"), cls: "stack" });
     if (!v) return;
-    await api("api/slots/lock", { method: "POST", body: { slots: kept.map(([sl]) => sl.id), for: null } }); kept.forEach(([sl]) => delete sl.lock);
+    kept.forEach(([sl]) => { un.push(sl.id); delete sl.lock; });
   }
   // swapped: the other spool lands on the slot this one leaves, which may be locked for something else
   if (otherSp && fromSl?.kind === "cabinet" && fromSl.lock && !kept.some(([sl]) => sl === fromSl) && !lockFits(fromSl.lock, otherSp)) {
-    const f = await askLock(fromSl, otherSp); if (f === null) return;
-    if (f === "force") ops[0].force = true;
+    const f = await askLock(fromSl, otherSp, true); if (f === null) return;
+    un.push(fromSl.id);
   }
   if (toSl?.lock && sp && !kept.some(([sl]) => sl === toSl)) {
-    const f = await lockOk(slot, { ...sp, in_cabinet: fromSl.kind === "cabinet" }, other ? toSl.spools.find((s) => s.id === other) : null);
+    const f = await lockOk(slot, { ...sp, in_cabinet: fromSl.kind === "cabinet" }, other ? toSl.spools.find((s) => s.id === other) : null, un);
     if (f === null) return;
     ops[0].force = ops[0].force || f;
   }
@@ -3156,6 +3164,7 @@ async function sortDropOn(t, id) {
       }
     }
   }
+  if (un.length) ops[0].unlock = un;
   ops.forEach((op) => { SORT.ops.push(op); sortApplyOp(op); });
   if (!sortMoved().length) SORT.ops = [];   // everything is back where it was
   drawStorage(); drawSortBar();
@@ -3479,7 +3488,10 @@ async function bulkAct(act) {
     if (v === null) return;
     body.price = v.trim();
   }
-  if (act === "empty" && !await askConfirm(esc(L("Mark {0} as empty? Their slots become free.", Lp(n, "{0} spool", "{0} spools"))) + emptyHint(n), { ok: L("Empty"), danger: true, html: true })) return;
+  // locked slots stay kept for their color or line, the others become free
+  const nLocked = act === "empty" ? overview.slots.filter((x) => x.kind === "cabinet" && x.lock && x.spools.some((sp) => sel.has(String(sp.id)))).length : 0;
+  if (act === "empty" && !await askConfirm(esc(L("Mark {0} as empty? Their slots become free.", Lp(n, "{0} spool", "{0} spools")))
+      + (nLocked ? " " + esc(Lp(nLocked, "{0} locked slot stays kept for its color or line.", "{0} locked slots stay kept for their color or line.")) : "") + emptyHint(n), { ok: L("Empty"), danger: true, html: true })) return;
   if (act === "delete" && !await askConfirm(L("Delete {0}? They are gone from PixxelSpool for good. For used-up spools “Empty” is the better choice, their history stays. A backup is made first.", Lp(n, "{0} spool", "{0} spools")), { ok: L("Delete"), danger: true })) return;
   try {
     const r = await api("api/spools/bulk", { method: "POST", body });
@@ -4116,8 +4128,10 @@ async function spoolAction(s, act, sure = false) {
       return;
     }
     if (act === "move") {
-      if (s.in_cabinet && !await askKept(slotById(s.slot_id), s)) return;
-      pick = { label: T("pickMove", `${s.line} ${cname(s)}`), swapFor: s, onPick: async (slot, force) => {
+      const lift = s.in_cabinet ? await askKept(slotById(s.slot_id), s, true) : true;
+      if (!lift) return;
+      pick = { label: T("pickMove", `${s.line} ${cname(s)}`), swapFor: s, unlocked: lift === "unlock" ? s.slot_id : null, onPick: async (slot, force) => {
+        if (lift === "unlock") await api("api/slots/lock", { method: "POST", body: { slots: [s.slot_id], for: null } });
         showSpool(await api(`api/spools/${s.id}/move`, { method: "POST", body: { slot_id: slot, manual: true, force: !!force } }));
         toast(T("movedTo", slot)); } };
       if (view !== "storage") showView("storage");
@@ -4401,7 +4415,7 @@ document.addEventListener("click", async (e) => {
     // a slot locked for something else: ask first (cancelled = stays in pick mode)
     const who = p.swapFor || p.product; let force = who && other?.id !== p.swapFor?.id ? await lockOk(sid, who, other) : false;
     if (force === null) return;
-    if (!force && other && other.id !== p.swapFor.id && p.swapFor.slot_id) { force = await lockOk(p.swapFor.slot_id, other, p.swapFor.in_cabinet && other.in_cabinet ? p.swapFor : null); if (force === null) return; }
+    if (!force && other && other.id !== p.swapFor.id && p.swapFor.slot_id && p.unlocked !== p.swapFor.slot_id) { force = await lockOk(p.swapFor.slot_id, other, p.swapFor.in_cabinet && other.in_cabinet ? p.swapFor : null); if (force === null) return; }
     const fx = force ? ":force" : "";
     if (clash) {
       const a = p.swapFor, v = await askColorClash(a, clash, sid);
