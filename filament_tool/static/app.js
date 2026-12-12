@@ -1744,6 +1744,21 @@ async function manyResume() {
   await tidySuggest("", SORT.batch.mode === "gaps" ? gapsHow(ids) : m.how || null);
   if (!SORT.plan) await manyPlan(SORT.batch.mode);     // a hand-placed slot is no longer free: start the way anew
 }
+// step 2 "Later": the new spools are in the reserve by now (in the data); they stay there, or the scans are discarded
+async function manyLater() {
+  // where they are in the data (the storage shows the preview): SORT.start
+  const ids = (SORT.batch?.ids || []).filter((id) => { const sl = slotById(SORT.start.get(id)); return sl && sl.kind !== "cabinet"; }), n = ids.length;
+  if (!n) return sortEnd(false);
+  const v = await ask(`<p>${esc(Lp(n, "{0} new spool is in the reserve now, not on its slot yet.", "{0} new spools are in the reserve now, not on their slots yet."))}</p>
+    <p class="sub">${esc(L("Discarded, they are removed again as if never scanned. Spools that were in the storage before stay."))}</p>`,
+    { block: true, cls: "stack", title: L("Put them away later?"), ok: L("Keep in the reserve"), cancel: L("Back to the preview"),
+      extra: [{ label: L("Discard the scans"), value: "discard", danger: true }] });
+  if (v === true) return sortEnd(false);        // says where they wait
+  if (v !== "discard" || !SORT.batch) return;
+  try { await api("api/spools/bulk", { method: "POST", body: { ids, action: "delete" } }); } catch (err) { return toast(tr(err.message)); }
+  SORT.batch = null; manyForget(); await sortEnd(false);
+  toast(Lp(n, "{0} scanned spool discarded", "{0} scanned spools discarded"));
+}
 // only into free slots: the server follows the order the storage has now; the way set for tidying up counts when equal
 const gapsHow = (ids) => ({ gaps: true, only: ids, by: TIDY_HOW.by || "color", groups: TIDY_HOW.groups || [] });
 // step 2: only into free slots (the storage stays as it is) or the whole storage in a new order, as in Reorder
@@ -3233,7 +3248,7 @@ document.addEventListener("click", (e) => {
     SORT.on = true; SORT.ops = []; SORT.start = new Map(overview.slots.flatMap((sl) => sl.spools.map((s) => [s.id, sl.id])));
     drawSortBar(); drawStorage(); return;
   }
-  if (e.target.closest("[data-sortx]")) sortEnd(false);
+  if (e.target.closest("[data-sortx]")) { if (SORT.batch) manyLater(); else sortEnd(false); }
   if (e.target.closest("[data-sortok]")) sortEnd(true);
   if (e.target.closest("[data-tidy], #tidymode")) { if (SORT.on && !SORT.target && sortMoved().length) return toast(L("Apply or discard your changes first."));
     if (TIDY) return tidyOpen(); tidyStart(); }
