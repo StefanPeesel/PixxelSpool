@@ -3139,9 +3139,9 @@ function markBlocks() {
   if (!on) return;
   const looks = Object.fromEntries(tidyLooks()), byColor = SORT.how?.by === "color", groups = new Set(SORT.how?.groups || []);
   const keyOf = (sp) => {
-    if (!byColor) return [sp.line, sp.line];
+    if (!byColor) return [sp.line, (sp.line || "").replace(/^(PLA|PETG|ABS|ASA|TPU)[\s-]+(?=\S)/, "") || sp.line];
     const mat = (sp.line || "").split(/[\s-]/)[0], lk = lookOf(sp), g = groups.has(lk) ? lk : "";
-    return [mat + "|" + g, g ? `${mat} · ${looks[g]}` : mat];
+    return [mat + "|" + g, g ? looks[g] : mat];
   };
   const bySlot = new Map(overview.slots.map((x) => [x.id, x]));
   let cab = null, last = null, n = 0;
