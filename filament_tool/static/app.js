@@ -2652,6 +2652,7 @@ function sortSummary() {        // "2 spools swapped, 1 spool moved"
   return [sw ? Lp(sw, "{0} spool swapped", "{0} spools swapped") : "", mv ? Lp(mv, "{0} spool moved", "{0} spools moved") : ""].filter(Boolean).join(", ");
 }
 const sortTouched = () => new Set(sortMoved().flatMap((m) => [m.slot, m.from]));
+const GEAR_SVG = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg></svg>';
 // "Arrange" in the storage head: suggest a new order, or move spools by hand
 function ordMenu(off) {
   const m = $("#ordmenu"); if (!m) return;
@@ -2722,7 +2723,7 @@ function drawSortBar() {
     <span class="grow"><b>${n ? esc(Lp(n, "{0} spool moves.", "{0} spools move.")) : esc(L("Everything is already in order."))}</b>
       <span class="sub">${esc(SORT.before ? L("This is how it looks now.") : L("Not quite right? Tap a spool, then the slot where it should go."))}</span></span>
     ${selSp ? `<button class="small" data-thhold>${(SORT.hold || []).includes(selSp.id) || SORT.pin?.[selSp.id] ? L("Let it move again") : L("Keep it here")}</button>` : ""}
-    <button type="button" class="small iconbtn" data-thset title="${esc(L("Settings"))}" aria-label="${esc(L("Settings"))}">⚙︎</button>`;
+    <button type="button" class="small iconbtn" data-thset title="${esc(L("Settings"))}" aria-label="${esc(L("Settings"))}">${GEAR_SVG}</button>`;
 }
 async function sortEnd(apply) {
   const ops = sortMoved().length ? SORT.ops : [], n = sortMoved().length, said = sortSummary(); SORT.on = false; SORT.ops = []; SORT.target = null;
@@ -2817,7 +2818,9 @@ async function tidyStart(cab = SORT.cab || "") {
   const st = { cab, by: TIDY_HOW.by || "line", groups: new Set(TIDY_HOW.groups || []), gap: !!TIDY_HOW.gap, rows: rowsOf(cab),
     hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
   const tgl = (k, on, label, sub = "") => `<label class="tgl"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}><span class="tglui" aria-hidden="true"></span><span>${esc(label)}${sub ? `<br><span class="sub">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.slice(1))}` : esc(sub)}</span>` : ""}</span></label>`;
-  const dots = (cols) => `<span class="thdots" aria-hidden="true">${cols.map((c) => c ? `<i style="background:${c}"></i>` : "<b></b>").join("")}</span>`;
+  // small pictures of the two ways: framed groups with a name, the dots inside carry B / M (Basic, Matte)
+  const grp = (name, cols) => `<span class="thgrp"><small>${esc(name)}</small><span>${cols.map(([c, t]) => `<i style="background:${c}"${t ? ` data-bm="${t}"` : ""}></i>`).join("")}</span></span>`;
+  const dots = (...g) => `<span class="thdots" aria-hidden="true">${g.join("")}</span>`;
   const draw = () => {
     const spools = inCab(st.cab), looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
     const manual = spools.filter((x) => x.manual_place).length;
@@ -2826,9 +2829,9 @@ async function tidyStart(cab = SORT.cab || "") {
         `<button type="button" data-thcab="${esc(k)}" class="${st.cab === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}
       <h4>${L("Order by")}</h4>
       <div class="thcards">
-        <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${dots(["#f4f4f4", "#f2c200", "#e03030", "#2b6fd6", null, "#e8e2d6", "#c8102e", "#3a4f7a"])}
+        <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${dots(grp("Basic", [["#f4f4f4"], ["#f2c200"], ["#e03030"], ["#2b6fd6"]]), grp("Matte", [["#e8e2d6"], ["#c8102e"], ["#3a4f7a"]]))}
           <b>${L("Line by line")}</b><span class="sub">${L("PLA Basic, then PLA Matte, then Silk+ … in each line the colors.")}</span></button>
-        <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${dots(["#f4f4f4", "#e8e2d6", "#f2c200", "#e03030", "#c8102e", "#2b6fd6", "#3a4f7a", "#222"])}
+        <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${dots(grp(L("White"), [["#f4f4f4", "B"], ["#e8e2d6", "M"]]), grp(L("Red"), [["#e03030", "B"], ["#c8102e", "M"]]), grp(L("Blue"), [["#2b6fd6", "B"], ["#3a4f7a", "M"]]))}
           <b>${L("By color across the lines")}</b><span class="sub">${L("All reds together, whether Basic, Matte or Silk. Each material on its own: PLA, then PETG …")}</span></button>
       </div>
       ${st.by === "color" && looks.length ? `<h4>${L("As a block of their own")}</h4><p class="sub">${L("The chosen ones stand together after the plain colors of their material, the others go in among the colors.")}</p>
@@ -2871,6 +2874,12 @@ async function tidyPinTo(id, slot) {
   const here = overview.slots.find((x) => x.spools.some((s) => s.id === id)), to = overview.slots.find((x) => x.id === slot);
   if (!here || !to || here === to || to.kind !== "cabinet") return;
   const other = to.spools[0], o = slotOpt(CABS().find((c) => c.key === to.cabinet) || {}, to.row, to.pos) || {};
+  const ho = here.kind === "cabinet" ? slotOpt(CABS().find((c) => c.key === here.cabinet) || {}, here.row, here.pos) || {} : {};
+  if (here.lock || ho.dry || ho.mats?.length) { toast(L("{0} stays as it is: a dry box or a kept slot.", here.id)); SORT.sel = null; drawStorage(); drawSortBar(); return; }
+  const cabTo = CABS().find((c) => c.key === to.cabinet) || {}, sp = here.spools.find((x) => x.id === id);
+  if (SORT.cab && to.cabinet !== SORT.cab || (cabTo.mats?.length && sp && !cabTo.mats.includes(matOf(sp.line)))) {
+    toast(L("{0} does not go there: this storage is not part of it or does not take this material.", cname(sp || {}))); SORT.sel = null; drawStorage(); drawSortBar(); return;
+  }
   if (to.lock || o.dry || o.mats?.length || (other && (SORT.hold || []).includes(other.id))) {
     toast(L("{0} stays as it is: a dry box or a kept slot.", slot)); SORT.sel = null; drawStorage(); drawSortBar(); return;
   }

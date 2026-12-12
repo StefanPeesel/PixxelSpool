@@ -3642,9 +3642,9 @@ body.arranging .sortbar { position: fixed; z-index: 29; top: auto; left: 50%; tr
 .sortbar .gnotes { flex: 1 1 100%; line-height: 1.35; }
 .sortbar.preview .grow { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
 .sortbar.preview .tbab button { padding: 4px 12px; }
-.sortbar .iconbtn { min-width: 38px; padding-left: 8px; padding-right: 8px; font-size: 17px; }
+.sortbar .iconbtn { min-width: 38px; padding-left: 8px; padding-right: 8px; font-size: 17px; display: inline-grid; place-items: center; }
+.sortbar .iconbtn svg { width: 19px; height: 19px; }
 body.sorting .slot.picked { outline: 4px solid var(--ink); outline-offset: -4px; transform: scale(.94); }
-body.sorting .slot.pinned::after { content: "📌"; position: absolute; right: 4px; bottom: 2px; font-size: 13px; }
 /* step 3: one step at a time; the spool to take pulses, its new slot is framed */
 .sortbar.work { display: block; }
 .sortbar.work .tcard { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 14px; align-items: center; }
@@ -3704,5 +3704,19 @@ body.arranging .cabtools .selbtn, body.arranging .cabtools .moremenu { display: 
 /* all frames sit inside the tile, so neighbours never overlap; while arranging the AMS has its badge only, blue means "moved" */
 body.arranging .slot.ams:not(.sorted):not(.blk):not(.picked) { outline: none; }
 /* preview with "Keep the slots you chose yourself": those spools are fixed to their slot */
-body.sorting .slot.kept::after { content: "🔒"; position: absolute; right: 5px; bottom: 4px; font-size: 13px; line-height: 1; padding: 3px; border-radius: 99px; background: rgba(0,0,0,.55); }
+/* kept (lock) and placed by you (pin): a small badge top right, where the "not scanned" dot sits otherwise; the AMS badge stays free */
+body.sorting .slot:is(.kept, .pinned)::after { content: ""; position: absolute; top: 4px; right: 4px; width: 18px; height: 18px; border-radius: 50%;
+  background: rgba(0,0,0,.6) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Crect x='5' y='11' width='14' height='10' rx='2' fill='white'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E") center / 11px no-repeat; box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+body.sorting .slot.pinned::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Ccircle cx='12' cy='8' r='5'/%3E%3Cpath d='M11 12h2v10h-2z'/%3E%3C/svg%3E"); background-color: var(--accent); }
 body.tidyprev .slot.kept { filter: saturate(.85); }
+/* step 1: the pictures on the two cards, framed groups with their name */
+.thcard .thdots { display: flex; flex-wrap: wrap; gap: 6px; }
+.thcard .thgrp { display: inline-flex; flex-direction: column; gap: 3px; padding: 4px 6px 6px; border-radius: 9px; border: 1.5px solid var(--line); }
+.thcard.on .thgrp { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.thcard .thgrp small { font-size: 10.5px; font-weight: 600; color: var(--quiet); line-height: 1; }
+.thcard .thgrp > span { display: flex; gap: 3px; }
+.thcard .thgrp i { position: relative; width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.2); }
+.thcard .thgrp i[data-bm]::after { content: attr(data-bm); position: absolute; inset: 0; display: grid; place-items: center; font-size: 9px; font-weight: 800; font-style: normal;
+  color: rgba(0,0,0,.55); }
+.thcard .thgrp i[data-bm][style*="#3a4f7a"]::after, .thcard .thgrp i[data-bm][style*="#c8102e"]::after, .thcard .thgrp i[data-bm][style*="#2b6fd6"]::after,
+.thcard .thgrp i[data-bm][style*="#e03030"]::after { color: rgba(255,255,255,.85); }

@@ -103,7 +103,7 @@ def overflow_id(key: str, n: int = 1) -> str:
 def sort_key(line: str, bambu_no) -> tuple:
     """Sort key: line by LINE_ORDER (unknown lines alphabetically after), then Bambu number = color group."""
     rank = LINE_ORDER.index(line) if line in LINE_ORDER else len(LINE_ORDER)
-    return (rank, line if rank == len(LINE_ORDER) else "", str(bambu_no or "~"))
+    return (rank, line.casefold() if rank == len(LINE_ORDER) else "", str(bambu_no or "~"))    # other brands: by name, "eSun" with "Elegoo"
 
 
 _MAT = re.compile(r"^(PLA|PETG|PET|TPU|TPE|ABS|ASA|HIPS|PA\d*|PC|PPA|PPS|PVA|BVOH|SUPPORT|OTHER|SONSTIGES)(?![A-Z])")

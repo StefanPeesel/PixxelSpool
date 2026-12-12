@@ -280,6 +280,8 @@ def _spool_key(line: str, bambu_no, product_id, hex_=None, by_hue=None, name: st
         from . import settings
         by_hue = settings.load().get("color_order", "hue") != "number"
     k = db.sort_key(line or "", bambu_no)
+    if not by_hue and not bambu_no:      # other brands have no Bambu number: their colors still in color order
+        return k + (_hue_key(hex_, name), product_id or 0)
     return k[:2] + ((_hue_key(hex_, name),) if by_hue else ()) + k[2:] + (product_id or 0,)
 
 
@@ -318,7 +320,8 @@ def _tidy_key(s: dict, how: dict) -> tuple:
     mat = db.material(s["line"]) or s["line"]
     mats = list(dict.fromkeys(db.material(x) for x in db.LINE_ORDER))
     look = _look(s) if _look(s) in how.get("groups", ()) else ""
-    col = _hue_key(s["hex"], s.get("name_en") or "") if by_hue is not False else (str(s["bambu_no"] or "~"),)
+    col = _hue_key(s["hex"], s.get("name_en") or "") if by_hue is not False \
+        else (0, str(s["bambu_no"])) if s["bambu_no"] else (1, _hue_key(s["hex"], s.get("name_en") or ""))   # other brands after the numbers
     return ((mats.index(mat) if mat in mats else len(mats), mat), (TIDY_GROUPS.index(look) + 1) if look else 0, col,
             db.sort_key(s["line"], s["bambu_no"]), s["product_id"] or 0)
 
@@ -418,11 +421,19 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
     # a slot put by hand only counts on a storage slot that may change (not a dry box, a locked slot or one kept for
     # materials, not where a spool in use or one kept stays), and only once per slot
     _o, _l = db.slot_opts_by_id(), db.slot_locks(conn)
-    _cab = {r["id"] for r in conn.execute("SELECT id FROM slots WHERE kind = 'cabinet'")}
-    _stay = {r["slot_id"] for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1") if r["id"] in hold or (keep_manual and r["manual_place"])}
+    # ... in a storage that is being tidied up and takes the spool's material
+    _cab = {r["id"]: r["cabinet"] for r in conn.execute("SELECT id, cabinet FROM slots WHERE kind = 'cabinet'")}
+    _cabs = {c["key"]: c for c in db.cabinets()}
+    _all = {r["id"]: dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 OR s.slot_id IS NOT NULL")}
+    _stay = {r["slot_id"] for r in _all.values() if r["in_cabinet"] and (r["id"] in hold or (keep_manual and r["manual_place"]))}
     ok_pin: dict = {}
     for sid, x in pin.items():
-        if x in _cab and x not in _stay and x not in _l and not (_o.get(x) or {}).get("dry") and not (_o.get(x) or {}).get("mats") \
+        sp = _all.get(sid)
+        here = sp and sp["in_cabinet"] and sp["slot_id"]     # a spool in a dry box, a locked or a material slot stays there
+        if here and (here in _l or (_o.get(here) or {}).get("dry") or (_o.get(here) or {}).get("mats")):
+            continue
+        if sp and x in _cab and (not cab or _cab[x] == cab) and db.takes(_cabs.get(_cab[x]) or {}, sp["line"]) \
+                and x not in _stay and x not in _l and not (_o.get(x) or {}).get("dry") and not (_o.get(x) or {}).get("mats") \
                 and x not in ok_pin.values() and sid not in hold:
             ok_pin[sid] = x
     pin = ok_pin
@@ -438,10 +449,9 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
                                                + db.SLOT_ORDER, (c["key"],))]
         here = [dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 AND sl.cabinet = ?", (c["key"],))]
         special = {x for x in slots if (opts.get(x) or {}).get("dry") or (opts.get(x) or {}).get("mats") or x in locks}
-        fixed = {s["slot_id"] for s in here if s["slot_id"] in special
-                 or (keep_manual and s.get("manual_place")) or s["id"] in hold}     # spools put there by hand stay, if wanted
+        fixed = {s["slot_id"] for s in here if s["id"] not in pin and (s["slot_id"] in special
+                 or (keep_manual and s.get("manual_place")) or s["id"] in hold)}     # spools put there by hand stay, if wanted
         pinned = {sid: x for sid, x in pin.items() if x in slots and x not in fixed and x not in special}
-        target.update(pinned)
         here = [s for s in here if s["id"] not in pin]
         seq = [x for x in slots if x not in special and x not in fixed and x not in pinned.values()]
         idx = {x: i for i, x in enumerate(slots)}
@@ -453,7 +463,15 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
         mov = sorted(stay + new[:room], key=lambda s: (_tidy_key(s, how), idx.get(s["slot_id"], 0)))
         for s in mov:
             s["_blk"] = _tidy_block(s, how)
-        if not mov or len(mov) > len(seq):
+        if len(mov) > len(seq):
+            if pinned:              # spools put here by hand from elsewhere leave too little room: without them
+                for lst in (tight, left):
+                    if lst is not None:
+                        lst.clear()
+                return tidy_layout(conn, cab, tight, keep_manual, reserve, left, {**how, "pin": {k: v for k, v in pin.items() if k not in pinned}})
+            continue                # does not fit (should not happen): this storage stays as it is
+        target.update(pinned)
+        if not mov:
             continue
         lv = _levels(conn, c["key"])
         rows = c.get("line_rows") if how.get("rows") is None else how["rows"]
