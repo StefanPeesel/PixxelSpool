@@ -949,6 +949,7 @@ function dateEditBox(s) {
 function applyLang() {
   document.querySelectorAll("[data-t]").forEach((e) => (e.textContent = T(e.dataset.t)));
   document.querySelectorAll("[data-lang]").forEach((b) => b.classList.toggle("on", b.dataset.lang === LANG));
+  if ($("#langsel")) $("#langsel").value = LANG;     // five languages no longer fit side by side on a phone: a list
   requestAnimationFrame(() => moveTabKnob(false));
   $("#q").placeholder = T(document.activeElement === $("#q") ? "searchLong" : "search");
   document.title = T("title");
@@ -963,6 +964,7 @@ async function setLang(l) {
   } catch (e) { toast(e.message); }
 }
 document.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => setLang(b.dataset.lang)));
+if ($("#langsel")) $("#langsel").onchange = (e) => setLang(e.target.value);
 // the language the browser brought along is already selected, so nobody taps it: store it, or the server would go on
 // in English (notifications, labels, release notes)
 async function keepLang() {
