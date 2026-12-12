@@ -464,7 +464,7 @@ button.linkbtn { background: none; border: 0; padding: 6px 2px; min-height: 0; c
 body.auditing #batchstart { display: none; }
 .auditbusy { display: none; } body.auditing .auditbusy { display: block; }
 .badge.bad { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
-.audititems .abtns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+#auditbox .abtns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
 .jobnote ul { margin: 6px 0 0; }
 .jobnote li { display: flex; gap: 10px; align-items: flex-start; }

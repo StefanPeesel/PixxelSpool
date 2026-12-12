@@ -687,12 +687,16 @@ class ReaderThread(threading.Thread):
                     log.debug("Tag %s on %s (%s)", uid.hex() if isinstance(uid, bytes) else uid, active.name, "plain" if raw is None else "Bambu data")
                     last_uid = uid
                     try:
-                        if raw is None:
-                            self.on_tag(plain_tag(uid))
-                        else:
-                            self.on_tag(decode(uid, raw).to_dict())
+                        tag = plain_tag(uid) if raw is None else decode(uid, raw).to_dict()
                     except Exception as e:
                         log.warning("Tag decoding: %s", e)
+                    else:
+                        try:
+                            self.on_tag(tag)
+                        except Exception as e:      # e.g. the database was busy: read it again instead of losing the scan
+                            log.warning("Tag not handled: %s", e)
+                            if "locked" in str(e) or "busy" in str(e):
+                                last_uid = None
                     pause_until = time.monotonic() + scan_pause()
             if self._wait(0.3):
                 return

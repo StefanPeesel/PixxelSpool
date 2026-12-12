@@ -289,22 +289,45 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+_after: dict = {}      # id(connection of an open session) -> what to do once it is committed (after_commit)
+
+
+def after_commit(conn: sqlite3.Connection, fn) -> None:
+    """Run fn once the session of conn is committed; dropped when it is rolled back. Outside a session: right away."""
+    todo = _after.get(id(conn))
+    if todo is None:
+        fn()
+    else:
+        todo.append(fn)
+
+
 @contextmanager
-def session(path: Path | None = None) -> Iterator[sqlite3.Connection]:
+def session(path: Path | None = None, write: bool = False) -> Iterator[sqlite3.Connection]:
+    """write: take the write lock right away (BEGIN IMMEDIATE), so what is checked first still holds when it is written;
+    two requests at the same time then run one after the other instead of both passing the check."""
     conn = connect(path)
+    _after[id(conn)] = todo = []
     try:
+        if write:
+            conn.execute("BEGIN IMMEDIATE")
         yield conn
         conn.commit()
     except Exception:
         conn.rollback()
         raise
     finally:
+        _after.pop(id(conn), None)
         conn.close()
+    for fn in todo:
+        try:
+            fn()
+        except Exception:
+            logging.getLogger("db").exception("After commit")
 
 
 # Backups before small, frequent actions (deleting a spool, finishing a stock check): one copy per series is enough.
 # Within this many minutes after such a backup no new one is made, so it keeps the state before the first action.
-SERIES_MIN = {"before-delete": 30, "before-audit": 30}
+SERIES_MIN = {"before-delete": 30, "before-audit": 30, "before-batch": 30}
 KEEP_EVENT_MIN = 10        # always keep at least this many backups before actions, even when they are old
 
 
@@ -573,15 +596,22 @@ def apply_layout(conn: sqlite3.Connection, cabs: list, res: Optional[list] = Non
     # removed slots go first: with a gap the slots behind it take over their codes
     for sid in gone:
         conn.execute("UPDATE spools SET slot_id = NULL WHERE slot_id = ?", (sid,))
+        conn.execute("UPDATE spools SET ams_from = NULL WHERE ams_from = ?", (sid,))     # its slot is gone
         conn.execute("DELETE FROM slots WHERE id = ?", (sid,))
     rename = {have[t]: nid for t, nid in want.items() if t in have and have[t] != nid}
+    locked = {tuple(r) for r in conn.execute("SELECT cabinet, row, pos FROM slot_locks")}
     # rename in two steps so swapping codes (e.g. L <-> R) does not collide
     for step in ({o: f"~tmp~{o}" for o in rename}, {f"~tmp~{o}": n for o, n in rename.items()}):
         for old, new in step.items():
             row = conn.execute("SELECT kind, cabinet, row, pos FROM slots WHERE id = ?", (old,)).fetchone()
             conn.execute("INSERT INTO slots VALUES (?, ?, ?, ?, ?)", (new, row[0], row[1], row[2], row[3]))
             conn.execute("UPDATE spools SET slot_id = ? WHERE slot_id = ?", (new, old))
+            conn.execute("UPDATE spools SET ams_from = ? WHERE ams_from = ?", (new, old))   # the slot a spool in the AMS left
             conn.execute("DELETE FROM slots WHERE id = ?", (old,))
+    # a new code is no move: a slot unlocked by hand stays unlocked (the trigger lock_move fires on the new slot_id)
+    for r in conn.execute("SELECT cabinet, row, pos FROM slot_locks").fetchall():
+        if tuple(r) not in locked:
+            conn.execute("DELETE FROM slot_locks WHERE cabinet = ? AND row = ? AND pos = ?", tuple(r))
     if rename:
         pat = re.compile(r"(?<![\w-])(" + "|".join(re.escape(o) for o in sorted(rename, key=len, reverse=True)) + r")(?![\w-])")
         for ev in conn.execute("SELECT id, detail FROM events WHERE detail IS NOT NULL").fetchall():
@@ -594,7 +624,7 @@ def apply_layout(conn: sqlite3.Connection, cabs: list, res: Optional[list] = Non
             conn.execute("INSERT OR IGNORE INTO slots VALUES (?, ?, ?, ?, ?)", (nid, t[0], t[1], t[2], t[3]))
             added += 1
     sync_locks(conn, cabs)
-    return {"ok": True, "renamed": len(rename), "added": added, "removed": len(gone)}
+    return {"ok": True, "renamed": len(rename), "added": added, "removed": len(gone), "map": rename}
 
 
 def sync_locks(conn: sqlite3.Connection, cabs: list) -> None:

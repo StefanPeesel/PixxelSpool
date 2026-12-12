@@ -48,7 +48,7 @@ const fmt = (s, a) => String(s).replace(/\{(\d)\}/g, (m, i) => (a[i] ?? m));
 // L(englishText, …values): translated text with {0} {1} … replaced
 const L = (s, ...a) => unitText(fmt(DICT[s] || s, a));
 // Lp(n, singular, plural): singular/plural, e.g. "{0} spool" / "{0} spools"
-const Lp = (n, one, many) => L(n === 1 ? one : many, n);
+const Lp = (n, one, many, ...a) => L(n === 1 ? one : many, n, ...a);
 // tr(text): translate text from the server (errors, status, history) – exact match or via a {0} pattern
 let PATS = null;
 function tr(s, depth = 0) { return depth ? tr0(s, depth) : unitText(tr0(s, depth)); }
@@ -64,7 +64,7 @@ function tr0(s, depth = 0) {
       return part.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&");
     }).join("");
     return [new RegExp("^" + re + "$", "s"), k, idx];
-  });
+  }).sort((a, b) => b[1].replace(/\{\d\}/g, "").length - a[1].replace(/\{\d\}/g, "").length);   // the most specific first: "Slot {0} is occupied" before "Slot {0}"
   for (const [re, k, idx] of PATS) {
     const m = s.match(re);
     if (m) { const a = []; idx.forEach((n, j) => (a[n] = tr(m[j + 1], depth + 1))); return fmt(DICT[k], a); }
@@ -461,7 +461,11 @@ async function askKept(sl, sp, defer = false) {
 // its own color goes along with it
 async function lockOk(slotId, sp, other = null, defer = null) {
   const sl = slotById(slotId); if (!sl?.lock || lockFits(sl.lock, sp)) return false;
-  if (other && sp.in_cabinet && sl.lock.product?.id === other.product_id) return false;
+  // the other color's lock goes along to the slot of sp, unless that one stays locked for a line or a third color (server: swap_spools)
+  // (a lock from the option "lock" only goes into a storage with that option)
+  const home = slotById(sp.slot_id), own = home?.lock;
+  if (other && sp.in_cabinet && sl.lock.product?.id === other.product_id && (!own || [sp.product_id, other.product_id].includes(own.product?.id))
+      && (!sl.lock.auto || CABS().find((c) => c.key === home?.cabinet)?.lock)) return false;
   const v = await askLock(sl, sp, !!defer); if (v === "unlock" && defer) defer.push(slotId);
   return v === null ? null : v === "force";
 }
@@ -1671,10 +1675,14 @@ function drawBatch() {
 // step 1, the card at the bottom: how many, the last ones; the whole list to take one off again
 function manyCard() {
   const items = batch.items || [], n = items.length, gap = readerGap(), seen = new Set();
+  const noRes = !overview?.slots.some((x) => x.kind === "overflow"), inCab = new Set((overview?.slots || []).filter((x) => x.kind === "cabinet").flatMap((x) => x.spools).map((x) => x.product_id));
   const rows = items.map((r, i) => {
     const pid = r.product?.id ?? r.spool?.product_id, spare = r.kind === "new" && (seen.has(pid) || !r.proposal?.in_cabinet);
+    // no place: "already in storage" only when its color is there (or scanned before), else no free slot
+    const what = r.kind === "known" && r.spool?.status === "empty" ? L("marked as empty")
+      : (r.kind === "duplicate" && !seen.has(pid) && !inCab.has(pid)) || (spare && noRes) ? L("no free slot – no reserve") : manyKind(r, spare);
     if (pid) seen.add(pid);
-    return `<li>${batchLabel(r)}<span class="tag badge">${esc(manyKind(r, spare))}</span>${batch.uids?.[i] ? `<button type="button" class="small iconbtn" data-bremove="${esc(batch.uids[i])}" title="${esc(L("Take off the list"))}" aria-label="${esc(L("Take off the list"))}">×</button>` : ""}</li>`;
+    return `<li>${batchLabel(r)}<span class="tag badge">${esc(what)}</span>${batch.uids?.[i] ? `<button type="button" class="small iconbtn" data-bremove="${esc(batch.uids[i])}" title="${esc(L("Take off the list"))}" aria-label="${esc(L("Take off the list"))}">×</button>` : ""}</li>`;
   }).reverse();      // all of them, the newest on top; a long list scrolls
   return `<div class="tcard"><span class="tname"><b>${esc(n ? Lp(n, "{0} spool scanned", "{0} spools scanned") : L("Place the first spool on the reader"))}</b>
       <span class="sub">${esc(L("Place the spools on the reader one after the other. The list is kept, also over a restart."))}</span>
@@ -1706,6 +1714,20 @@ document.addEventListener("change", async (e) => {
 // step 1 → 2: the scanned spools are stored, the new ones in the reserve for now (colors on their way: from the order?)
 async function manyNext() {
   let from = false;
+  // spools without a place (no free slot, no reserve) are not stored: say so before
+  const dup = batch.items.filter((r) => r.kind === "duplicate");
+  if (dup.length && !(await ask(`<p>${esc(Lp(dup.length, "This spool has no place and is not stored (no free slot, no reserve):", "These spools have no place and are not stored (no free slot, no reserve):"))}</p>
+      <ul class="batchlist">${dup.map((r) => `<li>${batchLabel(r)}</li>`).join("")}</ul>`, { block: true, cls: "stack", title: L("Not everything can be stored"), ok: L("Go on"), cancel: L("Back") }))) return;
+  // spools marked as empty were scanned: store them again?
+  const emp = batch.items.filter((r) => r.kind === "known" && r.spool?.status === "empty");
+  let restore = [];
+  if (emp.length) {
+    const a = await ask(`<p>${esc(Lp(emp.length, "This spool is marked as empty:", "These spools are marked as empty:"))}</p>
+      <ul class="batchlist">${emp.map((r) => `<li>${batchLabel(r)}</li>`).join("")}</ul><p>${esc(Lp(emp.length, "Store it again?", "Store them again?"))}</p>`,
+      { block: true, cls: "stack", title: L("Marked as empty"), ok: L("Store again"), cancel: L("Back"), extra: [{ label: Lp(emp.length, "Leave it empty", "Leave them empty"), value: "empty" }] });
+    if (a !== true && a !== "empty") return;
+    if (a === true) restore = emp.map((r) => r.tag?.tray_uid).filter(Boolean);
+  }
   if (!insights) { try { insights = await api("api/insights"); } catch (e) { /* no question */ } }
   const ord = [...new Map(batch.items.filter((r) => r.kind === "new" || r.kind === "linked").map((r) => [r.product?.id ?? r.spool?.product_id, r])).keys()]
     .map((id) => ordersOf(id)[0]).filter(Boolean);
@@ -1716,10 +1738,14 @@ async function manyNext() {
     if (a !== true && a !== "had") return;
     from = a === true;
   }
-  let r; try { r = await api("api/batch/finish", { method: "POST", body: { reserve: true, from_order: from } }); } catch (e) { toast(tr(e.message)); return; }
+  let r; try { r = await api("api/batch/finish", { method: "POST", body: { reserve: true, from_order: from, restore } }); } catch (e) { toast(tr(e.message)); return; }
   const info = { items: r.items, ids: r.items.filter((x) => x.action === "new" && x.spool).map((x) => x.spool.id), from };
+  // spools of the stock scanned now (linked, stored again): they get their slot with the new ones, but are never discarded;
+  // the tags of the new ones: an id given anew to another spool later is not taken for one of them
+  info.linked = r.items.filter((x) => (x.action === "linked" || x.action === "restored") && x.spool).map((x) => x.spool.id);
+  info.uids = Object.fromEntries(r.items.filter((x) => x.action === "new" && x.spool).map((x) => [x.spool.id, x.spool.tray_uid]));
   batch = { active: false, items: [] };
-  if (info.ids.length && r.reserve) {
+  if ((info.ids.length || r.items.some((x) => x.action === "restored")) && r.reserve) {
     // straight to the preview (no bar in between): where the spools are now, the new ones in the reserve
     Object.assign(SORT, { on: true, ops: [], noRes: false, cab: "", target: {}, batch: info,
       start: new Map([...overview.slots.flatMap((sl) => sl.spools.map((x) => [x.id, sl.id])), ...r.items.filter((x) => x.spool?.slot_id).map((x) => [x.spool.id, x.spool.slot_id])]) });
@@ -1735,13 +1761,14 @@ const manyForget = () => setPref("manyprev", "");
 async function manyResume() {
   let m; try { m = JSON.parse(pref("manyprev", "") || "null"); } catch (e) { m = null; }
   if (!m?.ids) return;
-  // over: put away another way meanwhile, or something else runs now
-  const waiting = new Set(overview.slots.filter((x) => x.kind !== "cabinet").flatMap((x) => x.spools).map((x) => x.id)), ids = m.ids.filter((id) => waiting.has(id));
+  // over: put away another way meanwhile, or something else runs now (a spool with the same id but another tag is not one of them)
+  const res = new Map(overview.slots.filter((x) => x.kind !== "cabinet").flatMap((x) => x.spools).map((x) => [x.id, x]));
+  const ids = m.ids.filter((id) => res.has(id) && (!m.uids?.[id] || res.get(id).tray_uid === m.uids[id])), linked = (m.linked || []).filter((id) => res.has(id));
   if (!ids.length || TIDY || batch.active || SORT.on) return manyForget();
-  Object.assign(SORT, { on: true, ops: [], noRes: false, cab: "", target: {}, plan: null, batch: { items: m.items, ids, from: m.from, mode: m.mode === "all" ? "all" : "gaps" },
+  Object.assign(SORT, { on: true, ops: [], noRes: false, cab: "", target: {}, plan: null, batch: { items: m.items, ids, linked, uids: m.uids, from: m.from, mode: m.mode === "all" ? "all" : "gaps" },
     start: new Map(overview.slots.flatMap((sl) => sl.spools.map((x) => [x.id, sl.id]))), pin: m.pin || {}, hold: m.hold || [], sel: null, before: false });
   if (view !== "storage") showView("storage");
-  await tidySuggest("", SORT.batch.mode === "gaps" ? gapsHow(ids) : m.how || null);
+  await tidySuggest("", SORT.batch.mode === "gaps" ? gapsHow(manyScanned()) : m.how || null);
   if (!SORT.plan) await manyPlan(SORT.batch.mode);     // a hand-placed slot is no longer free: start the way anew
 }
 // step 2 "Later": the new spools are in the reserve by now (in the data); they stay there, or the scans are discarded
@@ -1751,26 +1778,31 @@ async function manyLater() {
   const ids = manyWaiting(), n = ids.length;
   if (!n) return sortEnd(false);
   const v = await ask(`<p>${esc(Lp(n, "{0} new spool is in the reserve now, not on its slot yet.", "{0} new spools are in the reserve now, not on their slots yet."))}</p>
-    <p class="sub">${esc(L("Discarded, they are removed again as if never scanned. Spools that were in the storage before stay."))}</p>`,
+    <p class="sub">${esc(Lp(n, "Discarded, it is removed again as if never scanned. Spools that were in the storage before stay.", "Discarded, they are removed again as if never scanned. Spools that were in the storage before stay."))}</p>`,
     { block: true, cls: "stack", title: L("Put them away later?"), ok: L("Keep in the reserve"), cancel: L("Back to the preview"),
       extra: [{ label: L("Discard the scans"), value: "discard", danger: true }] });
   if (v === true) return sortEnd(false);        // says where they wait
   if (v !== "discard" || !SORT.batch) return;
-  try { await api("api/spools/bulk", { method: "POST", body: { ids, action: "delete" } }); } catch (err) { return toast(tr(err.message)); }
+  // only the spools of these scans: an id given anew to another spool meanwhile (other device) is not touched
+  const uids = SORT.batch.uids || {}, gone = ids.filter((id) => { const sp = allSpools().find((x) => x.id === id); return sp && (!uids[id] || sp.tray_uid === uids[id]); });
+  if (gone.length) try { await api("api/spools/bulk", { method: "POST", body: { ids: gone, action: "delete" } }); } catch (err) { return toast(tr(err.message)); }
   SORT.batch = null; manyForget(); await sortEnd(false);
   toast(Lp(n, "{0} scanned spool discarded", "{0} scanned spools discarded"));
 }
 // only into free slots: the server follows the order the storage has now; the way set for tidying up counts when equal
 const gapsHow = (ids) => ({ gaps: true, only: ids, by: TIDY_HOW.by || "color", groups: TIDY_HOW.groups || [] });
+// the spools scanned now that wait in the reserve: the new ones and those of the stock linked now (an older one first)
+const manyScanned = () => [...(SORT.batch?.ids || []), ...(SORT.batch?.linked || [])];
 // step 2: only into free slots (the storage stays as it is) or the whole storage in a new order, as in Reorder
 async function manyPlan(mode) {
   if (!SORT.batch) return;
-  SORT.batch.mode = mode; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.before = false;
-  if (mode === "gaps") return tidySuggest("", gapsHow(SORT.batch.ids));
+  SORT.batch.mode = mode; SORT.batch.custom = false; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.before = false;
+  if (mode === "gaps") return tidySuggest("", gapsHow(manyScanned()));
   // order anew: in the way the storage is ordered now (the gear changes it), not the way set when it was last tidied up
   let w = null;
   try { w = await api(`api/tidy/way?by=${encodeURIComponent(TIDY_HOW.by || "color")}&groups=${encodeURIComponent((TIDY_HOW.groups || []).join(","))}`); } catch (e) { /* the remembered way */ }
-  await tidySuggest("", w ? { by: w.by, groups: w.groups || [], gap: +TIDY_HOW.gap || 0, rows: null, hue: w.hue ?? null, keep: false, res: !SORT.noRes, orders: TIDY_HOW.orders !== false } : null);
+  // asis: the server also keeps per storage its own way, the gaps between the blocks and blocks on levels of their own
+  await tidySuggest("", w ? { by: w.by, groups: w.groups || [], gap: +TIDY_HOW.gap || 0, rows: null, hue: w.hue ?? null, keep: false, res: !SORT.noRes, orders: TIDY_HOW.orders !== false, asis: true } : null);
 }
 // no reserve: the new spools have their slots already, putting them away only ticks them off
 function manyPutAway(info) {
@@ -1781,11 +1813,14 @@ function manyPutAway(info) {
 // step 4: where everything went, as a list to print
 async function manyDone(info) {
   await refresh();
-  const lbl = { new: T("bNew"), linked: T("bLinked"), known: T("bKnown"), unknown: T("bUnknown"), duplicate: T("bDuplicate") };
+  const lbl = { new: T("bNew"), linked: T("bLinked"), known: T("bKnown"), unknown: T("bUnknown"), duplicate: T("bDuplicate"), restored: L("stored again") };
+  const inCab = new Set(overview.slots.filter((x) => x.kind === "cabinet").flatMap((x) => x.spools).map((x) => x.product_id));
+  const what = (x) => x.action === "duplicate" && !inCab.has(x.product?.id) ? L("no free slot – no reserve")
+    : x.action === "known" && x.spool?.status === "empty" ? L("marked as empty") : lbl[x.action] || "";
   const idx = new Map(overview.slots.map((sl, i) => [sl.id, i])), at = (x) => (x.spool ? slotOf(x.spool.id) : null);
   const name = (sl) => (!sl ? "–" : sl.kind === "cabinet" ? sl.id : T("shelf", sl.cabinet, sl.row));
   const rows = [...info.items].sort((a, b) => (idx.get(at(a)?.id) ?? 1e9) - (idx.get(at(b)?.id) ?? 1e9)).map((x) => `<li><span class="where2">${esc(name(at(x)))}</span>
-      ${x.spool ? batchLabel({ spool: x.spool }) : batchLabel({ tag: x.tag })}<span class="tag badge">${esc(lbl[x.action] || "")}</span>${x.action === "new" && x.spool ? batchRefill(x.spool) : ""}</li>`);
+      ${x.spool ? batchLabel({ spool: x.spool }) : batchLabel({ product: x.product, tag: x.tag })}<span class="tag badge">${esc(what(x))}</span>${x.action === "new" && x.spool ? batchRefill(x.spool) : ""}</li>`);
   const n = info.ids.length, list = `<ul class="batchlist">${rows.join("")}</ul>`;
   const head = `<p>${esc(n ? Lp(n, "{0} new spool is stored.", "{0} new spools are stored.") : L("No new spool to store."))}${info.from && n ? " " + esc(L("Those from your order are ticked off there, with their price.")) : ""}</p>`;
   while ((await ask(head + list, { block: true, noCancel: true, title: L("Where the spools go"), ok: L("Done"), extra: [{ label: L("Print list"), value: "print" }] })) === "print")
@@ -3074,7 +3109,8 @@ function markLocks() {
 const tidyMode = () => (batch.active && view === "storage" ? 1 : SORT.on ? (SORT.target ? 2 : "move") : TIDY && TIDY_OPEN ? 3 : 0);
 let TIDY_OPEN = false, TIDY_LIST = false;
 function tidySteps(cur) {
-  const bulk = cur === 1 || !!SORT.batch || !!TIDY?.batch;     // storing many spools: the same steps, the first is scanning
+  // storing many spools: the same steps, the first is scanning (step 1 of "Reorder" is choosing the order)
+  const bulk = (cur === 1 && tidyMode() === 1) || !!SORT.batch || !!TIDY?.batch;
   const st = bulk ? [[1, L("Scan")], [2, L("Preview")], [3, L("Put them away")]] : [[1, L("Arrangement")], [2, L("Preview")], [3, L("Move the spools")]];
   return `<ol class="tsteps" aria-label="${esc(L("Step {0} of {1}", cur, 3))}">${st.map(([k, t]) => {
     const inner = `<i>${k < cur ? "✓" : k}</i><span>${esc(t)}</span>`;
@@ -3165,7 +3201,7 @@ function drawModeBar() {
   let pill = $("#tidypill");
   if (!pill) { pill = document.createElement("button"); pill.type = "button"; pill.id = "tidypill"; pill.className = "tidypill"; pill.dataset.tidyopen = ""; document.body.append(pill); }
   if (!TIDY || TIDY_OPEN || SORT.on) fadeHide(pill); else fadeShow(pill);
-  if (TIDY && !TIDY_OPEN && !SORT.on) pill.innerHTML = `<span class="dot"></span><b>${esc(L("Move the spools"))}</b><span>${esc(TIDY.mode === "empty" ? L("{0} of {1} put away", TIDY.placed.length, TIDY.fin.length) : L("{0} of {1} done", TIDY.done.length, TIDY.steps.length))}</span><span class="chev">›</span>`;
+  if (TIDY && !TIDY_OPEN && !SORT.on) pill.innerHTML = `<span class="dot"></span><b>${esc(TIDY.batch ? L("Put them away") : L("Move the spools"))}</b><span>${esc(TIDY.mode === "empty" ? L("{0} of {1} put away", TIDY.placed.length, TIDY.fin.length) : L("{0} of {1} done", TIDY.done.length, TIDY.steps.length))}</span><span class="chev">›</span>`;
 }
 function drawSortBar() {
   document.body.classList.toggle("sorting", SORT.on);
@@ -3190,10 +3226,13 @@ function drawSortBar() {
         : `<button type="button" class="on" data-sortx>${L("Done")}</button>`}</span>`);
     return;
   }
-  const fixedN = Object.keys(SORT.pin || {}).length + (SORT.hold || []).length, tightNames = (SORT.tight || []).join(", ");
-  // storing many spools: how many new ones go to a slot, how many of the storage move along, how many stay in the reserve
+  // placed by you: only what the plan really follows (a slot that is not free, or "only into free slots" with an older spool, is not)
+  const fixedN = Object.entries(SORT.pin || {}).filter(([k, v]) => SORT.target?.[k] === v).length + (SORT.hold || []).length, tightNames = (SORT.tight || []).join(", ");
+  // storing many spools: how many new ones go to a slot, how many of the storage move along, how many more come from the
+  // reserve, how many new ones stay in the reserve
   const bulk = SORT.batch, moving = new Set(sortMoved().map((x) => x.id)), newN = bulk ? bulk.ids.filter((id) => moving.has(id)).length : 0;
-  const along = bulk ? moving.size - newN : 0, stay = bulk ? bulk.ids.length - newN : 0, gapsMode = bulk?.mode === "gaps";
+  const fromRes = bulk ? [...moving].filter((id) => !bulk.ids.includes(id) && slotById(SORT.start.get(id))?.kind !== "cabinet").length : 0;
+  const along = bulk ? moving.size - newN - fromRes : 0, stay = bulk ? bulk.ids.length - newN : 0, gapsMode = bulk?.mode === "gaps";
   const notes = [
     selSp ? `<b>${esc(cname(selSp))}</b> ${esc(L("selected: tap the slot where it should go."))}` : "",
     !selSp && !SORT.before && fixedN ? esc(Lp(fixedN, "{0} spool placed by you.", "{0} spools placed by you.")) : "",
@@ -3201,12 +3240,15 @@ function drawSortBar() {
       : L("{0}: not enough levels for one block each, blocks share levels there.", tightNames)) : "",
     SORT.res && !SORT.step1 && !bulk ? esc(Lp(SORT.res, "{0} of them comes from the reserve.", "{0} of them come from the reserve.")) : "",
     bulk && stay ? esc(Lp(stay, "{0} new spool stays in the reserve.", "{0} new spools stay in the reserve.")) : "",
+    // spools from the reserve the plan has no free slot for (the dialog offered to sort them in)
+    !bulk && SORT.left && !SORT.before ? esc(Lp(SORT.left, "{0} spool stays in the reserve: there is no free slot for it.", "{0} spools stay in the reserve: there is no free slot for them.")) : "",
   ].filter(Boolean);
-  const head = bulk ? (newN || along ? [newN ? Lp(newN, "{0} new spool goes to its slot.", "{0} new spools go to their slots.") : "",
-    along ? Lp(along, "{0} spool of the storage moves along.", "{0} spools of the storage move along.") : ""].filter(Boolean).join(" ") : L("Everything is already in order."))
+  const head = bulk ? (newN || along || fromRes ? [newN ? Lp(newN, "{0} new spool goes to its slot.", "{0} new spools go to their slots.") : "",
+    along ? Lp(along, "{0} spool of the storage moves along.", "{0} spools of the storage move along.") : "",
+    fromRes ? Lp(fromRes, "{0} more spool comes from the reserve.", "{0} more spools come from the reserve.") : ""].filter(Boolean).join(" ") : L("Everything is already in order."))
     : n ? Lp(n, "{0} spool moves.", "{0} spools move.") : L("Everything is already in order.");
   barSet(bar, `${bulk ? `<div class="bmode"><span class="seg on-always" role="group"><button type="button" data-bmode="gaps" class="${gapsMode ? "on" : ""}">${L("Only into free slots")}</button><button type="button" data-bmode="all" class="${gapsMode ? "" : "on"}">${L("Order anew")}</button></span>
-      <span class="sub">${esc(gapsMode ? L("The storage stays as it is, the new spools have a frame.") : L("The whole storage in order, sorted as it is now."))}</span></div>` : ""}
+      <span class="sub">${esc(gapsMode ? L("The storage stays as it is, the new spools have a frame.") : bulk.custom ? L("The whole storage in order, sorted the way you chose.") : L("The whole storage in order, sorted as it is now."))}</span></div>` : ""}
     ${notes.length ? `<div class="gnotes sub">${notes.join("<br>")}</div>` : ""}
     <span class="seg on-always tbab" role="group"><button type="button" data-thab="1" class="${SORT.before ? "on" : ""}">${L("Before")}</button><button type="button" data-thab="0" class="${SORT.before ? "" : "on"}">${L("After")}</button></span>
     <span class="grow"><b>${esc(head)}</b>
@@ -3223,12 +3265,14 @@ async function sortEnd(apply) {
     // spools would be seen wandering step by step
     let failed = false; FROZEN = true; drawSortBar();
     document.querySelectorAll("#storage .slot.sorted, #storage .slot.picked").forEach((t) => t.classList.remove("sorted", "picked"));
-    for (const op of ops) {
-      try {
-        if (op.unlock) await api("api/slots/lock", { method: "POST", body: { slots: op.unlock, for: null } });
-        if (op.kind === "swap") await api(`api/spools/${op.id}/swapwith`, { method: "POST", body: { other: op.other, force: !!op.force } });
-        else await api(`api/spools/${op.id}/move`, { method: "POST", body: { slot_id: op.slot, manual: true, force: !!op.force } });
-      } catch (err) { toast(tr(err.message)); failed = true; break; }
+    for (const [i, op] of ops.entries()) {
+      try {     // a lock is lifted together with the move: when the move fails, it stays
+        const un = op.unlock ? { unlock: op.unlock } : {};
+        if (op.kind === "swap") await api(`api/spools/${op.id}/swapwith`, { method: "POST", body: { other: op.other, force: !!op.force, ...un } });
+        else await api(`api/spools/${op.id}/move`, { method: "POST", body: { slot_id: op.slot, manual: true, force: !!op.force, ...un } });
+      } catch (err) {
+        toast(`${tr(err.message)} ${Lp(ops.length - i, "{0} change was not saved.", "{0} changes were not saved.")}`); failed = true; break;
+      }
     }
     FROZEN = false;
     if (!failed && n) toast(said);
@@ -3378,7 +3422,8 @@ const TIDY_DEMO = [["PLA Basic", 10100, "#FFFFFF", "Jade White"], ["PLA Basic", 
   ["PLA Silk+", 13507, "#96DCB9", "Mint"], ["PLA Silk+", 13604, "#008BDA", "Blue"]].map(([line, no, hex, name], i) => ({ line, bambu_no: String(no), hex, name_en: name, color_name: name, product_id: -1 - i, kind: "single" }));
 const tidyQuery = (cab, h, fresh = false) => `api/tidy?cab=${encodeURIComponent(cab || "")}${h.gaps ? "&gaps=1" : ""}${h.only?.length ? "&only=" + h.only.join(",") : ""}${h.keep ? "&keep=1" : ""}${h.res ? "&reserve=1" : ""}&by=${h.by || "line"}`
   + `&groups=${(h.groups || []).join(",")}&gap=${+h.gap || 0}&rows=${h.rows == null ? "" : h.rows ? 1 : 0}&hue=${h.hue == null ? "" : h.hue ? 1 : 0}`
-  + `${h.orders ? "&orders=1" : ""}&pin=${encodeURIComponent(JSON.stringify(fresh ? {} : SORT.pin || {}))}&hold=${fresh ? "" : (SORT.hold || []).join(",")}`;
+  + `${h.orders ? "&orders=1" : ""}&pin=${encodeURIComponent(JSON.stringify(fresh ? {} : SORT.pin || {}))}&hold=${fresh ? "" : (SORT.hold || []).join(",")}`
+  + `${!h.gaps && SORT.batch ? "&prefer=" + manyScanned().join(",") : ""}${h.asis ? "&asis=1" : ""}`;     // storing many spools: the scanned ones come in first
 async function tidySuggest(cab, h = SORT.how) {
   try {
     if (!h) {       // without step 1 (new spools from the reserve): the remembered way, the storage's settings
@@ -3398,6 +3443,8 @@ async function tidyStart(cab = SORT.cab || "") {
   const inCab = (k) => overview.slots.filter((x) => x.kind === "cabinet" && (!k || x.cabinet === k)).flatMap((x) => x.spools);
   let waiting = 0, onOrder = 0, waitHome = {}, lineOrder = [];
   try { const r0 = await api(tidyQuery(cab, { by: "line" })); waiting = r0.waiting || 0; onOrder = r0.on_order || 0; waitHome = r0.waiting_home || {}; lineOrder = r0.line_order || []; } catch (e) {}
+  // one storage: only the spools from the reserve that go there (waiting_home: where each would go)
+  const waitN = () => (st.cab ? Object.values(waitHome).filter((k) => k === st.cab).length : waiting);
   const rowsOf = (k) => (k ? cabs.filter((c) => c.key === k) : cabs).some((c) => c.line_rows);
   const base = SORT.batch && SORT.how && !SORT.how.gaps ? SORT.how : TIDY_HOW;     // storing many spools: the way shown in the preview
   const st = { cab, by: base.by || "color", groups: new Set(base.groups || []), gap: +TIDY_HOW.gap || 0, gapN: Math.max(1, +TIDY_HOW.gapN || +TIDY_HOW.gap || 1), tight: [], rows: rowsOf(cab),
@@ -3576,7 +3623,7 @@ async function tidyStart(cab = SORT.cab || "") {
           : st.rows !== rowsOf(st.cab) ? "!" + L("Differs from the storage's setting: only for this time.") : L("As set in the storage."), oneBlk,
         st.by !== "line" ? L("Each block starts at the left of a new level; the rest of the level before stays empty. Blocks are easier to find, but it needs more slots.")
           : L("Each line starts at the left of a new level; the rest of the level before stays empty. Lines are easier to find, but it needs more slots."))}
-      ${waiting ? tgl("res", st.res, Lp(waiting, "Sort in {0} spool from the reserve", "Sort in {0} spools from the reserve"), L("Colors that have no place in the storage yet."), false,
+      ${waitN() ? tgl("res", st.res, Lp(waitN(), "Sort in {0} spool from the reserve", "Sort in {0} spools from the reserve"), L("Colors that have no place in the storage yet."), false,
         L("Spools from the reserve get a slot in the storage, in their place by color. Off: they stay in the reserve and only the storage is sorted.")) : ""}
       ${onOrder ? tgl("orders", st.orders, Lp(onOrder, "Keep a slot for {0} ordered color", "Keep slots for {0} ordered colors"), L("Colors on the way that have no place yet: their slot stays free."), false,
         L("Ordered colors get their slot kept free now, so they go straight in when they arrive. Off: the suggestion leaves them out.")) : ""}
@@ -3615,6 +3662,7 @@ async function tidyStart(cab = SORT.cab || "") {
   if (!ok) return false;
   TIDY_HOW = { by: st.by, groups: [...st.groups], gap: st.gap, gapN: st.gapN, orders: st.orders }; setPref("tidyHow", JSON.stringify(TIDY_HOW));
   SORT.noRes = !st.res; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.step1 = true;
+  if (SORT.batch) SORT.batch.custom = true;     // storing many spools: no longer the order the storage has now
   if (!SORT.on) { SORT.on = true; SORT.start = new Map(overview.slots.flatMap((sl) => sl.spools.map((x) => [x.id, sl.id]))); }
   if (view !== "storage") showView("storage");
   await tidySuggest(st.cab, { by: st.by, groups: [...st.groups], gap: st.gap, rows: st.rowsSet ? st.rows : null, hue: st.hue, keep: false, res: st.res, orders: st.orders && onOrder > 0 });
@@ -3633,6 +3681,12 @@ async function tidyPinTo(id, slot) {
   }
   if (to.lock || o.dry || o.mats?.length || (other && (SORT.hold || []).includes(other.id))) {
     toast(L("{0} stays as it is: a dry box or a kept slot.", slot)); SORT.sel = null; drawStorage(); drawSortBar(); return;
+  }
+  // storing many spools, only into free slots: only a scanned spool moves, and only onto a free slot
+  const scanned = SORT.batch?.mode === "gaps" ? manyScanned() : null;
+  if (scanned && (!scanned.includes(id) || (other && !scanned.includes(other.id)))) {
+    toast(!scanned.includes(id) ? L("Only into free slots: the spools of the storage stay where they are.") : L("{0} is taken. Only into free slots: choose a free slot.", slot));
+    SORT.sel = null; drawStorage(); drawSortBar(); return;
   }
   SORT.pin = Object.fromEntries(Object.entries(SORT.pin || {}).filter(([k, v]) => v !== slot && v !== here.id && +k !== id && +k !== other?.id));
   SORT.pin[id] = slot;
@@ -3711,6 +3765,8 @@ async function tidyGo() {
   TIDY = steps.length ? { steps, done: [] } : null;
   // where each spool was before (its first step starts there): to take them back if tidying up is stopped
   if (TIDY) { TIDY.orig = {}; for (const st of steps) if (!(st.id in TIDY.orig)) TIDY.orig[st.id] = st.from; }
+  // spools put into their storage by hand: that stays so while they only move within it (Reorganize leaves them there)
+  if (TIDY) { TIDY.man = {}; for (const id of ids) { const sp = allSpools().find((x) => x.id === id), sl = slotOf(id); if (sp?.manual_place && sl?.kind === "cabinet") TIDY.man[id] = sl.cabinet; } }
   if (TIDY && mode === "empty") {
     // per spool: its slot at the end (its last move), whether it comes out of the storage first (out), in the AMS (ams)
     const fin = ids.map((id) => {
@@ -3736,6 +3792,8 @@ async function tidyGo() {
   if (TIDY?.mode === "empty" && !TIDY.fin.some((x) => x.out)) await tidyOut();      // nothing to take out (from the reserve, the AMS)
 }
 const slotOf = (id) => overview?.slots.find((sl) => sl.spools.some((x) => x.id === id));
+// a move of tidying up: "put there by hand" kept when the spool stays in its storage (see TIDY.man)
+const tidyMv = (id, slot) => { const sl = slotById(slot), c = TIDY?.man?.[id]; return { slot_id: slot, ...(c && sl?.kind === "cabinet" && sl.cabinet === c ? { manual: true } : {}) }; };
 // the next open step of a spool, and whether it can be done now (spool where the step starts, target free)
 function tidyStepOf(id) {
   if (!TIDY || TIDY.mode === "empty") return -1;
@@ -3766,8 +3824,8 @@ async function tidyDo(i) {
       if (park) await api(`api/spools/${h.id}/move`, { method: "POST", body: { slot_id: park } });
       else lift.push({ id: h.id, hold: true });       // no reserve or free slot: in the hand, without a slot in the data
     }
-    if (lift.length) await api("api/spools/moves", { method: "POST", body: { moves: [...lift, { id: st.id, slot_id: st.to }] } });
-    else await api(`api/spools/${st.id}/move`, { method: "POST", body: { slot_id: st.to } });
+    if (lift.length) await api("api/spools/moves", { method: "POST", body: { moves: [...lift, { id: st.id, ...tidyMv(st.id, st.to) }] } });
+    else await api(`api/spools/${st.id}/move`, { method: "POST", body: tidyMv(st.id, st.to) });
   } catch (err) { toast(tr(err.message)); return; }
   TIDY.held = tidyHeld().filter((x) => x !== st.id);
   TIDY.done.push(i); if (TIDY.focus === st.id) TIDY.focus = null;
@@ -3787,17 +3845,24 @@ async function tidyEnd() {
       { label: L("Stop, keep as it is"), value: "stop", sub: keep }] });
     if (!v) return;
     if (v === "undo") return tidyBack();
-    for (const id of tidyHeld()) {      // held without a slot in the data: back to where it was, else its new slot, else a free one
+    const hand = tidyHeld();
+    for (const id of hand) {      // held without a slot in the data: back to where it was, else its new slot, else a free one
       const h = TIDY.steps.find((x) => x.hold && x.id === id);
-      if (!h || !(overview.loose || []).some((x) => x.id === id)) continue;
+      const parked = h?.park && slotOf(id)?.id === h.park;     // parked in the reserve: there, unless its slot is free
+      if (!h || !(parked || (overview.loose || []).some((x) => x.id === id))) continue;
       const free = overview.slots.filter((x) => x.kind === "cabinet" && !x.spools.length).map((x) => x.id);
       const to = [...TIDY.steps].reverse().find((x) => x.id === id && !x.hold)?.to;
       let err = null;
-      for (const slot of [...new Set([h.from, to, ...free].filter((x) => x && free.includes(x)))]) {
-        try { await api(`api/spools/${id}/move`, { method: "POST", body: { slot_id: slot } }); err = null; break; } catch (e) { err = e; }
+      for (const slot of [...new Set([h.from, to, ...(parked ? [] : free)].filter((x) => x && free.includes(x)))]) {
+        try { await api(`api/spools/${id}/move`, { method: "POST", body: { slot_id: slot } }); err = null; await refresh(); break; } catch (e) { err = e; }
       }
       if (err) toast(tr(err.message));
     }
+    // the spools still in the hand: where they belong now
+    const rows = hand.map((id) => { const sp = allSpools().find((x) => x.id === id), sl = slotOf(id);
+      return sp && `<li>${sw(sp)}<span>${title(sp)}</span><span class="where2">${esc(sl ? tidyTo(sl.id) : "–")}</span></li>`; }).filter(Boolean);
+    if (rows.length) await ask(`<p>${esc(Lp(rows.length, "Put the spool in your hand here:", "Put the spools in your hand here:"))}</p><ul class="batchlist">${rows.join("")}</ul>`,
+      { title: Lp(rows.length, "Spool in your hand", "Spools in your hand"), block: true, cls: "stack", noCancel: true, ok: L("OK") });
   }
   TIDY = null; TIDY_OPEN = false; TIDY_LIST = false; tidySave(); drawStorage(); drawSortBar(); refresh();
 }
@@ -3806,7 +3871,7 @@ async function tidyBack() {
   const orig = TIDY.orig;
   let r; try { r = await api("api/tidy/back", { method: "POST", body: { target: orig } }); } catch (err) { toast(tr(err.message)); return; }
   const steps = tidyStepsOf(r.steps);
-  TIDY = steps.length ? { steps, done: [], undo: true, orig } : null;
+  TIDY = steps.length ? { steps, done: [], undo: true, orig, man: TIDY.man } : null;
   if (TIDY) steps.forEach((st, i) => { if (st.ams && st.hold) { TIDY.done.push(i); TIDY.held = [...(TIDY.held || []), st.id]; } });
   TIDY_OPEN = !!TIDY; TIDY_LIST = false; tidySave(); await refresh(); drawStorage(); drawSortBar();
   if (TIDY) tidyShow(); else toast(L("Everything is back where it was."));
@@ -3882,7 +3947,7 @@ function tidyCardEmpty() {
 async function tidyOut() {
   const f = TIDY.fin, moves = [...f.filter((x) => x.out).map((x) => ({ id: x.id, reserve: true })),
     ...f.filter((x) => x.ams && x.park && slotOf(x.id)?.kind === "cabinet").map((x) => ({ id: x.id, slot_id: x.park })),
-    ...f.filter((x) => x.ams).map((x) => ({ id: x.id, slot_id: x.to }))];
+    ...f.filter((x) => x.ams).map((x) => ({ id: x.id, ...tidyMv(x.id, x.to) }))];
   try { if (moves.length) await api("api/spools/moves", { method: "POST", body: { moves } }); } catch (err) { toast(tr(err.message)); return; }
   TIDY.phase = "in"; TIDY.placed = f.filter((x) => x.ams).map((x) => x.id); TIDY.focus = null;
   if (TIDY.placed.length >= f.length) { tidyFinished(); }
@@ -3891,7 +3956,7 @@ async function tidyOut() {
 // one spool is in its slot (quiet: when the next one is scanned)
 async function tidyPut(id, quiet = false) {
   const f = TIDY?.fin?.find((x) => x.id === id); if (!f || TIDY.placed.includes(id)) return;
-  if (slotOf(id)?.id !== f.to) try { await api(`api/spools/${id}/move`, { method: "POST", body: { slot_id: f.to } }); } catch (err) { toast(tr(err.message)); return; }
+  if (slotOf(id)?.id !== f.to) try { await api(`api/spools/${id}/move`, { method: "POST", body: tidyMv(id, f.to) }); } catch (err) { toast(tr(err.message)); return; }
   TIDY.placed.push(id); if (TIDY.focus === id) TIDY.focus = null;
   if (TIDY.placed.length >= TIDY.fin.length) { tidyFinished(); }
   else if (!quiet) toast(T("movedTo", f.to));
@@ -3944,11 +4009,18 @@ async function tidyAll() {
     const left = TIDY.fin.filter((x) => !TIDY.placed.includes(x.id));
     if (TIDY.phase !== "in" || !left.length || !await ask(L("Have you put all spools where the list says? PixxelSpool then notes the new places."),
       { title: L("Everything done?"), ok: L("Yes, all done"), cancel: L("Not yet") })) return;
-    try {
-      const moves = left.filter((x) => slotOf(x.id)?.id !== x.to).map((x) => ({ id: x.id, slot_id: x.to }));
-      if (moves.length) await api("api/spools/moves", { method: "POST", body: { moves } });
-      tidyFinished();
-    } catch (err) { toast(tr(err.message)); }
+    const moves = left.filter((x) => slotOf(x.id)?.id !== x.to).map((x) => ({ id: x.id, ...tidyMv(x.id, x.to) })), bad = [];
+    try { if (moves.length) await api("api/spools/moves", { method: "POST", body: { moves } }); }
+    catch (err) {
+      // one could not be noted (its slot taken meanwhile on another device, say): the others one by one, it stays in the reserve
+      for (const m of moves) {
+        try { await api(`api/spools/${m.id}/move`, { method: "POST", body: { slot_id: m.slot_id, manual: !!m.manual } }); } catch (e) { bad.push([left.find((x) => x.id === m.id), tr(e.message)]); }
+      }
+    }
+    if (bad.length) await ask(`<p>${esc(Lp(bad.length, "This spool could not be noted on its slot, in the data it stays in the reserve:", "These spools could not be noted on their slots, in the data they stay in the reserve:"))}</p>
+      <ul class="batchlist">${bad.map(([x, why]) => `<li>${sw(x.sp)}<span>${title(x.sp)}<br><span class="sub">${esc(why)}</span></span></li>`).join("")}</ul>
+      <p class="sub">${esc(Lp(bad.length, "Put it into the reserve, or move it to a free slot afterwards.", "Put them into the reserve, or move them to a free slot afterwards."))}</p>`, { block: true, noCancel: true, title: L("Not everything noted"), ok: L("OK") });
+    tidyFinished();
     tidySave(); await refresh(); return;
   }
   const open = TIDY.steps.map((st, i) => [st, i]).filter(([, i]) => !TIDY.done.includes(i));
@@ -3959,7 +4031,7 @@ async function tidyAll() {
   for (const id of new Set(tidyHeld())) {        // held in the hand, in the data still on its old slot
     const h = TIDY.steps.find((x) => x.hold && x.id === id); if (h && slotOf(id)?.id === h.from) moves.push(h.park ? { id, slot_id: h.park } : { id, hold: true });
   }
-  for (const [st] of open) { if (!st.hold) moves.push({ id: st.id, slot_id: st.to }); else moves.push(st.park ? { id: st.id, slot_id: st.park } : { id: st.id, hold: true }); }
+  for (const [st] of open) { if (!st.hold) moves.push({ id: st.id, ...tidyMv(st.id, st.to) }); else moves.push(st.park ? { id: st.id, slot_id: st.park } : { id: st.id, hold: true }); }
   try {
     const r = moves.length ? await api("api/spools/moves", { method: "POST", body: { moves } }) : null;
     tidyFinished();
@@ -4034,6 +4106,14 @@ async function sortDropOn(t, id) {
   // #128: only one spool per color in the storage: a second one from the reserve asks what to do instead of failing later
   const toSl = overview.slots.find((x) => x.id === slot), sp = fromSl?.spools.find((s) => s.id === id);
   const otherSp = other ? toSl?.spools.find((s) => s.id === other) : null;
+  // between storages: a storage with one spool per color takes it only while no other spool of it lies in a storage
+  // (the server refuses it at "Apply", see color_blocks) – said right away
+  if (fromSl?.kind === "cabinet") {
+    const dup = (x, to) => x && to?.kind === "cabinet" && !multiSlot(to)
+      && overview.slots.find((y) => y.kind === "cabinet" && y.spools.some((s) => s.product_id === x.product_id && s.id !== id && s.id !== other));
+    const hit = dup(sp, toSl) || dup(otherSp, fromSl);
+    if (hit) { toast(tr(`This filament is already in the cabinet (${hit.id}). Further spools belong on the shelves.`)); return; }
+  }
   // a spool on a slot locked for its color stays there; the way out is to unlock the slot (locked means locked)
   const un = [];       // locks to lift, only with "Apply"
   const kept = [[fromSl, sp], [toSl, otherSp]].filter(([sl, x]) => x && sl?.kind === "cabinet" && !sl.lock?.auto && sl.lock?.product?.id === x.product_id);
@@ -4999,7 +5079,7 @@ function renderSpool(el, p) {
   else { main.push(move.replace("<button", '<button class="primary"'), live); more.push(markEmpty); moveMain = true; }
   const lock = !empty && s.in_cabinet ? slotById(s.slot_id)?.lock : null;
   if (!empty && s.in_cabinet) more.push(`<button data-act="lock" title="${esc(L("Keeps the slot for this color, even when the spool is empty"))}">${L(lock ? "Change slot lock" : "Lock slot")}</button>`);
-  if (!empty && s.in_cabinet) more.push(`<button data-act="reserve" title="${L("Moves to the reserve, frees the fixed slot")}">${L("Move to reserve")}</button>`);
+  if (!empty && s.in_cabinet && overview.slots.some((x) => x.kind === "overflow")) more.push(`<button data-act="reserve" title="${L("Moves to the reserve, frees the fixed slot")}">${L("Move to reserve")}</button>`);
   if (!empty && s.opened_at && !s.dryer_until && SET().dry_on !== false) more.push(`<button data-act="dryer" title="${esc(L("PixxelSpool keeps the time and marks the spool as dried when it is over"))}">${L("Dry now")}</button>`);
   if (!empty && !s.is_refill) more.push(`<button data-act="weigh" title="${L("Weigh the spool to find out what's left")}">${L("Weigh")}</button>`);
   if (!s.tray_uid && !empty) more.push(`<button data-act="linktag" title="${L("Stick an NFC sticker on the spool and link it here")}">${L("Add tag")}</button>`);
@@ -5214,20 +5294,23 @@ async function spoolAction(s, act, sure = false) {
     if (act.startsWith("swapwith:")) {
       const [, oid, force] = act.split(":");
       const res = await api(`api/spools/${s.id}/swapwith`, { method: "POST", body: { other: +oid, force: !!force } });
-      await refresh(); showSpool(res.spool, null, L("Swapped: this spool now belongs on <b>{0}</b>, the other one on <b>{1}</b>.", esc(res.spool.slot_id), esc(res.other.slot_id)));
+      // a reserve by its name (tidyTo), not its code
+      await refresh(); showSpool(res.spool, null, L("Swapped: this spool now belongs on <b>{0}</b>, the other one on <b>{1}</b>.", esc(tidyTo(res.spool.slot_id)), esc(tidyTo(res.other.slot_id))));
       return;
     }
     const res = await api(`api/spools/${s.id}/${act}`, { method: "POST" });
-    if (act === "reserve") { await refresh(); showSpool(res.spool, null, L("To reserve: put the spool on <b>{0}</b>. Slot <b>{1}</b> is now free.", esc(res.spool.slot_id), esc(res.freed))); return; }
-    if (act === "live") { await refresh(); showSpool(res.spool, null, L("To live stock: hang the spool on <b>{0}</b>.", esc(res.spool.slot_id)) + (res.other ? " " + L("The spool that was there goes to <b>{0}</b>.", esc(res.other.slot_id)) : "")); return; }
-    if (act === "swap") { await refresh(); showSpool(res.spool, null, L("Swapped: this spool now belongs on <b>{0}</b>, the other one on <b>{1}</b>.", esc(res.spool.slot_id), esc(res.other.slot_id))); return; }
+    if (act === "reserve") { await refresh(); showSpool(res.spool, null, L("To reserve: put the spool on <b>{0}</b>. Slot <b>{1}</b> is now free.", esc(tidyTo(res.spool.slot_id)), esc(res.freed))); return; }
+    if (act === "live") { await refresh(); showSpool(res.spool, null, L("To live stock: hang the spool on <b>{0}</b>.", esc(tidyTo(res.spool.slot_id))) + (res.other ? " " + L("The spool that was there goes to <b>{0}</b>.", esc(tidyTo(res.other.slot_id))) : "")); return; }
+    if (act === "swap") { await refresh(); showSpool(res.spool, null, L("Swapped: this spool now belongs on <b>{0}</b>, the other one on <b>{1}</b>.", esc(tidyTo(res.spool.slot_id)), esc(tidyTo(res.other.slot_id)))); return; }
     if (act === "empty") {
-      const before = { slot: s.in_cabinet ? s.slot_id : null };
+      // its storage slot, or its reserve: undo puts it back there, not onto a storage slot it had left (AMS)
+      const before = s.slot_id && (s.in_cabinet || slotById(s.slot_id)?.kind !== "cabinet") ? s.slot_id : null;
       toast(L("{0} marked as empty", `${s.line} ${cname(s)}`), { label: L("Undo"), run: async () => {
         try {
-          // back onto its old slot if that is still free, otherwise PixxelSpool proposes one (like "Put back")
-          const sp = before.slot && !overview.slots.find((x) => x.id === before.slot)?.spools.length
-            ? await api(`api/spools/${s.id}/move`, { method: "POST", body: { slot_id: before.slot } })
+          // back onto its old slot if that is still free (a reserve always takes it), otherwise PixxelSpool proposes one (like "Put back")
+          const sl = before && overview.slots.find((x) => x.id === before);
+          const sp = sl && (sl.kind !== "cabinet" || !sl.spools.length)
+            ? await api(`api/spools/${s.id}/move`, { method: "POST", body: { slot_id: before } })
             : await api(`api/spools/${s.id}/return`, { method: "POST" });
           await refresh(); showSpool(sp); toast(L("Undone"));
         } catch (e) { toast(tr(e.message)); }
@@ -5266,10 +5349,11 @@ function renderNew(el, p) {
   const ord = ordersOf(pr.id)[0];        // #64: price from the order (#69: the one being scanned, else the oldest)
   el.innerHTML = `<div class="head">${sw(pr.hex || pr.colors ? pr : "#" + t.color_rgba.slice(0, 6), "lg")}<div>
     <h3>${title(pr)}</h3><div class="sub">${T("newSpool")} · ${pr.brand ? esc(pr.brand) : "Bambu " + esc(pr.bambu_no ?? "–")}</div></div></div>
-    <div class="sub">${p.in_cabinet && !toRes ? T("proposeCab") : p.full ? L("Storage full → reserve") : T("proposeOverflow")}</div>
+    <div class="sub">${p.in_cabinet && !toRes ? T("proposeCab") : p.full ? (p.blocked ? L("The free slots are kept for other colors or materials → reserve") : L("Storage full → reserve")) : T("proposeOverflow")}</div>
     <div class="where">${esc(slot)}</div>
     ${p.swap && !toRes ? `<div class="msg swapmsg">${L("Storage full: {0} ({1}) goes into the reserve {2}, {3} becomes free.", `<b>${esc(p.swap.name)}</b>`,
       esc(Lp(Math.floor(p.swap.days / 30), "{0} month not used", "{0} months not used")), `<b>${esc(p.swap.reserve_id)}</b>`, `<b>${esc(p.swap.slot_id)}</b>`)}</div>` : ""}
+    ${p.older && p.in_cabinet && !toRes ? `<div class="msg">${L("An older spool of this color waits in the reserve ({0}). Better put that one on {1} and this new one into the reserve.", `<b>${esc(tr(p.older))}</b>`, `<b>${esc(p.slot_id)}</b>`)}</div>` : ""}
     <div class="spoolopts">${refillSwitch(!!ord?.refill)}</div>
     <label class="pricein"><span class="sub">${L("Price (optional)")}</span><input id="newprice" inputmode="decimal" data-money value="${esc(ord?.price != null ? priceStr(ord.price) : lastTyped[pr.line] || "")}" placeholder="${esc(p.lastPrice != null ? L("last {0}", priceStr(p.lastPrice)) : "–")}"> ${esc(CUR())}</label>
     ${ord?.price != null ? `<p class="sub">${L("Price from your order (shipping and credits included).")}</p>` : ""}
@@ -5602,16 +5686,30 @@ function connectLive() {
     if (msg.type === "notices") setBell(msg);
     if (msg.type === "audit") {
       if (msg.last && JSON.stringify(msg.last) !== JSON.stringify(audit.last)) beep(msg.last.kind === "ok");
-      if (msg.last && JSON.stringify(msg.last) !== JSON.stringify(audit.last)) auditAuto = true;
+      // a new scan: a "next slot" still waiting is dropped (the scan decides, the server goes on by itself if it belongs there)
+      if (msg.last && JSON.stringify(msg.last) !== JSON.stringify(audit.last)) { auditAuto = true; clearTimeout(auditNext); }
       audit = msg; drawAudit();
     }
     if (msg.type === "batch") {
       const before = batch?.items?.length ?? 0, after = msg.items?.length ?? 0;
       if (msg.active && msg.dup) beep(false); else if (msg.active && after > before) beep(true);
-      batch = msg; drawBatch(); if (msg.dup) toast(T("batchDup"));
+      const fresh = msg.active && !batch?.active;
+      batch = msg;
+      // started on another device: a preview open here ends (the storage shows the real slots again, the new spools
+      // of a bulk inventory wait in the reserve)
+      if (fresh && SORT.on && (SORT.target || !sortMoved().length)) await sortEnd(false);
+      drawBatch(); if (msg.dup) toast(T("batchDup"));
     }
   };
   es.onerror = () => setReader({ status: "disconnected", detail: T("offline") });
+  // connected again (server restart, update): the stock check may have changed while this page heard nothing
+  es.onopen = async () => {
+    const was = audit.active;
+    try { audit = await api("api/audit"); } catch (e) { return; }
+    if (was && !audit.active && auditReport) auditReport = false;
+    if (was && !audit.active) toast(L("The stock check was ended."));
+    drawAudit();
+  };
 }
 
 $("#logfold").onclick = () => { logOpen = !logOpen; setPref("logOpen", logOpen ? "1" : "0"); foldTo($("#logwrap"), logOpen); };
@@ -6058,6 +6156,8 @@ function drawDelivery() {
       <button class="small" data-dbmove>${T("otherSlot")}</button></div>` : ""}
     ${wait ? `<div class="dbstore"><span class="dbsw">${sw(wait)}</span><span class="grow"><b>${esc(nameOf(wait))}</b>${lines.length > 1 ? ` <span class="sub">${esc(wait.line)}</span>` : ""} → <b class="dbslot">${esc((deliv.reserve && panel.in_cabinet && panel.reserve_id) || panel.slot_id || "–")}</b></span>
       <button class="small" data-dbother>${T("otherSlot")}</button>${panel.in_cabinet && panel.reserve_id && !deliv.reserve ? `<button class="small" data-dbres>${L("To reserve")}</button>` : ""}<button class="small primary" data-dbstore>${T("storeHere")}</button></div>` : ""}
+    ${wait && panel.swap && !deliv.reserve ? `<div class="dbstore dbswap"><span class="grow sub">${L("Storage full: {0} ({1}) goes into the reserve {2}, {3} becomes free.", `<b>${esc(panel.swap.name)}</b>`,
+      esc(Lp(Math.floor(panel.swap.days / 30), "{0} month not used", "{0} months not used")), `<b>${esc(panel.swap.reserve_id)}</b>`, `<b>${esc(panel.swap.slot_id)}</b>`)}</span></div>` : ""}
     <div class="dbbody">
       ${lines.length === 1 ? `<p class="sub dbline">${esc(lines[0])}${done ? "" : " · " + esc(L("price and refill come from the order"))}</p>` : ""}
       <div class="dbgrid">${rows.sort((a, b) => (a.got >= a.want) - (b.got >= b.want)).map((r) => `<div class="dbt${r.got >= r.want ? " ok" : ""}${r === wait ? " wait" : r.id === deliv.last ? " last" : ""}${placed(r) ? " placed" : ""}" title="${esc(r.name)}"${placed(r) ? ` data-dbgo="${esc(placed(r).at(-1))}"` : ""}>
@@ -7087,7 +7187,7 @@ $("#bkha").onchange = () => { const on = $("#bkha").checked; $("#bklock").disabl
 // Restore: pick one of the automatic backups on the Pi (nightly, before updates, before risky actions) or a file
 const bkLabel = (b) => ({ nightly: () => L("Daily backup"), "before-update": () => L("Before the update to {0}", b.detail),
   "before-restore": () => L("Before restoring a backup"), "before-layout-change": () => L("Before changing the storage"),
-  "before-delete": () => L("Before deleting a spool"), "before-audit": () => L("Before the stock check"),
+  "before-delete": () => L("Before deleting a spool"), "before-audit": () => L("Before the stock check"), "before-batch": () => L("Before storing many spools"),
   "before-reset": () => L("Before resetting the storage"), "before-tidy": () => L("Before tidying up") }[b.kind] || (() => L("Automatic backup")))();
 const bkWhen = (t) => { const d = new Date(t); return `${dateShort(t)} · ${fmtTime(d)}`; };
 // after a restore: reload everything; started from the setup wizard, the wizard is done then
@@ -7149,10 +7249,31 @@ $("#bkfile").onchange = async () => {
   } catch (e) { toast(e.message); }
 };
 $("#cabreset").onclick = () => { cabDraft = null; resDraft = null; drawCabEditor(); drawLetEdit(); $("#cabmsg").innerHTML = ""; };
+// what saving the storage does beyond the obvious (the server's dry run): one question that lists it, none when nothing
+async function cabChangeAsk(chk) {
+  const li = [], ren = chk.renamed || [], sep = ", ";
+  if (ren.length && SET().setup_done) li.push(Lp(ren.length, "{0} slot code changes, e.g. {1}. Labels you have printed show the old code: print them again afterwards.",
+    "{0} slot codes change, e.g. {1}. Labels you have printed show the old codes: print them again afterwards.", ren.slice(0, 2).map(([a, b]) => `${tr(a)} → ${tr(b)}`).join(sep)));
+  if ((chk.kept || []).length) li.push(L("These slots kept free for a color go away: {0}", chk.kept.map((x) => `${tr(x.slot)} (${x.what})`).join(sep)));
+  const dups = {};
+  (chk.dups || []).forEach((x) => (dups[x.cab] ||= []).push(`${x.what} (${x.n}×)`));
+  Object.entries(dups).forEach(([cab, w]) => li.push(L("“{0}” then takes one spool per color, but holds several of {1}. Tidying up puts the further ones into the reserve.", cab, w.join(sep))));
+  (chk.mats || []).forEach((x) => li.push(Lp(x.n, "“{1}”: {0} spool is of a material it no longer takes. It stays there until you move it.",
+    "“{1}”: {0} spools are of a material it no longer takes. They stay there until you move them.", x.cab)));
+  if (TIDY && (ren.length || chk.removed)) li.push(L("Tidying up is not finished yet. Its plan still uses the old slots and is discarded."));
+  if (!li.length) return true;
+  return !!await ask(`<ul class="missinglist">${li.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`, { title: L("Apply changes?"), ok: L("Apply") });
+}
 async function applyCabs(quiet) {   // true when the layout was saved; quiet: in the setup wizard, no toast
+  if (cabDraft && !cabDraft.every(cabFilled)) { await cabMissingAsk(); return false; }     // as in the setup wizard
   const b = $("#cabapply"); b.disabled = true; let ok = false;
   try {
-    const res = await api("api/layout", { method: "POST", body: { cabinets: cabEdits(), reserves: resEdits() } });
+    const body = { cabinets: cabEdits(), reserves: resEdits() };
+    const chk = await api("api/layout", { method: "POST", body: { ...body, check: true } });
+    if (chk.ok && !await cabChangeAsk(chk)) { b.disabled = !cabDraft && !resDraft; return false; }
+    const res = chk.ok ? await api("api/layout", { method: "POST", body }) : chk;
+    // a tidy-up plan made before keeps the old slot codes: it goes
+    if (res.ok && TIDY && (res.renamed || res.removed)) { TIDY = null; TIDY_OPEN = TIDY_LIST = false; tidySave(); }
     if (!res.ok) {
       $("#cabmsg").innerHTML = `<div class="msg">${L("<b>Not possible yet:</b> these slots still hold spools and would be removed. Please move or remove these spools first:")}
         <ul>${res.blockers.map((x) => `<li><b>${esc(tr(x.slot))}</b> · ${esc(x.what)}</li>`).join("")}</ul></div>`;
@@ -7325,8 +7446,22 @@ function auditBlocked(sp, to) {
   if (!slot || slot.kind !== "cabinet" || multiSlot(slot)) return null;
   return allSpools().find((x) => x.id !== sp.id && x.product_id === sp.product_id && x.in_cabinet && x.slot_id !== to) || null;
 }
+// the spool PixxelSpool has on that storage slot (booking the found one there swaps the two)
+const auditHolder = (id, to) => (overview?.slots || []).find((x) => x.id === to)?.spools.find((x) => x.in_cabinet && x.id !== id) || null;
+// ... and it was found right there: the slot is taken for real, the other spool goes back to its own slot
+function auditTaken(id, to) {
+  const h = auditHolder(id, to), st = h && audit.seen[h.id];
+  return st && st.kind !== "missing" && st.found_at === to ? h : null;
+}
 function auditMisplaced(sp, at, short) {
-  const twin = auditBlocked(sp, at);
+  const twin = auditBlocked(sp, at), taken = !twin && auditTaken(sp.id, at);
+  if (taken) return short ? `<span class="sub">${L("back to {0}", esc(sp.slot_id ?? "–"))}</span>`
+    : `<div class="msg">${L("{0} belongs on <b>{1}</b> according to PixxelSpool, but is here on <b>{2}</b>.", title(sp), esc(sp.slot_id ?? "–"), esc(at))}
+        ${L("{0} was found on <b>{1}</b> as well, so put this spool back on <b>{2}</b>.", title(taken), esc(at), esc(sp.slot_id ?? "–"))}</div>`;
+  // a storage spool (its color has a second slot in a storage with several spools per color): back to its own slot
+  if (twin && sp.in_cabinet) return short ? `<span class="sub">${L("back to {0}", esc(sp.slot_id ?? "–"))}</span>`
+    : `<div class="msg">${L("{0} belongs on <b>{1}</b> according to PixxelSpool, but is here on <b>{2}</b>.", title(sp), esc(sp.slot_id ?? "–"), esc(at))}
+        ${L("The same filament has another slot on <b>{0}</b>, so it can't be booked here. Put it back on <b>{1}</b>.", esc(twin.slot_id), esc(sp.slot_id ?? "–"))}</div>`;
   if (twin) return short ? `<span class="sub">${L("back to the reserve")}</span>`
     : `<div class="msg">${L("{0} is a reserve spool and belongs in the reserve (<b>{1}</b>). The same filament already has its slot on <b>{2}</b>, so put this spool back in the reserve.", title(sp), esc(sp.slot_id ?? "–"), esc(twin.slot_id))}</div>`;
   return short ? `<button class="small" data-arebook="${sp.id}">${L("Book to {0}", esc(at))}</button>`
@@ -7346,6 +7481,7 @@ function auditSpool(sp, here) {
   return `<li>${sw(sp)}<span class="grow">${title(sp)} <span class="sub">${esc(sp.bambu_no ?? "")}${sp.tray_uid ? "" : " · " + L("no chip")}</span><br>${mark}</span><span class="abtns">${btn}</span></li>`;
 }
 let auditAuto = false;   // set by a scan or a button on the current slot: when the slot is then complete, go on by itself
+let auditNext = null;    // the timer for that
 function drawAudit() {
   const box = $("#auditbox");
   $("#auditstart").hidden = audit.active;
@@ -7366,8 +7502,15 @@ function drawAudit() {
   const hint = open.length ? L("Place {0} from <b>{1}</b> on the reader or tap “Lies here”. If a spool is not there, tap “Missing”.", what, esc(here ?? "–"))
     : exp.length ? (lastSlot ? L("All slots checked.") : L("Slot done, next slot …")) : L("Nothing should be here.");
   const lastHtml = !last ? ""
-    : last.kind === "unknown" ? `<div class="msg">${L("This spool is unknown. Scan it normally once the check is done, then it will be stored.")}</div>`
+    : last.kind === "unknown" ? `<div class="msg">${L("PixxelSpool doesn't know this tag yet. Scan the spool normally once the check is done: PixxelSpool then links the tag to its spool or stores it as a new one.")}</div>`
     : last.kind === "ok" ? `<div class="msg okmsg">✓ ${L("{0} is in the right place.", title(last.spool))}</div>`
+    // on its slot, but booked as taken out or in the AMS: put back here
+    : last.kind === "out" ? `<div class="msg">${last.spool.ams_slot ? L("{0} lies here, but PixxelSpool has it in AMS {1}.", title(last.spool), esc(amsWhere(last.spool)))
+        : L("{0} lies here, but PixxelSpool has it as taken out.", title(last.spool))}
+        <div class="actions"><button class="small" data-aput="${last.spool.id}">${T("ret")}</button></div></div>`
+    // marked as empty by mistake: store it again
+    : last.kind === "empty" ? `<div class="msg">${L("{0} lies here, but is marked as empty.", title(last.spool))}
+        <div class="actions"><button class="small" data-arestore="${last.spool.id}">${T("restore")}</button></div></div>`
     : auditMisplaced(last.spool, last.found_at);
   const done = Object.keys(audit.seen).length;
   const fwd = lastSlot ? `<button class="primary" id="areport">${L("Evaluate")}</button>`
@@ -7390,19 +7533,30 @@ function drawAudit() {
   if (auditAuto && !open.length && exp.length && !lastSlot && (!last || last.kind === "ok")) {
     auditAuto = false;
     const at = audit.idx;
-    setTimeout(async () => { if (audit.active && !auditReport && audit.idx === at) { audit = await api("api/audit/goto", { method: "POST", body: { idx: at + 1 } }); drawAudit(); } }, 900);
+    clearTimeout(auditNext);
+    auditNext = setTimeout(async () => { if (audit.active && !auditReport && audit.idx === at) { audit = await api("api/audit/goto", { method: "POST", body: { idx: at + 1 } }); drawAudit(); } }, 900);
   }
   auditAuto = false;
 }
-function drawAuditReport() {
+// the result so far: what was not found, what lies in the wrong place, how many are right
+function auditResult() {
   const sps = allSpools();
   const skipped = new Set(audit.skipped || []);
-  const visited = new Set(audit.order.slice(0, audit.idx + 1).filter((x) => !skipped.has(x)));
+  // checked: every slot left behind on the way (also after going back), the furthest one once the end is reached or
+  // something was found or confirmed there
+  const far = Math.max(audit.reached ?? 0, audit.idx), front = audit.order[far];
+  const touched = far >= audit.order.length - 1 || Object.entries(audit.seen).some(([id, st]) =>
+    st.found_at === front || (st.kind === "missing" && sps.some((x) => x.id === +id && x.slot_id === front)));
+  const upto = far + (touched ? 1 : 0), visited = new Set(audit.order.slice(0, upto).filter((x) => !skipped.has(x)));
   // not found: marked "Missing", or not seen on a slot that was checked (not skipped)
   const missing = sps.filter((x) => !x.ams_slot && (audit.seen[x.id]?.kind === "missing" || (visited.has(x.slot_id) && !auditOut(x) && !audit.seen[x.id])));
   const mis = sps.filter((x) => audit.seen[x.id]?.kind === "misplaced" && audit.seen[x.id].found_at !== x.slot_id);
   const ok = sps.filter((x) => audit.seen[x.id] && audit.seen[x.id].kind !== "missing" && !mis.includes(x)).length;
   const unchecked = [...skipped].filter((sl) => sps.some((x) => x.slot_id === sl && !x.ams_slot && !auditOut(x) && !audit.seen[x.id])).length;
+  return { missing, mis, ok, unchecked, upto };
+}
+function drawAuditReport() {
+  const { missing, mis, ok, unchecked, upto } = auditResult();
   $("#auditbox").innerHTML = `<div class="auditnow">
     <div class="auditsum">
       <span class="${ok ? "ok" : ""}"><b>${ok}</b>${L("correct")}</span>
@@ -7410,12 +7564,14 @@ function drawAuditReport() {
       <span class="${missing.length ? "bad" : ""}"><b>${missing.length}</b>${L("not found")}</span>
       ${unchecked ? `<span><b>${unchecked}</b>${L("skipped")}</span>` : ""}
       ${audit.unknown ? `<span><b>${audit.unknown}</b>${L("unknown tags")}</span>` : ""}</div>
-    ${audit.idx < audit.order.length - 1 ? `<p class="sub">${L("Checked up to slot {0} ({1} of {2}).", esc(audit.order[audit.idx]), audit.idx + 1, audit.order.length)}</p>` : ""}
+    ${upto && upto < audit.order.length ? `<p class="sub">${L("Checked up to slot {0} ({1} of {2}).", esc(audit.order[upto - 1]), upto, audit.order.length)}</p>` : ""}
     ${mis.length ? `<h4>${L("In the wrong place")}</h4><ul class="shop">${mis.map((sp) => `<li>${sw(sp)}<span class="grow">${title(sp)}<br><span class="sub">${L("belongs on {0} · lies on {1}", `<b>${esc(sp.slot_id)}</b>`, `<b>${esc(audit.seen[sp.id].found_at)}</b>`)}</span></span>
       ${auditMisplaced(sp, audit.seen[sp.id].found_at, true)}</li>`).join("")}</ul>` : ""}
     ${missing.length ? `<h4>${L("Not found")}</h4><ul class="shop">${missing.map((sp) => `<li>${sw(sp)}<span class="grow">${title(sp)}<br><span class="sub">${L("should be on {0}", `<b>${esc(sp.slot_id)}</b>`)}</span></span>
-      <button class="small" data-aok="${sp.id}" data-at="${esc(sp.slot_id)}">${L("Found it")}</button>
-      <button class="small danger" data-aempty="${sp.id}">${L("Mark as empty")}</button></li>`).join("")}</ul>` : ""}
+      <span class="abtns"><button class="small" data-aok="${sp.id}" data-at="${esc(sp.slot_id)}">${L("Found it")}</button>
+      <button class="small" data-aelse="${sp.id}" title="${esc(L("It lies on another slot: tap that slot in the storage."))}">${L("Elsewhere …")}</button>
+      <button class="small danger" data-aempty="${sp.id}">${L("Mark as empty")}</button>
+      <button class="small danger" data-adel="${sp.id}" title="${esc(L("Lost or given away: the counter of empty spools stays as it is."))}">${L("Delete")}</button></span></li>`).join("")}</ul>` : ""}
     ${!mis.length && !missing.length ? `<p>${L("Everything matches.")} 👍</p>` : ""}
     <div class="actions"><button id="aback">${L("Continue checking")}</button><button class="primary" id="astop">${L("Finish check")}</button></div></div>`;
   bindAudit();
@@ -7428,23 +7584,75 @@ function bindAudit() {
   q("#askip", async () => { audit = await api("api/audit/goto", { method: "POST", body: { idx: audit.idx + 1, skip: true } }); drawAudit(); });
   q("#areport", () => { auditReport = true; drawAudit(); });
   q("#aback", () => { auditReport = false; drawAudit(); });
-  q("#astop", async () => { auditReport = false; audit = await api("api/audit/stop", { method: "POST" }); drawAudit(); });
+  q("#astop", async () => {
+    // the progress and the open findings are gone afterwards: ask first
+    const r = auditReport ? auditResult() : null, open = r ? r.missing.length + r.mis.length : 0, n = Object.keys(audit.seen).length;
+    if (r ? open && !(await ask(Lp(open, "{0} spool was not found or is in the wrong place. PixxelSpool keeps it as it is.", "{0} spools were not found or are in the wrong place. PixxelSpool keeps them as they are."),
+      { title: L("Finish check?"), ok: L("Finish check"), cancel: L("Back") }))
+      : n && !(await ask(Lp(n, "{0} spool is checked already. The result is dropped.", "{0} spools are checked already. The result is dropped."),
+        { title: L("Cancel stock check?"), ok: L("Discard"), cancel: L("Continue checking"), danger: true }))) return;
+    auditReport = false; audit = await api("api/audit/stop", { method: "POST" }); drawAudit();
+  });
   q("[data-aok]", async (b) => { auditAuto = !auditReport; audit = await api("api/audit/confirm", { method: "POST", body: { spool_id: +b.dataset.aok, found_at: b.dataset.at } }); drawAudit(); });
   q("[data-amiss]", async (b) => { auditAuto = true; audit = await api("api/audit/confirm", { method: "POST", body: { spool_id: +b.dataset.amiss, missing: true } }); drawAudit(); });
   q("[data-aundo]", async (b) => { audit = await api("api/audit/confirm", { method: "POST", body: { spool_id: +b.dataset.aundo, undo: true } }); drawAudit(); });
   q("[data-arebook]", async (b) => {
-    const id = +b.dataset.arebook, to = audit.seen[id]?.found_at;
+    const id = +b.dataset.arebook, to = audit.seen[id]?.found_at, sp = allSpools().find((x) => x.id === id);
     // the slot may still belong to another spool (e.g. one that is in the AMS right now): then both swap places
-    const holder = (overview?.slots || []).find((x) => x.id === to)?.spools.find((x) => x.in_cabinet && x.id !== id);
+    const holder = auditHolder(id, to), hs = holder && audit.seen[holder.id];
+    if (auditTaken(id, to)) return drawAudit();     // found there meanwhile: the message says what to do
+    // not found there: it would be booked onto this spool's place unseen, so ask, and it stays "not found"
+    const lost = holder && !holder.ams_slot && !auditOut(holder) && (!hs || hs.kind === "missing");
+    if (lost && !(await ask(L("{0} is booked on {1}, but was not found there. Swap the two? {0} is then booked on {2} and stays on the list of spools not found.",
+      `${holder.line} ${cname(holder)}`, to, sp?.slot_id ?? "–"), { title: L("Place is taken"), ok: L("Swap") }))) return;
+    // a slot locked for another filament: ask to unlock it (as moving by hand does) instead of failing
+    if (sp && await lockOk(to, sp, holder) === null) return;
+    if (sp && holder && sp.slot_id && await lockOk(sp.slot_id, holder, sp.in_cabinet && holder.in_cabinet ? sp : null) === null) return;
     try {
       let msg = L("Booked to {0}", to);
       if (holder) {
         const r = await api(`api/spools/${id}/swapwith`, { method: "POST", body: { other: holder.id } });
         msg = L("Booked to {0}. {1} now belongs on {2}.", to, `${r.other.line} ${cname(r.other)}`, r.other.slot_id);
+        if (lost) await api("api/audit/confirm", { method: "POST", body: { spool_id: holder.id, missing: true } });
       } else await api(`api/spools/${id}/move`, { method: "POST", body: { slot_id: to } });
       await api("api/audit/confirm", { method: "POST", body: { spool_id: id, found_at: to } });
       toast(msg); await refresh(); audit = await api("api/audit"); drawAudit();
     } catch (e) { toast(e.message || String(e)); }
+  });
+  q("[data-aput]", async (b) => {
+    const id = +b.dataset.aput;
+    try {
+      const sp = await api(`api/spools/${id}/return`, { method: "POST" });
+      auditAuto = true; await refresh();
+      audit = await api("api/audit/confirm", { method: "POST", body: { spool_id: id, found_at: sp.slot_id } }); drawAudit();
+    } catch (e) { toast(e.message || String(e)); }
+  });
+  q("[data-arestore]", async (b) => {
+    const id = +b.dataset.arestore, at = audit.last?.found_at, sl = slotById(at);
+    try {
+      // into the reserve where it lies, else PixxelSpool gives it a slot (as "Store again" does)
+      const sp = sl && sl.kind !== "cabinet" ? await api(`api/spools/${id}/move`, { method: "POST", body: { slot_id: at } })
+        : await api(`api/spools/${id}/return`, { method: "POST" });
+      toast(L("Booked to {0}", sp.slot_id)); await refresh();
+      audit = await api("api/audit/confirm", { method: "POST", body: { spool_id: id, found_at: sp.slot_id } }); drawAudit();
+    } catch (e) { toast(e.message || String(e)); }
+  });
+  // not found where it should be, but on a slot the walk never comes to (a free one): pick that slot in the storage
+  q("[data-aelse]", (b) => {
+    const sp = allSpools().find((x) => x.id === +b.dataset.aelse); if (!sp) return;
+    pick = { label: L("Tap the slot where {0} lies", `${sp.line} ${cname(sp)}`), product: sp, onPick: async (slot, force) => {
+      await api(`api/spools/${sp.id}/move`, { method: "POST", body: { slot_id: slot, manual: true, force: !!force } });
+      audit = await api("api/audit/confirm", { method: "POST", body: { spool_id: sp.id, found_at: slot } });
+      toast(L("Booked to {0}", slot)); await refresh(); openOpt("audittool"); drawAudit(); } };
+    showView("storage"); markPick();
+  });
+  // gone for good (lost, given away): delete it, the counter of empty spools stays
+  q("[data-adel]", async (b) => {
+    const sp = allSpools().find((x) => x.id === +b.dataset.adel); if (!sp) return;
+    if (!await askConfirm(esc(L("Delete {0} permanently?", `${sp.line} ${cname(sp)}`)) +
+      `<span class="dlgnote">${esc(L("Meant for spools added by mistake or given away. Unlike “Empty”, the counter of empty spools does not change and the spool disappears from storage and statistics. A backup is made first."))}</span>`,
+      { ok: L("Delete"), danger: true, html: true, title: L("Delete spool") })) return;
+    try { await api(`api/spools/${sp.id}`, { method: "DELETE" }); await refresh(); drawAudit(); toast(L("Spool deleted")); } catch (e) { toast(e.message || String(e)); }
   });
   q("[data-aempty]", async (b) => {
     const sp0 = allSpools().find((x) => x.id === +b.dataset.aempty);
@@ -7452,7 +7660,20 @@ function bindAudit() {
     try { await api(`api/spools/${b.dataset.aempty}/empty`, { method: "POST" }); await refresh(); drawAudit(); } catch (e) { toast(e.message || String(e)); }
   });
 }
-$("#auditstart").onclick = async () => { auditReport = false; audit = await api("api/audit/start", { method: "POST" }); drawAudit(); };
+$("#auditstart").onclick = async () => {
+  // in the middle of tidying up, the scans would go to the check instead: first finish that (as for the bulk inventory)
+  if (TIDY) { toast(L("First put away the spools of the last tidy-up.")); return tidyOpen(); }
+  if (SORT.on) { if (!SORT.target && sortMoved().length) return toast(L("Apply or discard your changes first.")); await sortEnd(false); }
+  // the stock check ends a running bulk inventory: its scanned spools would be lost, so ask (as "Cancel" there does)
+  const n = batch.active ? batch.items.length : 0;
+  if (n && !(await ask(Lp(n, "{0} scanned spool is not stored yet. It is dropped.", "{0} scanned spools are not stored yet. They are dropped."),
+    { title: L("Cancel bulk inventory?"), ok: L("Discard"), cancel: L("Keep scanning"), danger: true }))) return;
+  auditReport = false;
+  // already running (started on another page): the page joins it instead
+  try { audit = await api("api/audit/start", { method: "POST", body: { drop_batch: n > 0 } }); }
+  catch (e) { toast(e.message); audit = await api("api/audit").catch(() => audit); }
+  drawAudit();
+};
 api("api/audit").then((a) => { audit = a; drawAudit(); }).catch(() => {});
 
 // ------------------------------------------------------------ color from photo

@@ -382,8 +382,9 @@ def lang(accept: str = "") -> str:
     return "en"
 
 
-def clean_cabinets(raw) -> list:
-    """Validate the cabinet layout coming from the UI. Raises ValueError with a user-facing message."""
+def clean_cabinets(raw, taken=()) -> list:
+    """Validate the cabinet layout coming from the UI. Raises ValueError with a user-facing message.
+    taken: keys in use until now – a new storage never gets one of them (a removed one's spools, locks, sensor)."""
     if not isinstance(raw, list) or not raw:
         raise ValueError("There must be at least one storage unit")
     if len(raw) > 12:
@@ -392,6 +393,8 @@ def clean_cabinets(raw) -> list:
     for c in raw:
         if not isinstance(c, dict):
             raise ValueError("Invalid storage data")
+        if _clamp(c.get("rows"), 1, 26, 0) == 0 or _clamp(c.get("per_row"), 1, 40, 0) == 0:   # no shape chosen yet
+            raise ValueError("Choose whether it is a cabinet, a rod or boxes")
         code = str(c.get("code") or "").strip().upper()
         if not re.fullmatch(r"[A-ZÄÖ]{1,3}", code):
             raise ValueError(f"Code “{code or '–'}”: please use 1–3 letters (e.g. L, R, KE)")
@@ -399,7 +402,7 @@ def clean_cabinets(raw) -> list:
             raise ValueError(f"Code “{code}” is used for the reserves, please choose another one")
         key = str(c.get("key") or "").strip()
         if not re.fullmatch(r"[\w-]{1,24}", key) or key in keys:
-            key = "K" + str(max([int(k[1:]) for k in keys if re.fullmatch(r"K\d+", k)] + [2]) + 1)
+            key = "K" + str(max([int(k[1:]) for k in keys | set(taken) if re.fullmatch(r"K\d+", k)] + [2]) + 1)
         keys.add(key)
         name = _clean_text(c.get("name"), code)
         rows, per_row = _clamp(c.get("rows"), 1, 26, 5), _clamp(c.get("per_row"), 1, 40, 5)
@@ -531,7 +534,7 @@ def clean_containers(raw) -> list:
     return out
 
 
-def clean_reserves(raw, cabs: list) -> list:
+def clean_reserves(raw, cabs: list, taken=()) -> list:
     """#174/beta.18: validate the reserves. A reserve belongs to a storage ("cab") or stands on its own. Its slot codes
     are Ü-<code><n> (RE-… in English and Spanish), so the codes only have to differ among the reserves. Raises ValueError with a user-facing message."""
     if raw is None:
@@ -547,7 +550,7 @@ def clean_reserves(raw, cabs: list) -> list:
             raise ValueError(f"Code “{code or '–'}”: please use 1–3 letters (e.g. L, R, KE)")
         key = str(c.get("key") or "").strip()
         if not re.fullmatch(r"U\d+", key) or key in keys:
-            key = "U" + str(max([int(k[1:]) for k in keys if re.fullmatch(r"U\d+", k)] + [0]) + 1)
+            key = "U" + str(max([int(k[1:]) for k in keys | set(taken) if re.fullmatch(r"U\d+", k)] + [0]) + 1)
         keys.add(key)
         out.append({"key": key, "code": code, "name": _clean_text(c.get("name"), code),
                     "areas": _clamp(c.get("areas"), 1, 99, 1), "dry": bool(c.get("dry")), "mats": _mats(c.get("mats")),

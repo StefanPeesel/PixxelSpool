@@ -438,6 +438,7 @@ def broadcast(msg: dict) -> None:
 
 _batch: dict = {"active": False, "tags": [], "items": []}
 _BATCH_FILE = db.DATA_DIR / "batch.json"     # the spools scanned so far, so a restart does not lose them
+_batch_lock = threading.Lock()      # a scan and storing the list never at the same time
 
 
 def _batch_save() -> None:
@@ -468,7 +469,7 @@ def _batch_load() -> None:
     if not (isinstance(data, dict) and data.get("active")):
         return
     with db.session() as conn:      # read again: the storage may have changed since
-        items = [logic.batch_preview(conn, t) for t in tags]
+        items = [logic.batch_preview(conn, t, tags[:i]) for i, t in enumerate(tags)]
     _batch.update(active=True, tags=tags, items=items)
 _ha = None
 _printers: dict = {}      # printer id -> bambu.BambuThread (one connection per printer)
@@ -500,27 +501,111 @@ def _pname(pid: str) -> str:
     return bambu.name_of(pid) if _multi() else ""
 
 
-_audit: dict = {"active": False, "order": [], "idx": 0, "seen": {}, "unknown": 0, "last": None, "skipped": []}
+# reached: the furthest slot gone to (going back does not make the slots after it unchecked); uids: the unknown tags
+_audit: dict = {"active": False, "order": [], "idx": 0, "reached": 0, "seen": {}, "unknown": 0, "last": None, "skipped": [], "uids": []}
+_AUDIT_KEYS = ("active", "order", "idx", "reached", "seen", "unknown", "last", "skipped")
 
 
 def _audit_state() -> dict:
-    return {k: _audit[k] for k in ("active", "order", "idx", "seen", "unknown", "last", "skipped")}
+    return {k: _audit[k] for k in _AUDIT_KEYS}
+
+
+_AUDIT_FILE = db.DATA_DIR / "audit.json"     # the stock check so far, so a restart does not lose it
+
+
+def _audit_changed() -> None:
+    """Keep the stock check on disk and tell every open page."""
+    try:
+        if _audit["active"]:
+            tmp = _AUDIT_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(_audit, ensure_ascii=False, default=str), encoding="utf-8")
+            tmp.replace(_AUDIT_FILE)
+        elif _AUDIT_FILE.exists():
+            _AUDIT_FILE.unlink()
+    except OSError as e:
+        logging.getLogger("audit").warning("Stock check not saved: %s", e)
+    broadcast({"type": "audit", **_audit_state()})
+
+
+def _audit_load() -> None:
+    try:
+        data = json.loads(_AUDIT_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(data, dict) and data.get("active") and isinstance(data.get("order"), list):
+        _audit_fresh(True, data["order"])
+        _audit.update({k: data[k] for k in ("idx", "reached", "seen", "unknown", "skipped", "uids") if k in data})
+
+
+def _audit_fresh(active: bool = False, order: list = ()) -> None:
+    _audit.update(active=active, order=list(order), idx=0, reached=0, seen={}, unknown=0, last=None, skipped=[], uids=[])
+
+
+def _audit_link(conn: sqlite3.Connection, tag: dict, here: Optional[str]):
+    """A tag PixxelSpool doesn't know yet: an unscanned spool of its color is expected on this slot? Then it is that
+    one, the tag is linked to it (as a normal scan would do, only with the right spool)."""
+    if tag.get("plain") or not here or not tag.get("variant_id"):
+        return None
+    m = (conn.execute("SELECT product_id FROM tag_map WHERE variant_id = ?", (tag["variant_id"],)).fetchone()
+         or conn.execute("SELECT id AS product_id FROM products WHERE variant_id = ?", (tag["variant_id"],)).fetchone())
+    seed = m and conn.execute("SELECT id FROM spools WHERE product_id = ? AND slot_id = ? AND tray_uid IS NULL "
+                              "AND status != 'empty' AND ams_slot IS NULL ORDER BY is_refill, id LIMIT 1",
+                              (m["product_id"], here)).fetchone()
+    if not seed:
+        return None
+    logic._apply_tag(conn, seed["id"], tag)
+    logic.log(conn, seed["id"], "linked", f"Tag {tag['tray_uid'][:8]}")
+    return conn.execute(logic.SPOOL_SELECT + " WHERE s.id = ?", (seed["id"],)).fetchone()
+
+
+def _audit_rename(rename: dict) -> None:
+    """Slot codes changed while a stock check runs: its slots and findings move along."""
+    if not (_audit["active"] and rename):
+        return
+    _audit["order"] = [rename.get(x, x) for x in _audit["order"]]
+    _audit["skipped"] = [rename.get(x, x) for x in _audit["skipped"]]
+    for st in _audit["seen"].values():
+        st["found_at"] = rename.get(st.get("found_at"), st.get("found_at"))
+    _audit["last"] = None
+    _audit_changed()
+
+
+def _audit_done(conn: sqlite3.Connection, slot: Optional[str]) -> bool:
+    """Every spool expected on this slot (not in the AMS, not taken out) is checked already."""
+    ids = [r["id"] for r in conn.execute("SELECT id FROM spools WHERE slot_id = ? AND status = 'stored' AND ams_slot IS NULL",
+                                         (slot,))]
+    return bool(ids) and all(str(i) in _audit["seen"] for i in ids)
 
 
 def _audit_scan(tag: dict) -> None:
-    with db.session() as conn:
-        r = conn.execute(logic.SPOOL_SELECT + " WHERE s.tray_uid = ? AND s.status != 'empty'",
-                         (tag.get("tray_uid"),)).fetchone()
     here = _audit["order"][_audit["idx"]] if _audit["order"] else None
+    with db.session() as conn:
+        r = conn.execute(logic.SPOOL_SELECT + " WHERE s.tray_uid = ?", (tag.get("tray_uid"),)).fetchone()
+        linked = r is None and _audit_link(conn, tag, here)
+        r = r or linked
+        nxt = _audit["idx"] + 1
+        if (r is not None and r["slot_id"] != here and nxt < len(_audit["order"]) and _audit["order"][nxt] == r["slot_id"]
+                and _audit_done(conn, here)):
+            # this slot is complete and the spool belongs on the next one: the walk was on its way there already
+            _audit["idx"], _audit["reached"] = nxt, max(_audit["reached"], nxt)
+            here = r["slot_id"]
+    if linked:
+        broadcast({"type": "changed"})
     if r is None:
-        _audit["unknown"] += 1
+        if tag.get("tray_uid") not in _audit["uids"]:       # the same tag twice is still one unknown spool
+            _audit["uids"].append(tag.get("tray_uid"))
+        _audit["unknown"] = len(_audit["uids"])
         _audit["last"] = {"kind": "unknown"}
+    elif r["status"] == "empty":        # marked as empty, but here it is: the page offers to store it again
+        _audit["last"] = {"kind": "empty", "spool": dict(r), "found_at": here}
     else:
         sp = dict(r)
         kind = "ok" if sp["slot_id"] == here else "misplaced"
         _audit["seen"][str(sp["id"])] = {"kind": kind, "found_at": here}
-        _audit["last"] = {"kind": kind, "spool": sp, "found_at": here}
-    broadcast({"type": "audit", **_audit_state()})
+        # on its slot, but taken out or in the AMS according to PixxelSpool: the page offers "Put back"
+        out = kind == "ok" and (sp["status"] == "in_use" or sp["ams_slot"])
+        _audit["last"] = {"kind": "out" if out else kind, "spool": sp, "found_at": here}
+    _audit_changed()
 
 
 _reader_test = {"until": 0.0}
@@ -559,21 +644,23 @@ def on_tag(tag: dict) -> None:
         # read test (options / setup): only show the result, do not touch the stock
         broadcast({"type": "testscan", "tag": tag})
         return
-    if _audit["active"]:
+    if _audit["active"] and not (tag.get("plain") and _t.time() < _link_next["until"]):   # a sticker being linked goes on
         _audit_scan(tag)
         return
     if tag.get("plain"):
         _plain_scan(tag)
         return
     if _batch["active"]:
-        if any(t["tray_uid"] == tag["tray_uid"] for t in _batch["tags"]):
-            broadcast({"type": "batch", "dup": True, **_batch_state()})
-            return
-        with db.session() as conn:
-            preview = logic.batch_preview(conn, tag)
-        _batch_set(tags=_batch["tags"] + [tag], items=_batch["items"] + [preview])
-        return
-    with db.session() as conn:
+        with _batch_lock:       # while the list is being stored, a scan waits and then counts as a scan of its own
+            if _batch["active"]:
+                if any(t["tray_uid"] == tag["tray_uid"] for t in _batch["tags"]):
+                    broadcast({"type": "batch", "dup": True, **_batch_state()})
+                    return
+                with db.session() as conn:
+                    preview = logic.batch_preview(conn, tag, _batch["tags"])
+                _batch_set(tags=_batch["tags"] + [tag], items=_batch["items"] + [preview])
+                return
+    with db.session(write=True) as conn:
         result = logic.handle_scan(conn, tag, ask_order=True)
     _last_scan = result
     broadcast({"type": "scan", "result": result})
@@ -617,6 +704,7 @@ async def startup() -> None:
     _watch.start()
     wireless_reader.start_watch()
     _batch_load()
+    _audit_load()
     if host.KIND == "pi":
         threading.Thread(target=_confirm_update, daemon=True, name="update-guard").start()
     from . import power
@@ -785,6 +873,18 @@ async def inventory_error(_: Request, exc: logic.InventoryError):
 async def bad_request(request: Request, exc: Exception):
     _api_log.warning("Bad request %s %s: %r", request.method, request.url.path, exc, exc_info=exc)
     return JSONResponse({"error": str(logic.InventoryError("Invalid request"))}, status_code=400)   # (InventoryError: so i18n.py finds the text)
+
+
+# two screens (or the AMS and a screen) changing the same thing at once: the database turned the later change down
+# (slot taken, spool or color deleted in the meantime, database busy): a clear 409 instead of an "Internal Server Error"
+@app.exception_handler(sqlite3.IntegrityError)
+@app.exception_handler(sqlite3.OperationalError)
+async def changed_meanwhile(request: Request, exc: Exception):
+    if isinstance(exc, sqlite3.OperationalError) and not any(w in str(exc) for w in ("locked", "busy")):
+        _api_log.error("Database error %s %s: %r", request.method, request.url.path, exc, exc_info=exc)
+        return JSONResponse({"error": "Internal Server Error"}, status_code=500)
+    _api_log.warning("Conflict %s %s: %r", request.method, request.url.path, exc, exc_info=exc)
+    return JSONResponse({"error": str(logic.InventoryError("Changed elsewhere at the same time. Please try again."))}, status_code=409)
 
 
 # donation pages for the app (Options › About and the one-time note). Empty = no button.
@@ -2008,11 +2108,13 @@ def reorg(mode: str = "zones"):
 
 @app.get("/api/tidy")
 def tidy(cab: str = "", keep: int = 0, reserve: int = 0, by: str = "", groups: str = "", gap: int = 0,
-         rows: str = "", hue: str = "", pin: str = "", hold: str = "", orders: int = 0, gaps: int = 0, only: str = ""):
+         rows: str = "", hue: str = "", pin: str = "", hold: str = "", orders: int = 0, gaps: int = 0, only: str = "",
+         prefer: str = "", asis: int = 0):
     """by: "line", "color" or "mix" (colors with the materials mixed); groups: looks as blocks of their own (comma list); rows/hue: "" = the storage's settings;
     pin: JSON {spool id: slot} moved by hand in the preview; hold: spool ids that stay (comma list);
     gaps: only the spools waiting in the reserve go to free slots, the storage stays as it is (bulk inventory; only: just
-    these spool ids, comma list)."""
+    these spool ids, comma list); prefer: spool ids whose colors come in from the reserve first (scanned now, comma list);
+    asis: each storage in the way it is ordered now (by, groups and gap only count when equal)."""
     try:
         pins = {int(k): str(v) for k, v in (json.loads(pin) if pin else {}).items()}
     except (ValueError, AttributeError):
@@ -2020,7 +2122,8 @@ def tidy(cab: str = "", keep: int = 0, reserve: int = 0, by: str = "", groups: s
     how = {"by": by or "line", "groups": [g for g in groups.split(",") if g in logic.TIDY_GROUPS], "gap": max(0, min(9, gap)),
            "rows": None if rows == "" else rows == "1", "hue": None if hue == "" else hue == "1", "pin": pins,
            "hold": [int(x) for x in hold.split(",") if x.strip().isdigit()], "orders": bool(orders),
-           "only": [int(x) for x in only.split(",") if x.strip().isdigit()]}
+           "only": [int(x) for x in only.split(",") if x.strip().isdigit()],
+           "prefer": [int(x) for x in prefer.split(",") if x.strip().isdigit()], "asis": bool(asis)}
     with db.session() as conn:
         return logic.gaps_plan(conn, how) if gaps else logic.tidy_plan(conn, cab, bool(keep), bool(reserve), how)
 
@@ -2128,7 +2231,7 @@ def _order_arg(payload: dict) -> Optional[str]:
 
 @app.post("/api/spools")
 def store(payload: dict = Body(...)):
-    with db.session() as conn:
+    with db.session(write=True) as conn:
         if payload.get("link"):      # not from the open order: it is the unscanned spool of this color already in storage
             r = logic.handle_scan(conn, _client_tag(payload["tag"]))
             if r["kind"] == "linked":
@@ -2147,8 +2250,11 @@ def store(payload: dict = Body(...)):
             price = o["price"]
         sw = payload.get("swap")   # storage full: a rarely used color goes into the reserve first, its slot is free
         if isinstance(sw, dict) and sw.get("spool_id") and sw.get("slot_id") == payload.get("slot_id"):
-            row = conn.execute("SELECT slot_id FROM spools WHERE id = ? AND in_cabinet = 1", (int(sw["spool_id"]),)).fetchone()
+            row = conn.execute("SELECT slot_id, status, ams_slot FROM spools WHERE id = ? AND in_cabinet = 1", (int(sw["spool_id"]),)).fetchone()
             if row and row["slot_id"] == payload["slot_id"]:
+                # taken out or locked since the suggestion (as rare_swap): it is not moved behind the user's back
+                if row["status"] != "stored" or row["ams_slot"] is not None or payload["slot_id"] in db.slot_locks(conn):
+                    raise logic.InventoryError("The suggestion is out of date. Please scan the spool again.")
                 logic.rare_out(conn, int(sw["spool_id"]), str(sw["reserve_id"]))
         s = logic.store_new(conn, _client_tag(payload["tag"]), int(payload["product_id"]),
                             payload["slot_id"], bool(payload.get("is_refill")), price,
@@ -2158,7 +2264,7 @@ def store(payload: dict = Body(...)):
 
 
 def _action(fn, spool_id: int, *args):
-    with db.session() as conn:
+    with db.session(write=True) as conn:
         res = fn(conn, spool_id, *args)
     broadcast({"type": "changed"})
     return res
@@ -2192,9 +2298,26 @@ def delete_spool(spool_id: int):
     return {"ok": True}
 
 
+def _unlock_arg(payload: dict) -> list:
+    """{"unlock": [slot ids]}: locks lifted in the same go as the move, so they stay when the move fails."""
+    u = payload.get("unlock")
+    if u is None:
+        return []
+    if not isinstance(u, list) or len(u) > 20:
+        raise logic.InventoryError("Invalid request")
+    return [str(x) for x in u]
+
+
 @app.post("/api/spools/{spool_id}/move")
 def move(spool_id: int, payload: dict = Body(...)):
-    return _action(logic.move, spool_id, payload["slot_id"], bool(payload.get("manual")), bool(payload.get("force")))
+    un = _unlock_arg(payload)
+    if not un:
+        return _action(logic.move, spool_id, payload["slot_id"], bool(payload.get("manual")), bool(payload.get("force")))
+    with db.session(write=True) as conn:
+        logic.lock_slots(conn, un, None)
+        res = logic.move(conn, spool_id, payload["slot_id"], bool(payload.get("manual")), bool(payload.get("force")))
+    broadcast({"type": "changed"})
+    return res
 
 
 @app.post("/api/slots/lock")
@@ -2247,21 +2370,27 @@ def batch_cancel():
 def batch_remove(payload: dict = Body(...)):
     """Take one scanned spool off the list again (tray_uid)."""
     uid = str((payload or {}).get("uid") or "")
-    keep = [i for i, t in enumerate(_batch["tags"]) if t.get("tray_uid") != uid]
-    _batch_set(tags=[_batch["tags"][i] for i in keep], items=[_batch["items"][i] for i in keep])
+    with _batch_lock:
+        tags = [t for t in _batch["tags"] if t.get("tray_uid") != uid]
+        with db.session() as conn:      # the ones after it may read differently now (a further spool of its color)
+            items = [logic.batch_preview(conn, t, tags[:i]) for i, t in enumerate(tags)]
+        _batch_set(tags=tags, items=items)
     return _batch_state()
 
 
 @app.post("/api/batch/finish")
 def batch_finish(payload: dict = Body(default={})):
     """Store the scanned spools. reserve: the new ones go to the reserve first, to be put in their slots from there
-    (falls back to free slots when there is no reserve; "reserve" in the answer says which)."""
+    (falls back to free slots when there is no reserve; "reserve" in the answer says which). restore: tray uids of
+    spools marked as empty that are stored again."""
     reserve = bool((payload or {}).get("reserve"))
-    db.backup("before-audit")
-    with db.session() as conn:
-        reserve = reserve and logic.has_reserve(conn)
-        result = logic.batch_commit(conn, _batch["tags"], reserve, bool((payload or {}).get("from_order")))
-    _batch_set(active=False, tags=[], items=[])
+    restore = tuple(u for u in (payload or {}).get("restore") or [] if isinstance(u, str))
+    db.backup("before-batch")
+    with _batch_lock:       # a scan meanwhile waits, then counts as a scan of its own (not dropped with the list)
+        with db.session() as conn:
+            reserve = reserve and logic.has_reserve(conn)
+            result = logic.batch_commit(conn, _batch["tags"], reserve, bool((payload or {}).get("from_order")), restore)
+        _batch_set(active=False, tags=[], items=[])
     broadcast({"type": "changed"})
     return {"items": result, "reserve": reserve}
 
@@ -2459,13 +2588,23 @@ def audit_get():
 
 
 @app.post("/api/audit/start")
-def audit_start():
+def audit_start(payload: dict = Body(default={})):
+    """Start the stock check. A running check is never started over (another page joins it), and spools scanned for
+    the bulk inventory are only dropped with drop_batch=true (the page asks first)."""
+    if _audit["active"]:
+        raise logic.InventoryError("A stock check is running. Finish or cancel it first.")
+    if _batch["active"] and _batch["tags"] and not (payload or {}).get("drop_batch"):
+        raise logic.InventoryError("A bulk inventory is running. Finish or cancel it first.")
     with db.session() as conn:
-        rows = conn.execute("SELECT DISTINCT s.slot_id FROM spools s JOIN slots sl ON sl.id = s.slot_id "
-                            "WHERE s.status != 'empty' ORDER BY sl.kind, sl.cabinet, sl.row, sl.pos").fetchall()
+        rows = conn.execute("SELECT DISTINCT s.slot_id, sl.kind, sl.cabinet, sl.row, sl.pos FROM spools s "
+                            "JOIN slots sl ON sl.id = s.slot_id WHERE s.status != 'empty'").fetchall()
+    # the storages, then the reserves, each in the order of the settings (as the storage page shows them)
+    rank = {c["key"]: i for i, c in enumerate(db.cabinets() + db.reserves())}
+    rows = sorted(rows, key=lambda r: (r["kind"] != "cabinet", rank.get(r["cabinet"], len(rank)), r["cabinet"], r["row"], r["pos"]))
     _batch_set(active=False, tags=[], items=[])     # the bulk inventory bar must go away on every screen
-    _audit.update(active=True, order=[r[0] for r in rows], idx=0, seen={}, unknown=0, last=None, skipped=[])
-    broadcast({"type": "audit", **_audit_state()})
+    db.backup("before-audit")       # what the check books, swaps or empties can be undone as a whole
+    _audit_fresh(True, [r[0] for r in rows])
+    _audit_changed()
     return _audit_state()
 
 
@@ -2478,28 +2617,40 @@ def audit_goto(payload: dict = Body(...)):
     elif not payload.get("skip") and cur in _audit["skipped"] and int(payload.get("idx", 0)) > _audit["idx"]:
         _audit["skipped"].remove(cur)
     _audit["idx"] = max(0, min(int(payload.get("idx", 0)), max(len(_audit["order"]) - 1, 0)))
+    _audit["reached"] = max(_audit.get("reached", 0), _audit["idx"])
     _audit["last"] = None
-    broadcast({"type": "audit", **_audit_state()})
+    _audit_changed()
     return _audit_state()
 
 
 @app.post("/api/audit/confirm")
 def audit_confirm(payload: dict = Body(...)):
-    sid = str(int(payload["spool_id"]))
+    sid, at = payload.get("spool_id"), payload.get("found_at")
+    # only while a stock check runs, for a spool id and a slot code (nothing else lands in the state sent to every page)
+    if not _audit["active"] or not isinstance(sid, int) or isinstance(sid, bool) \
+            or not (at is None or isinstance(at, str) and len(at) <= 40):
+        raise logic.InventoryError("Invalid request")
+    sid = str(sid)
+    if not payload.get("undo"):
+        with db.session() as conn:
+            logic.get_spool(conn, int(sid))       # "Spool not found"
     if payload.get("undo"):
         _audit["seen"].pop(sid, None)
     elif payload.get("missing"):      # "Missing": the spool is not on its slot
         _audit["seen"][sid] = {"kind": "missing", "found_at": None, "manual": True}
     else:
         _audit["seen"][sid] = {"kind": "ok", "found_at": payload.get("found_at"), "manual": True}
-    broadcast({"type": "audit", **_audit_state()})
+    last = _audit["last"] or {}
+    if last.get("kind") == "unknown" or str((last.get("spool") or {}).get("id")) == sid:   # dealt with: the walk goes on
+        _audit["last"] = None
+    _audit_changed()
     return _audit_state()
 
 
 @app.post("/api/audit/stop")
 def audit_stop():
-    _audit.update(active=False, order=[], idx=0, seen={}, unknown=0, last=None, skipped=[])
-    broadcast({"type": "audit", **_audit_state()})
+    _audit_fresh()
+    _audit_changed()
     return _audit_state()
 
 
@@ -3347,6 +3498,7 @@ def slot_letters_set(payload: dict = Body(...)):
     except Exception:
         settings.store_slot_letters(old)
         raise
+    _audit_rename(res.pop("map", {}))
     broadcast({"type": "changed"})
     return {**res, "backup": pre.name, "slot_letters": new}
 
@@ -3354,19 +3506,30 @@ def slot_letters_set(payload: dict = Body(...)):
 @app.post("/api/layout")
 def layout_apply(payload: dict = Body(...)):
     settings.fix_slot_letters()     # from the first saved storage on, the letters stay (printed labels)
+    # keys in use until now: a storage or reserve added while another is removed must not take over its key
+    st = settings.load()
+    with db.session() as conn:
+        taken = {r[0] for r in conn.execute("SELECT DISTINCT cabinet FROM slots")}
+    taken |= {c.get("key") for c in (st.get("cabinets") or []) + (st.get("reserves") or [])} | set(st.get("climate") or {})
+    taken = {str(k) for k in taken if k}
     try:
-        cabs = settings.clean_cabinets(payload.get("cabinets"))
+        cabs = settings.clean_cabinets(payload.get("cabinets"), taken)
         # #174: reserves without storage unit (left out = keep the saved ones)
         resv = payload["reserves"] if "reserves" in payload else settings.load().get("reserves")
         # a reserve in a storage that is saved together with it: "tmp" stands for the key the storage has just got
         new = {str(c["tmp"]): k["key"] for c, k in zip(payload["cabinets"], cabs) if c.get("tmp") and not c.get("key")}
         if new and isinstance(resv, list):
             resv = [{**r, "cab": new.get(str(r.get("cab")), r.get("cab"))} if isinstance(r, dict) else r for r in resv]
-        resv = settings.clean_reserves(resv, cabs)
+        resv = settings.clean_reserves(resv, cabs, taken)
     except ValueError as e:
         raise logic.InventoryError(str(e))
+    if payload.get("check"):        # only what the change would do, for asking first; nothing is saved
+        with db.session() as conn:
+            res = _layout_check(conn, cabs, resv)
+            conn.rollback()
+        return res
     pre = db.backup("before-layout-change")
-    with db.session() as conn:
+    with db.session(write=True) as conn:
         res = db.apply_layout(conn, cabs, resv)
         if not res["ok"]:
             conn.rollback()
@@ -3374,8 +3537,43 @@ def layout_apply(payload: dict = Body(...)):
             pre.with_name(pre.stem + "-settings.json").unlink(missing_ok=True)
             return res
         settings.store_cabinets(cabs, resv)
+    _audit_rename(res.pop("map", {}))
     broadcast({"type": "changed"})
     return {**res, "backup": pre.name, "cabinets": cabs, "reserves": resv}
+
+
+def _layout_check(conn, cabs: list, resv: list) -> dict:
+    """What saving this layout would do beyond the obvious (runs it, the caller rolls back): slot codes that change
+    ("renamed", printed labels), slots kept free for a color that go ("kept"), colors lying more than once in a storage
+    that no longer takes several per color ("dups"), spools of a material the storage no longer takes ("mats")."""
+    old = {c["key"]: c for c in db.cabinets()}
+    what = "l.name || ' ' || p.color_name"
+    dups, mats = [], []
+    for c in cabs:
+        o = old.get(c["key"])
+        if not o:
+            continue
+        if o.get("multi") and not c.get("multi"):
+            dups += [{"cab": c["name"], "what": r[0], "n": r[1]} for r in conn.execute(
+                f"SELECT {what}, COUNT(*) FROM spools s JOIN slots sl ON sl.id = s.slot_id JOIN products p ON p.id = s.product_id "
+                "JOIN lines l ON l.id = p.line_id WHERE s.in_cabinet = 1 AND sl.kind = 'cabinet' AND sl.cabinet = ? "
+                "GROUP BY s.product_id HAVING COUNT(*) > 1", (c["key"],))]
+        if (o.get("mats") or []) != (c.get("mats") or []):
+            n = sum(1 for r in conn.execute("SELECT l.name FROM spools s JOIN slots sl ON sl.id = s.slot_id JOIN products p ON p.id = s.product_id "
+                                            "JOIN lines l ON l.id = p.line_id WHERE s.in_cabinet = 1 AND sl.kind = 'cabinet' AND sl.cabinet = ?", (c["key"],))
+                    if db.takes(o, r[0]) and not db.takes(c, r[0]))
+            if n:
+                mats.append({"cab": c["name"], "n": n})
+    locks = conn.execute("SELECT k.cabinet, k.row, k.pos, sl.id, COALESCE(l2.name || ' ' || p.color_name, l.name) FROM slot_locks k "
+                         "JOIN slots sl ON sl.kind = 'cabinet' AND sl.cabinet = k.cabinet AND sl.row = k.row AND sl.pos = k.pos "
+                         "LEFT JOIN products p ON p.id = k.product_id LEFT JOIN lines l2 ON l2.id = p.line_id "
+                         "LEFT JOIN lines l ON l.id = k.line_id").fetchall()
+    res = db.apply_layout(conn, cabs, resv)
+    if not res["ok"]:
+        return res
+    have = {tuple(r) for r in conn.execute("SELECT cabinet, row, pos FROM slots WHERE kind = 'cabinet'")}
+    kept = [{"slot": r[3], "what": r[4] or ""} for r in locks if (r[0], r[1], r[2]) not in have]
+    return {"ok": True, "check": True, "renamed": sorted(res["map"].items()), "removed": res["removed"], "kept": kept, "dups": dups, "mats": mats}
 
 
 @app.get("/api/insights")
@@ -3673,15 +3871,21 @@ def ams_candidates(entity: str, printer: str = ""):
 
 @app.post("/api/spools/{spool_id}/swapwith")
 def swap_with(spool_id: int, body: dict):
-    with db.session() as conn:
-        res = logic.swap_spools(conn, spool_id, int(body.get("other") or 0), bool(body.get("force")))
+    other = body.get("other")
+    if not isinstance(other, int) or isinstance(other, bool):       # a spool id, not true or 1.7
+        raise logic.InventoryError("Invalid request")
+    un = _unlock_arg(body)
+    with db.session(write=True) as conn:
+        if un:
+            logic.lock_slots(conn, un, None)
+        res = logic.swap_spools(conn, spool_id, other, bool(body.get("force")))
     broadcast({"type": "changed"})
     return res
 
 
 @app.post("/api/spools/{spool_id}/swap")
 def swap(spool_id: int):
-    with db.session() as conn:
+    with db.session(write=True) as conn:
         res = logic.swap_with_cabinet(conn, spool_id)
     broadcast({"type": "changed"})
     return res
@@ -3689,7 +3893,7 @@ def swap(spool_id: int):
 
 @app.post("/api/spools/{spool_id}/reserve")
 def reserve(spool_id: int):
-    with db.session() as conn:
+    with db.session(write=True) as conn:
         res = logic.to_reserve(conn, spool_id)
     broadcast({"type": "changed"})
     return res
@@ -3697,7 +3901,7 @@ def reserve(spool_id: int):
 
 @app.post("/api/spools/{spool_id}/live")
 def live(spool_id: int):
-    with db.session() as conn:
+    with db.session(write=True) as conn:
         res = logic.to_live(conn, spool_id)
     broadcast({"type": "changed"})
     return res
@@ -3738,10 +3942,12 @@ def spools_bulk(payload: dict = Body(...)):
     ids = payload.get("ids") or []
     if not isinstance(ids, list) or not ids:
         raise logic.InventoryError("No spools selected")
+    if not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):     # spool ids, not 1.5 or true
+        raise logic.InventoryError("Invalid request")
     if payload.get("action") == "delete":
         db.backup("before-delete", series=False)      # several spools at once: always a fresh backup
     global _bulk_undo
-    with db.session() as conn:
+    with db.session(write=True) as conn:
         res = logic.bulk(conn, ids, str(payload.get("action") or ""), payload.get("price"))
     # the undo data stays on the server; the page only gets a token for the "Rückgängig" button
     undo = res.pop("undo", None)
@@ -3754,8 +3960,8 @@ def spools_bulk(payload: dict = Body(...)):
 @app.post("/api/spools/moves")
 def spools_moves(payload: dict = Body(...)):
     """Several moves in one go and in this order, e.g. "All done" after tidying up: {"moves": [{"id", "slot_id"}]}
-    ({"id", "reserve": true}: into the reserve; {"id", "hold": true}: held in the hand, no slot until its next move).
-    All or none: when one cannot be made, the others are undone as well. One backup before, one refresh after.
+    ({"id", "reserve": true}: into the reserve; {"id", "hold": true}: held in the hand, no slot until its next move;
+    "manual": true with a slot: put there on purpose, as for one move). All or none: when one cannot be made, the others are undone as well. One backup before, one refresh after.
     A plan made earlier may name spools used up or deleted since: they are left out, never brought back ("skipped")."""
     items = payload.get("moves")
     if not isinstance(items, list) or not items or len(items) > 5000 \
@@ -3764,7 +3970,7 @@ def spools_moves(payload: dict = Body(...)):
         raise logic.InventoryError("Invalid request")
     db.backup("before-tidy", series=False)
     skipped = set()
-    with db.session() as conn:
+    with db.session(write=True) as conn:
         for x in items:         # {"id", "reserve": true}: into the reserve of its storage (tidying up: emptied first)
             sid = x["id"]
             row = conn.execute("SELECT status FROM spools WHERE id = ?", (sid,)).fetchone()
@@ -3775,7 +3981,7 @@ def spools_moves(payload: dict = Body(...)):
             elif x.get("reserve") is True:
                 logic.to_reserve(conn, sid)
             else:
-                logic.move(conn, sid, str(x["slot_id"]))
+                logic.move(conn, sid, str(x["slot_id"]), x.get("manual") is True)
     broadcast({"type": "changed"})
     return {"ok": True, "count": len(items), "skipped": len(skipped)}
 
@@ -3790,7 +3996,7 @@ def spools_bulk_undo(payload: dict = Body(...)):
     u = _bulk_undo
     if not u or payload.get("token") != u["token"] or time.time() - u["ts"] > UNDO_SECONDS:
         raise logic.InventoryError("Nothing left to undo")
-    with db.session() as conn:
+    with db.session(write=True) as conn:
         res = logic.bulk_undo(conn, u)
     _bulk_undo = None
     broadcast({"type": "changed"})
@@ -3799,7 +4005,7 @@ def spools_bulk_undo(payload: dict = Body(...)):
 
 @app.post("/api/spools/manual")
 def add_manual(payload: dict = Body(...)):
-    with db.session() as conn:
+    with db.session(write=True) as conn:
         fo = payload.get("from_order")
         sp = logic.add_manual(conn, int(payload["product_id"]), bool(payload.get("reserve")), brands._price(payload.get("price")),
                               fo if isinstance(fo, bool) else None, _order_arg(payload))
