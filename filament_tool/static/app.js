@@ -2840,6 +2840,62 @@ function lookOf(sp) {      // the same as _look in logic.py
   if (/wood|marble/.test(low)) return "wood";
   return "";
 }
+// the order of tidying up as on the server (logic._hue_key, _spool_key, _tidy_key): the pictures in "Suggest order" show it
+const T_METAL = /\b(gold|golden|silver|bronze|copper|brass|titan|titanium|chrome|aluminium|aluminum|steel)\b/i, T_PALE = /\b(beige|ivory|bone|cream|elfenbein|knochen)/i, T_PINK = /(pink|rosa|rose|magenta|fuchsia|plum|pflaume)/i;
+const pyRound = (x) => { const f = Math.floor(x), d = x - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : f % 2 === 0 ? f : f + 1; };      // Python's round()
+function tidyHue(hex, name = "") {
+  const h = String(hex || "").replace(/^#/, "").slice(0, 6);
+  if (!/^[0-9a-f]{6}$/i.test(h)) return [7, 0, 0];
+  const n = parseInt(h, 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, val = mx, sat = mx ? d / mx : 0, light = (mx + mn) / 2;
+  const rc = (mx - r) / d, gc = (mx - g) / d, bc = (mx - b) / d, hh = d ? (mx === r ? bc - gc : mx === g ? 2 + rc - bc : 4 + gc - rc) / 6 : 0;   // as colorsys
+  const deg = (hh - Math.floor(hh)) * 360;       // Python's % 1.0
+  const m = name && name.match(T_METAL);
+  if (m) { const i = ["gold", "silver", "bronze", "copper"].findIndex((x) => m[1].toLowerCase().startsWith(x.slice(0, 4))); return [6, i < 0 ? 4 : i, -light]; }
+  if (name && T_PALE.test(name)) return [0, 0, -light];
+  if (sat < 0.15 || (sat < 0.3 && val < 0.7 && !(deg >= 10 && deg <= 60))) {
+    const warm = sat >= 0.04 && deg >= 15 && deg <= 70;
+    if (sat < 0.15 && (val > 0.93 || (warm && val > 0.75))) return [0, 0, -light];
+    return light < 0.3 ? [1, 0, light] : [2, 0, light];
+  }
+  if (deg >= 10 && deg <= 50 && (val < 0.72 || (sat < 0.35 && val < 0.9))) return [5, 0, -light];
+  let pos = deg >= 335 ? deg - 360 : deg;
+  if ((name && T_PINK.test(name)) || (deg >= 285 && pos > 0)) pos = 360 + (deg < 335 ? deg : deg - 335 + 300) / 10;
+  return [3, pyRound(pos / 10), -light];
+}
+// the color family of a hue key, for the labels in the picture
+const tidyFam = (k) => k[0] === 0 ? L("White") : k[0] === 1 ? L("Black") : k[0] === 2 ? L("Grey") : k[0] === 5 ? L("Brown") : k[0] === 6 ? L("Metal") : k[0] === 7 ? L("Other")
+  : k[1] <= 1 ? L("Red") : k[1] <= 4 ? L("Orange") : k[1] <= 7 ? L("Yellow") : k[1] <= 16 ? L("Green") : k[1] <= 25 ? L("Blue") : k[1] <= 35 ? L("Purple") : L("Pink");
+const cmpKey = (a, b) => {
+  if (!Array.isArray(a)) return a < b ? -1 : a > b ? 1 : 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) { const c = cmpKey(a[i], b[i]); if (c) return c; }
+  return a.length - b.length;
+};
+const tidyMat = (line) => {     // db.material: the first word that is a material
+  for (const w of String(line || "").split(/\s+/)) { const m = w.toUpperCase().match(/^(PLA|PETG|PET|TPU|TPE|ABS|ASA|HIPS|PA\d*|PC|PPA|PPS|PVA|BVOH|SUPPORT|OTHER|SONSTIGES)(?![A-Z])/); if (m) return m[1]; }
+  return "";
+};
+function tidyKeys(lineOrder) {
+  const sortKey = (line, no) => { const i = lineOrder.indexOf(line), rank = i < 0 ? lineOrder.length : i; return [rank, i < 0 ? String(line || "").toLowerCase() : "", String(no || "~")]; };
+  const mats = [...new Set(lineOrder.map(tidyMat))];
+  return {
+    line: (x, hue) => {      // _spool_key
+      const k = sortKey(x.line, x.bambu_no), h = tidyHue(x.hex, x.name_en || "");
+      return !hue && !x.bambu_no ? [...k, h, x.product_id || 0] : [k[0], k[1], ...(hue ? [h] : []), k[2], x.product_id || 0];
+    },
+    color: (x, hue, groups) => {     // _tidy_key with by = "color"
+      const mat = tidyMat(x.line) || x.line, lk = lookOf(x), look = groups.has(lk) ? lk : "", h = tidyHue(x.hex, x.name_en || "");
+      const col = hue ? h : x.bambu_no ? [0, String(x.bambu_no).slice(2, 3), String(x.bambu_no)] : [1, h];
+      return [[mats.includes(mat) ? mats.indexOf(mat) : mats.length, mat], look ? tidyLooks().findIndex((t) => t[0] === look) + 1 : 0, col, sortKey(x.line, x.bambu_no), x.product_id || 0];
+    },
+  };
+}
+// example colors for the pictures when the storage holds none yet
+const TIDY_DEMO = [["PLA Basic", 10100, "#FFFFFF", "Jade White"], ["PLA Basic", 10101, "#000000", "Black"], ["PLA Basic", 10103, "#8E9089", "Gray"], ["PLA Basic", 10200, "#C12E1F", "Red"],
+  ["PLA Basic", 10201, "#F7E6DE", "Beige"], ["PLA Basic", 10300, "#FF6A13", "Orange"], ["PLA Basic", 10400, "#F4EE2A", "Yellow"], ["PLA Basic", 10501, "#00AE42", "Bambu Green"],
+  ["PLA Basic", 10601, "#0A2989", "Blue"], ["PLA Basic", 10700, "#5E43B7", "Purple"], ["PLA Matte", 11100, "#FFFFFF", "Ivory White"], ["PLA Matte", 11101, "#000000", "Charcoal"],
+  ["PLA Matte", 11200, "#DE4343", "Scarlet Red"], ["PLA Matte", 11500, "#61C680", "Grass Green"], ["PLA Matte", 11600, "#0078BF", "Marine Blue"], ["PLA Silk+", 13201, "#F7ADA6", "Rose Gold"],
+  ["PLA Silk+", 13507, "#96DCB9", "Mint"], ["PLA Silk+", 13604, "#008BDA", "Blue"]].map(([line, no, hex, name], i) => ({ line, bambu_no: String(no), hex, name_en: name, color_name: name, product_id: -1 - i, kind: "single" }));
 const tidyQuery = (cab, h) => `api/tidy?cab=${encodeURIComponent(cab || "")}${h.keep ? "&keep=1" : ""}${h.res ? "&reserve=1" : ""}&by=${h.by || "line"}`
   + `&groups=${(h.groups || []).join(",")}&gap=${h.gap ? 1 : 0}&rows=${h.rows == null ? "" : h.rows ? 1 : 0}&hue=${h.hue == null ? "" : h.hue ? 1 : 0}`
   + `${h.orders ? "&orders=1" : ""}&pin=${encodeURIComponent(JSON.stringify(SORT.pin || {}))}&hold=${(SORT.hold || []).join(",")}`;
@@ -2868,7 +2924,44 @@ async function tidyStart(cab = SORT.cab || "") {
   // small pictures of the two ways: framed groups with a name, the dots inside carry B / M (Basic, Matte)
   const grp = (name, cols) => `<span class="thgrp"><small>${esc(name)}</small><span>${cols.map(([c, t]) => `<i style="background:${c}${t ? `;color:${textOn(c)}` : ""}">${t || ""}</i>`).join("")}</span></span>`;
   const dots = (...g) => `<span class="thdots" aria-hidden="true">${g.join("")}</span>`;
-  const legend = `<span class="thleg" aria-hidden="true"><i>B</i> Basic <i>M</i> Matte <i>S</i> Silk</span>`;
+  const keys = tidyKeys(lineOrder), BR = `<span class="thbr"></span>`, FREE = `<i class="thfree"></i>`, MORE = `<span class="thmore">…</span>`;
+  // the two pictures show the order with the settings below: color order, blocks of their own, a free slot, a new level
+  const pics = (spools) => {
+    const seen = new Set(), items = [];
+    for (const x of spools) { const k = x.product_id ?? `${x.line}|${x.hex}`; if (!seen.has(k)) { seen.add(k); items.push(x); } }
+    if (!items.length) items.push(...TIDY_DEMO);
+    const sorted = (f) => items.map((x) => [f(x), x]).sort((a, b) => cmpKey(a[0], b[0])).map((r) => r[1]);
+    // line by line: the first three lines, each with its colors
+    const lines = [];
+    for (const x of sorted((x) => keys.line(x, st.hue))) {
+      let l = lines.find((g) => g.name === x.line);
+      if (!l) { if (lines.length === 3) continue; lines.push(l = { name: x.line, c: [] }); }
+      l.c.push(x);
+    }
+    const capL = st.rows ? 7 : 5;
+    const left = lines.map((l, i) => (st.rows && i ? BR : "") + grp(l.name, l.c.slice(0, capL).map((x) => [x.hex || "#888888"])) + (l.c.length > capL ? MORE : "") + (st.gap ? FREE : "")).join("");
+    // by color: the first material, its plain colors in their families, then the looks chosen as blocks of their own
+    const byCol = sorted((x) => keys.color(x, st.hue, st.groups)), mat0 = tidyMat(byCol[0].line) || byCol[0].line;
+    const inMat = byCol.filter((x) => (tidyMat(x.line) || x.line) === mat0);
+    const own = tidyLooks().filter(([k]) => st.groups.has(k)).map(([k, t]) => [t, inMat.filter((x) => lookOf(x) === k)]).filter((b) => b[1].length).slice(0, 2);
+    const plain = inMat.filter((x) => !st.groups.has(lookOf(x)));
+    const letters = new Map(), letter = (line) => {        // B Basic, M Matte, S Silk+ ... one letter per line
+      if (!letters.has(line)) {
+        const w = String(line || "").split(/\s+/), at = w.findIndex((x) => tidyMat(x)), rest = (at >= 0 ? w.slice(at + 1) : w.slice(1)).join(" ") || w[0] || "?";
+        const used = [...letters.values()].map((x) => x[0]);
+        let t = rest[0].toUpperCase(); if (used.includes(t)) t = rest[0].toUpperCase() + (rest[1] || "").toLowerCase();
+        letters.set(line, [t, rest]);
+      }
+      return letters.get(line)[0];
+    };
+    const fams = [];
+    for (const x of plain) { const f = tidyFam(tidyHue(x.hex, x.name_en || "")), last = fams[fams.length - 1]; if (last && last.name === f) last.c.push(x); else fams.push({ name: f, c: [x] }); }
+    const maxF = own.length ? 4 : 6, capO = st.rows ? 6 : 4;
+    const right = fams.slice(0, maxF).map((f) => grp(f.name, f.c.slice(0, 3).map((x) => [x.hex || "#888888", letter(x.line)]))).join("") + (fams.length > maxF ? MORE : "") + (plain.length && st.gap ? FREE : "")
+      + own.map(([t, xs], i) => ((st.rows && (plain.length || i)) ? BR : "") + grp(t, xs.slice(0, capO).map((x) => [x.hex || "#888888", letter(x.line)])) + (xs.length > capO ? MORE : "") + (st.gap ? FREE : "")).join("");
+    const legend = `<span class="thleg" aria-hidden="true">${[...letters.values()].map(([t, n]) => `<i>${esc(t)}</i> ${esc(n)}`).join(" ")}</span>`;
+    return { left: dots(left), right: dots(right) + legend };
+  };
   const live = () => {
     // the lines and materials really in the chosen storage, in their order there, for the two cards
     const lines = new Map(), mats = [];
@@ -2889,6 +2982,7 @@ async function tidyStart(cab = SORT.cab || "") {
     const spools = [...inCab(st.cab), ...(st.res ? allSpools().filter((x) => waitHome[x.id] && (!st.cab || waitHome[x.id] === st.cab)) : [])], looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
     // locked slots (by you, not the storage option) stay as they are
     const nLocked = overview.slots.filter((x) => x.kind === "cabinet" && x.lock && !x.lock.auto && (!st.cab || x.cabinet === st.cab)).length;
+    const pic = pics(spools);
     return `<div class="tidyset">${tidySteps(1)}
       ${cabs.length > 1 ? `<h4>${L("Which storage?")}</h4><div class="seg on-always thcab" role="group">${[["", L("All storages")], ...cabs.map((c) => [c.key, cabName(c.key)])].map(([k, t]) =>
         `<button type="button" data-thcab="${esc(k)}" class="${st.cab === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}
@@ -2896,12 +2990,9 @@ async function tidyStart(cab = SORT.cab || "") {
         ? `<p class="sub">${esc(L("{0} has fixed slots: the spools there keep their slot, only free slots get filled.", fxNames(fx)))}</p>` : ""; })()}
       <h4>${L("Order by")}</h4>
       <div class="thcards">
-        <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${lv.lines.length ? dots(...lv.lines.map(([n, h]) => grp(n, h.map((c) => [c])))) : dots(grp("PLA Basic", [["#f4f4f4"], ["#f2c200"], ["#f07a1a"], ["#e03030"], ["#2fa84f"], ["#2b6fd6"], ["#111111"]]),
-          grp("PLA Matte", [["#e8e2d6"], ["#c8102e"], ["#4a6b3a"], ["#3a4f7a"], ["#2b2b2b"]]), grp("PLA Silk", [["#d4af37"], ["#b8b8c0"], ["#e07aa0"]]))}
+        <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${pic.left}
           <b>${L("Line by line")}</b><span class="sub">${lv.lines.length ? esc(L("{0} … in each line the colors.", lv.lines.map((x) => x[0]).join(then))) : L("PLA Basic, then PLA Matte, then Silk+ … in each line the colors.")}</span></button>
-        <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${dots(grp(L("White"), [["#f4f4f4", "B"], ["#e8e2d6", "M"], ["#ecebe6", "S"]]), grp(L("Yellow"), [["#f2c200", "B"], ["#e8c84a", "M"]]),
-          grp(L("Red"), [["#e03030", "B"], ["#c8102e", "M"], ["#d4304a", "S"]]), grp(L("Green"), [["#2fa84f", "B"], ["#4a6b3a", "M"]]),
-          grp(L("Blue"), [["#2b6fd6", "B"], ["#3a4f7a", "M"], ["#3d6cc0", "S"]]), grp(L("Black"), [["#111111", "B"], ["#2b2b2b", "M"]]))}${legend}
+        <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${pic.right}
           <b>${L("By color across the lines")}</b><span class="sub">${lv.mats.length ? esc(L("All reds together, whether Basic, Matte or Silk. Each material on its own: {0} …", lv.mats.join(then))) : L("All reds together, whether Basic, Matte or Silk. Each material on its own: PLA, then PETG …")}</span></button>
       </div>
       ${st.by === "color" && looks.length ? `<h4>${withI(L("As a block of their own"), ihelp(L("Example with Translucent chosen: first all plain PLA colors from white to purple, then all PLA Translucent colors from white to purple. Not chosen: Translucent Red stands with the reds, next to Basic Red and Matte Red. Choose the looks you look for as a group in the storage.")))}</h4><p class="sub">${L("The chosen ones stand together after the plain colors of their material, the others go in among the colors.")}</p>
@@ -2923,7 +3014,7 @@ async function tidyStart(cab = SORT.cab || "") {
     else if (b.dataset.thby) st.by = b.dataset.thby;
     else if (b.dataset.thlook) st.groups.has(b.dataset.thlook) ? st.groups.delete(b.dataset.thlook) : st.groups.add(b.dataset.thlook);
     else if (b.dataset.thhue) st.hue = b.dataset.thhue === "1";
-    else if (e.type === "change") { const k = b.dataset.th; st[k] = b.checked; if (k === "rows") st.rowsSet = true; else if (k !== "res") return; }
+    else if (e.type === "change") { const k = b.dataset.th; st[k] = b.checked; if (k === "rows") st.rowsSet = true; else if (k !== "res" && k !== "gap") return; }
     else return;
     box.outerHTML = draw();
   };

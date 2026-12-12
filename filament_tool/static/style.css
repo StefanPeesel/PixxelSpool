@@ -3761,3 +3761,8 @@ body.lockview #cabs .slot.lk { outline: 3px solid var(--accent); outline-offset:
 /* touch drag in "Move": the spool held under the finger */
 .tghost { position: fixed; z-index: 400; pointer-events: none; opacity: .92; transform: scale(1.08); box-shadow: 0 12px 32px rgba(0,0,0,.45); border-radius: 12px; }
 body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* "Suggest order": the pictures follow the settings (a free slot, a new level, more colors) */
+.thcard .thdots .thbr { flex-basis: 100%; height: 0; }
+.thcard .thdots .thfree { align-self: flex-end; width: 17px; height: 17px; margin-bottom: 7px; border-radius: 4px; box-shadow: none; border: 1.5px dashed color-mix(in srgb, var(--quiet) 70%, transparent); box-sizing: border-box; }
+.thcard .thdots .thmore { align-self: flex-end; margin: 0 -2px 7px; color: var(--quiet); font-weight: 700; line-height: 17px; }
+.thcard .thleg { flex-wrap: wrap; }
