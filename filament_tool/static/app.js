@@ -2948,20 +2948,20 @@ async function tidyStart(cab = SORT.cab || "") {
         b.cells.forEach((c) => put({ ...c, b: bi })); if (b.more) put({ more: true }); if (st.gap) put({ free: true });
       });
       if (st.rows && !full) while (col < w) { rows[rows.length - 1].push({ rest: true }); col++; }
-      const seen = new Set();
-      return rows.map((r) => {
-        let out = "", seg = null;
-        const flush = () => { if (!seg) return; const k = `${seg.b}|${seg.fam}`, first = !seen.has(k); seen.add(k);
-          out += grp(first ? seg.fam : "", seg.cells.map((c) => [c.hex || "#888888", c.t])); seg = null; };
+      // the pieces of each level; a block split over two levels carries its name on its longest piece
+      const pieces = rows.map((r) => {
+        const out = []; let seg = null;
         for (const c of r) {
-          if (c.rest || c.free || c.more) { flush(); out += c.more ? MORE : `<i class="${c.free ? "thfree" : "threst"}"></i>`; continue; }
-          if (seg && (seg.b !== c.b || seg.fam !== c.fam)) flush();
-          if (!seg) seg = { b: c.b, fam: c.fam, cells: [] };
+          if (c.rest || c.free || c.more) { seg = null; out.push(c); continue; }
+          if (!seg || seg.b !== c.b || seg.fam !== c.fam) out.push(seg = { b: c.b, fam: c.fam, cells: [] });
           seg.cells.push(c);
         }
-        flush();
-        return `<span class="throw">${out}</span>`;
-      }).join("");
+        return out;
+      });
+      const named = new Map();
+      pieces.flat().filter((x) => x.cells).forEach((x) => { const k = `${x.b}|${x.fam}`; if (!named.has(k) || named.get(k).cells.length < x.cells.length) named.set(k, x); });
+      return pieces.map((r) => `<span class="throw">${r.map((x) => x.cells ? grp(named.get(`${x.b}|${x.fam}`) === x ? x.fam : "", x.cells.map((c) => [c.hex || "#888888", c.t]))
+        : x.more ? MORE : `<i class="${x.free ? "thfree" : "threst"}"></i>`).join("")}</span>`).join("");
     };
     const left = levels(lines.map((l) => ({ cells: l.c.slice(0, 5).map((x) => ({ hex: x.hex, fam: l.name })), more: l.c.length > 5 })), 8, 3);
     // by color: the first material, its plain colors in their families, then the looks chosen as blocks of their own
