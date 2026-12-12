@@ -9075,10 +9075,10 @@ function viewer3d(box) {
   cv.onpointerup = cv.onpointercancel = (e) => pts.delete(e.pointerId);
   cv.oncontextmenu = (e) => e.preventDefault();
   cv.ondblclick = () => { reset(); draw(); };
-  cv.addEventListener("wheel", (e) => { e.preventDefault(); zoom(Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.0015))); draw(); }, { passive: false });
+  cv.addEventListener("wheel", (e) => { e.preventDefault(); zoom(Math.exp(e.deltaY * (e.deltaMode ? 0.12 : 0.0035))); draw(); }, { passive: false });
   cv.onkeydown = (e) => {
     const k = { ArrowLeft: () => (cam.yaw += 0.15), ArrowRight: () => (cam.yaw -= 0.15), ArrowUp: () => (cam.pitch = Math.min(1.5, cam.pitch + 0.15)),
-      ArrowDown: () => (cam.pitch = Math.max(-1.5, cam.pitch - 0.15)), "+": () => zoom(0.85), "=": () => zoom(0.85), "-": () => zoom(1.18), 0: reset }[e.key];
+      ArrowDown: () => (cam.pitch = Math.max(-1.5, cam.pitch - 0.15)), "+": () => zoom(0.75), "=": () => zoom(0.75), "-": () => zoom(1.33), 0: reset }[e.key];
     if (k) { e.preventDefault(); e.stopPropagation(); k(); draw(); }
   };
   async function load(url) {
