@@ -2819,8 +2819,9 @@ async function tidyStart(cab = SORT.cab || "") {
     hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
   const tgl = (k, on, label, sub = "") => `<label class="tgl"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}><span class="tglui" aria-hidden="true"></span><span>${esc(label)}${sub ? `<br><span class="sub">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.slice(1))}` : esc(sub)}</span>` : ""}</span></label>`;
   // small pictures of the two ways: framed groups with a name, the dots inside carry B / M (Basic, Matte)
-  const grp = (name, cols) => `<span class="thgrp"><small>${esc(name)}</small><span>${cols.map(([c, t]) => `<i style="background:${c}"${t ? ` data-bm="${t}"` : ""}></i>`).join("")}</span></span>`;
+  const grp = (name, cols) => `<span class="thgrp"><small>${esc(name)}</small><span>${cols.map(([c, t]) => `<i style="background:${c}${t ? `;color:${textOn(c)}` : ""}">${t || ""}</i>`).join("")}</span></span>`;
   const dots = (...g) => `<span class="thdots" aria-hidden="true">${g.join("")}</span>`;
+  const legend = `<span class="thleg" aria-hidden="true"><i>B</i> Basic <i>M</i> Matte <i>S</i> Silk</span>`;
   const draw = () => {
     const spools = inCab(st.cab), looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
     const manual = spools.filter((x) => x.manual_place).length;
@@ -2829,9 +2830,12 @@ async function tidyStart(cab = SORT.cab || "") {
         `<button type="button" data-thcab="${esc(k)}" class="${st.cab === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}
       <h4>${L("Order by")}</h4>
       <div class="thcards">
-        <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${dots(grp("Basic", [["#f4f4f4"], ["#f2c200"], ["#e03030"], ["#2b6fd6"]]), grp("Matte", [["#e8e2d6"], ["#c8102e"], ["#3a4f7a"]]))}
+        <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${dots(grp("PLA Basic", [["#f4f4f4"], ["#f2c200"], ["#f07a1a"], ["#e03030"], ["#2fa84f"], ["#2b6fd6"], ["#111111"]]),
+          grp("PLA Matte", [["#e8e2d6"], ["#c8102e"], ["#4a6b3a"], ["#3a4f7a"], ["#2b2b2b"]]), grp("PLA Silk", [["#d4af37"], ["#b8b8c0"], ["#e07aa0"]]))}
           <b>${L("Line by line")}</b><span class="sub">${L("PLA Basic, then PLA Matte, then Silk+ … in each line the colors.")}</span></button>
-        <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${dots(grp(L("White"), [["#f4f4f4", "B"], ["#e8e2d6", "M"]]), grp(L("Red"), [["#e03030", "B"], ["#c8102e", "M"]]), grp(L("Blue"), [["#2b6fd6", "B"], ["#3a4f7a", "M"]]))}
+        <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${dots(grp(L("White"), [["#f4f4f4", "B"], ["#e8e2d6", "M"], ["#ecebe6", "S"]]), grp(L("Yellow"), [["#f2c200", "B"], ["#e8c84a", "M"]]),
+          grp(L("Red"), [["#e03030", "B"], ["#c8102e", "M"], ["#d4304a", "S"]]), grp(L("Green"), [["#2fa84f", "B"], ["#4a6b3a", "M"]]),
+          grp(L("Blue"), [["#2b6fd6", "B"], ["#3a4f7a", "M"], ["#3d6cc0", "S"]]), grp(L("Black"), [["#111111", "B"], ["#2b2b2b", "M"]]))}${legend}
           <b>${L("By color across the lines")}</b><span class="sub">${L("All reds together, whether Basic, Matte or Silk. Each material on its own: PLA, then PETG …")}</span></button>
       </div>
       ${st.by === "color" && looks.length ? `<h4>${withI(L("As a block of their own"), ihelp(L("Example with Translucent chosen: first all plain PLA colors from white to purple, then all PLA Translucent colors from white to purple. Not chosen: Translucent Red stands with the reds, next to Basic Red and Matte Red. Choose the looks you look for as a group in the storage.")))}</h4><p class="sub">${L("The chosen ones stand together after the plain colors of their material, the others go in among the colors.")}</p>
