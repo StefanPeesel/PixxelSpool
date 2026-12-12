@@ -3129,7 +3129,30 @@ function drawStorage() {
   $("#ovhead .selbtn").hidden = cabClosed.has("overflow");
   markPick(); markSel();
   if (panel?.kind === "spool") highlight(panel.spool.slot_id, false, panel.spool.id);
-  fitCabs();
+  fitCabs(); markBlocks();
+}
+// the preview of tidying up: where each block (a line, or a material with its look) starts and ends. Every tile of
+// a block gets a bar in the block's color (two colors taking turns), the first one the block's name.
+function markBlocks() {
+  const on = SORT.on && SORT.target && !SORT.before;
+  document.querySelectorAll("#storage .slot.blk").forEach((t) => { t.classList.remove("blk", "blk1", "blkstart"); t.removeAttribute("data-blk"); });
+  if (!on) return;
+  const looks = Object.fromEntries(tidyLooks()), byColor = SORT.how?.by === "color", groups = new Set(SORT.how?.groups || []);
+  const keyOf = (sp) => {
+    if (!byColor) return [sp.line, sp.line];
+    const mat = (sp.line || "").split(/[\s-]/)[0], lk = lookOf(sp), g = groups.has(lk) ? lk : "";
+    return [mat + "|" + g, g ? `${mat} · ${looks[g]}` : mat];
+  };
+  const bySlot = new Map(overview.slots.map((x) => [x.id, x]));
+  let cab = null, last = null, n = 0;
+  document.querySelectorAll("#storage .slot[data-slot]").forEach((t) => {
+    const sl = bySlot.get(t.dataset.slot); if (!sl || sl.kind !== "cabinet") return;
+    if (sl.cabinet !== cab) { cab = sl.cabinet; last = null; n = 0; }
+    const sp = sl.spools[0]; if (!sp) return;
+    const [k, label] = keyOf(sp);
+    if (k !== last) { n++; last = k; t.classList.add("blkstart"); t.dataset.blk = label; }
+    t.classList.add("blk"); if (n % 2 === 0) t.classList.add("blk1");
+  });
 }
 // wide screens with little room for the cabinet (iPhone Duo unfolded in landscape, camera column beside it):
 // when a slot gets too narrow for the detail text, that cabinet switches to the compact tiles (color and number)
