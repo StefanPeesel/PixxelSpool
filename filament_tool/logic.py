@@ -205,6 +205,13 @@ def propose_slot(conn: sqlite3.Connection, product_id: int) -> tuple:
         choice = _slot_choices(conn, product_id, line)
         if choice:
             return (choice[0] if len(choice) == 1 else _in_order(conn, product_id, choice)), 1
+        try:            # no storage takes its material: the reserve, and only without any reserve a storage set for others
+            return reserve_slot(conn, home, line), 0
+        except InventoryError:
+            choice = _slot_choices(conn, product_id, line, foreign=True)
+            if choice:
+                return choice[0], 1
+            raise
     else:
         multi = _multi_slot(conn, product_id, line)
         if multi:
@@ -212,16 +219,20 @@ def propose_slot(conn: sqlite3.Connection, product_id: int) -> tuple:
     return reserve_slot(conn, home, line), 0
 
 
-def _slot_choices(conn: sqlite3.Connection, product_id: int, line: str) -> list:
+def _slot_choices(conn: sqlite3.Connection, product_id: int, line: str, foreign: bool = False) -> list:
     """The free slots a new spool of this product may go to, all in one storage: the slots locked or kept for its
     color, else the free slots of the storage that suits it best (one that names this material, or has a free slot
-    that does, first, then those that take everything, then the others; the home storage before its equals)."""
+    that does, first, then those that take everything; the home storage before its equals). A storage set for other
+    materials only where a slot of it names this one ("What goes in here?"), or with foreign (no reserve at all)."""
     free = fitting_free_slots(conn, line, product_id)
     kept = _kept(conn, product_id, free)
     if kept:
         return kept
     home = db.home_cabinet(line)
     opts = db.slot_opts_by_id()
+    if not foreign:
+        shut = [db.cab_prefix(c["key"]) for c in db.cabinets() if not db.takes(c, line)]
+        free = [x for x in free if db.slot_takes(opts.get(x), line) == 2 or not any(x.startswith(p) for p in shut)]
     named = [x for x in free if db.slot_takes(opts.get(x), line) == 2]
     rank = {c["key"]: (-2 if any(x.startswith(db.cab_prefix(c["key"])) for x in named) else -db.takes(c, line), c["key"] != home)
             for c in db.cabinets()}
@@ -687,6 +698,9 @@ def _gap_slot(conn: sqlite3.Connection, s: dict, free: list, how: dict, ways: di
     is not ordered anew, so its own order counts (by color across the lines, by line, by number ...: the way its
     spools follow with the fewest out of turn; the way set for tidying up first when equal). Then the fewest spools
     on the wrong side of the slot, then right beside a spool rather than amid free slots, then the first."""
+    opts = db.slot_opts_by_id()       # slots that name its material first (as for a single new spool)
+    best = max(db.slot_takes(opts.get(x), s["line"]) for x in free)
+    free = [x for x in free if db.slot_takes(opts.get(x), s["line"]) == best]
     cab = conn.execute("SELECT cabinet FROM slots WHERE id = ?", (free[0],)).fetchone()["cabinet"]
     pos, rows = _cab_rows(conn, cab)
     if cab not in ways:
