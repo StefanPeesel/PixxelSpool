@@ -1003,6 +1003,8 @@ class BambuThread(threading.Thread):
             ts, jb, ht = trays(self.raw), job(self.raw), ha_trays(self.raw, model_name(self._serial))
             a = (self.raw.get("print") or {}).get("ams") or {}
             bits = [a.get(k) for k in ("tray_exist_bits", "tray_read_done_bits", "tray_reading_bits", "tray_is_bbl_bits")]
+            # an AMS's own power supply plugged in or out later: the slots must be sent again, nothing else changes there
+            pwr = [_own_power(u) for u in _units(a)]
         if bits != self._bits:
             log.debug("AMS bits (exist, read done, reading, bambu): %s", bits)
         if bits != self._bits and self._bits is not None and self._mqtt is not None:
@@ -1012,7 +1014,7 @@ class BambuThread(threading.Thread):
             self._soon = [now + 1.5, now + 6, now + 15]
         self._bits = bits
         sig = json.dumps([[(t["name"], t["tray_uuid"], t["remain"], t["active"], t["humidity"], t["type"], t["color"])
-                           for t in ts], bits, jb["state"], int(jb["progress"] or 0), jb["errors"]])
+                           for t in ts], bits, pwr, jb["state"], int(jb["progress"] or 0), jb["errors"]])
         active = jb["state"] in ("prepare", "running", "pause")
         if active and not self._was_active:
             # a new print: read its file again even if it has the same id as the last one (#189: a local print of the
