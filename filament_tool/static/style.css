@@ -3691,3 +3691,12 @@ body.sorting .slot.blk[data-b="0"] { --bc: #3b82f6; } body.sorting .slot.blk[dat
 body.sorting .slot.blk[data-b="2"] { --bc: #10b981; } body.sorting .slot.blk[data-b="3"] { --bc: #ec4899; }
 body.sorting .slot.blk[data-b="4"] { --bc: #8b5cf6; } body.sorting .slot.blk[data-b="5"] { --bc: #ef4444; }
 body.sorting .slot.blk.picked { outline: 3px solid var(--ink); outline-offset: 1px; }
+
+/* select mode: "Cancel" sits in the bar after "Select all", not in the storage head */
+body.selecting .cabtools .selbtn { display: none; }
+/* "Arrange" reads like the buttons next to it */
+.ordmenu > .morebtn { font-weight: 500; letter-spacing: 0; }
+/* step 1: a setting that differs from the storage's own */
+.tidyset .warnmark { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 6px; border-radius: 50%; vertical-align: -2px;
+  background: var(--warn); color: #1a1a1a; font-size: 11px; font-weight: 800; }
+.thlooks .chipbtn:not(.on) { opacity: .75; }

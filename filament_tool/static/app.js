@@ -2654,7 +2654,7 @@ function ordMenu(off) {
   m.hidden = off;
   if (!m.firstChild) m.innerHTML = `<button type="button" class="morebtn small" aria-haspopup="menu">${L("Arrange")} ▾</button><div class="menu" role="menu" hidden>
     <button type="button" id="tidymode" role="menuitem">${L("Reorder")} …<small>${L("PixxelSpool suggests a new order for the storage")}</small></button>
-    <button type="button" id="sortmode" role="menuitem">${L("Move by hand")}<small>${L("Drag spools, or tap one and then its new slot")}</small></button></div>`;
+    <button type="button" id="sortmode" role="menuitem">${L("Move")}<small>${DRAG.matches ? L("Drag spools to their new slot") : L("Tap a spool, then its new slot")}</small></button></div>`;
 }
 // one mode for arranging, the storage stays the work surface: 2 = preview, 3 = moving the spools, "move" = by hand
 const tidyMode = () => (SORT.on ? (SORT.target ? 2 : "move") : TIDY && TIDY_OPEN ? 3 : 0);
@@ -2675,7 +2675,7 @@ function drawModeBar() {
   const n = sortMoved().length;
   const btn = ([k, t, cls = ""]) => `<button type="button" class="${cls}" ${k}>${esc(t)}</button>`;
   bar.innerHTML = !m ? "" : `<span class="ml">${btn(m === 3 ? ["data-tidyend", L("Stop tidying"), "link"] : ["data-sortx", L("Cancel"), "link"])}</span>
-    <span class="mm">${m === "move" ? `<b>${esc(L("Move by hand"))}</b>` : tidySteps(m)}</span>
+    <span class="mm">${m === "move" ? `<b>${esc(L("Move"))}</b>` : tidySteps(m)}</span>
     <span class="mr">${btn(m === 3 ? ["data-tidyclose", L("Later"), "link"]
       : m === 2 ? (n ? ["data-tidygo", L("Move the spools"), "primary"] : ["data-sortx", L("Done"), "link strong"])
       : n ? ["data-sortok", L("Apply"), "primary"] : ["data-sortx", L("Done"), "link strong"])}</span>`;
@@ -2700,7 +2700,7 @@ function drawSortBar() {
   if (m === "move") {
     bar.innerHTML = `<span class="grow">${n ? esc(Lp(n, "{0} change planned", "{0} changes planned"))
       : selSp ? `<b>${esc(cname(selSp))}</b> ${esc(L("selected: tap the slot where it should go."))}`
-      : esc(L("Tap a spool, then the slot where it should go. A spool there swaps.") + (DRAG.matches ? " " + L("With a mouse you can also drag.") : ""))}</span>
+      : esc(DRAG.matches ? L("Drag a spool onto its new slot. A spool there swaps.") : L("Tap a spool, then the slot where it should go. A spool there swaps."))}</span>
       ${n ? `<button class="small" data-sortx>${L("Discard")}</button>` : ""}`;
     return;
   }
@@ -2806,7 +2806,7 @@ async function tidyStart(cab = SORT.cab || "") {
   const rowsOf = (k) => (k ? cabs.filter((c) => c.key === k) : cabs).some((c) => c.line_rows);
   const st = { cab, by: TIDY_HOW.by || "line", groups: new Set(TIDY_HOW.groups || []), gap: !!TIDY_HOW.gap, rows: rowsOf(cab),
     hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
-  const tgl = (k, on, label, sub = "") => `<label class="tgl"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}><span class="tglui" aria-hidden="true"></span><span>${esc(label)}${sub ? `<br><span class="sub">${esc(sub)}</span>` : ""}</span></label>`;
+  const tgl = (k, on, label, sub = "") => `<label class="tgl"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}><span class="tglui" aria-hidden="true"></span><span>${esc(label)}${sub ? `<br><span class="sub">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.slice(1))}` : esc(sub)}</span>` : ""}</span></label>`;
   const dots = (cols) => `<span class="thdots" aria-hidden="true">${cols.map((c) => c ? `<i style="background:${c}"></i>` : "<b></b>").join("")}</span>`;
   const draw = () => {
     const spools = inCab(st.cab), looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
@@ -2821,16 +2821,16 @@ async function tidyStart(cab = SORT.cab || "") {
         <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${dots(["#f4f4f4", "#e8e2d6", "#f2c200", "#e03030", "#c8102e", "#2b6fd6", "#3a4f7a", "#222"])}
           <b>${L("By color across the lines")}</b><span class="sub">${L("All reds together, whether Basic, Matte or Silk. Each material on its own: PLA, then PETG …")}</span></button>
       </div>
-      ${st.by === "color" && looks.length ? `<h4>${L("As a block of their own")}</h4><p class="sub">${L("These looks stand together after the plain colors of their material.")}</p>
-        <div class="thlooks">${looks.map(([k, t, n]) => `<button type="button" class="chipbtn${st.groups.has(k) ? " on" : ""}" data-thlook="${k}" aria-pressed="${st.groups.has(k)}">${esc(t)} <span class="sub">${n}</span></button>`).join("")}</div>` : ""}
+      ${st.by === "color" && looks.length ? `<h4>${L("As a block of their own")}</h4><p class="sub">${L("Chosen looks stand together after the plain colors of their material. Looks not chosen go in among the colors.")}</p>
+        <div class="thlooks">${looks.map(([k, t, n]) => `<button type="button" class="chipbtn${st.groups.has(k) ? " on" : ""}" data-thlook="${k}" aria-pressed="${st.groups.has(k)}">${st.groups.has(k) ? "✓ " : ""}${esc(t)} <span class="sub">${n}</span></button>`).join("")}</div>` : ""}
       <h4>${L("Colors")}</h4><div class="seg on-always" role="group">
         <button type="button" data-thhue="1" class="${st.hue ? "on" : ""}">${L("Like a color strip")}</button><button type="button" data-thhue="0" class="${st.hue ? "" : "on"}">${L("By Bambu number")}</button></div>
       <h4>${L("Room")}</h4>
-      ${tgl("rows", st.rows, st.by === "color" ? L("Each block starts on a new level") : L("Each line starts on a new level"), L("Set in the storage, here only for this time."))}
+      ${tgl("rows", st.rows, st.by === "color" ? L("Each block starts on a new level") : L("Each line starts on a new level"), st.rows !== rowsOf(st.cab) ? "!" + L("Differs from the storage's setting: only for this time.") : L("As set in the storage."))}
       ${tgl("gap", st.gap, st.by === "color" ? L("A free slot after each block") : L("A free slot after each line"), L("Room for the next new color."))}
       ${waiting ? tgl("res", st.res, Lp(waiting, "Sort in {0} spool from the reserve", "Sort in {0} spools from the reserve"), L("Colors that have no place in the storage yet.")) : ""}
       ${onOrder ? tgl("orders", st.orders, Lp(onOrder, "Keep a slot for {0} ordered color", "Keep slots for {0} ordered colors"), L("Colors on the way that have no place yet: their slot stays free.")) : ""}
-      ${manual ? tgl("keep", !st.keep, Lp(manual, "{0} spool you placed yourself may move", "{0} spools you placed yourself may move")) : ""}
+      ${manual ? tgl("keep", st.keep, L("Keep the slots you chose yourself"), Lp(manual, "You put {0} spool on its slot yourself. Off: it may move too.", "You put {0} spools on their slots yourself. Off: they may move too.")) : ""}
     </div>`;
   };
   const on = (e) => {
@@ -2840,7 +2840,7 @@ async function tidyStart(cab = SORT.cab || "") {
     else if (b.dataset.thby) st.by = b.dataset.thby;
     else if (b.dataset.thlook) st.groups.has(b.dataset.thlook) ? st.groups.delete(b.dataset.thlook) : st.groups.add(b.dataset.thlook);
     else if (b.dataset.thhue) st.hue = b.dataset.thhue === "1";
-    else if (e.type === "change") { const k = b.dataset.th; if (k === "keep") st.keep = !b.checked; else st[k] = b.checked; if (k === "rows") st.rowsSet = true; return; }
+    else if (e.type === "change") { const k = b.dataset.th; st[k] = b.checked; if (k === "rows") st.rowsSet = true; else return; }
     else return;
     box.outerHTML = draw();
   };
@@ -3365,7 +3365,7 @@ function markSel() {
     <span class="selacts">${n ? `<button data-bulk="price">${L("Price")}</button><button data-bulk="dried">${L("Dried")}</button>
       <button data-bulk="lock">${L("Lock slot")}</button><button data-bulk="reserve">${L("To reserve")}</button><button data-bulk="empty">${L("Empty")}</button>
       <button class="danger" data-bulk="delete">${L("Delete")}</button>` : ""}
-      <button data-bulk="cab">${L("Select all")}</button></span>`;
+      <button data-bulk="cab">${L("Select all")}</button><button class="selbtn on">${L("Cancel")}</button></span>`;
   bar.querySelectorAll("[data-bulk]").forEach((b) => (b.onclick = () => bulkAct(b.dataset.bulk)));
 }
 async function bulkAct(act) {
