@@ -25,6 +25,7 @@ body { margin: 0; font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", 
 body { -webkit-user-select: none; user-select: none; }
 input, textarea, [contenteditable], pre, code, kbd, samp, .logbox, .pmsgs, .dlist .drow:not(.tap) > dd, .upnotesbody, .about,
 #sysinfo { -webkit-user-select: text; user-select: text; }
+.wrcode, .rcode { -webkit-user-select: all; user-select: all; }      /* codes: one click marks the whole code */
 header { position: sticky; top: 0; z-index: 5; display: flex; gap: 16px; align-items: center;
          flex-wrap: wrap; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
 h1 { font-size: 18px; margin: 0; }
@@ -2623,7 +2624,8 @@ body.hasdeliv main, body.hasdeliv #catalog { padding-bottom: 120px; }
 .wreaders { margin: 14px 0 6px; }
 .wreaders h4 { margin: 0 0 4px; }
 .wreaders code { display: inline-block; margin: 2px 4px 2px 0; }
-.wrcode { font-size: 26px; letter-spacing: 2px; font-variant-numeric: tabular-nums; }
+.wrcode { font-size: 26px; letter-spacing: 2px; font-variant-numeric: tabular-nums; vertical-align: middle; }
+.wrcodebox [data-wrcopy] { vertical-align: middle; margin-left: 6px; }
    /* the gap is only drawn: copying gives the 6 digits without a space */
 #readertool .rsec { margin: 16px 0 6px; font-size: 15px; }
 #readertool .rsec:first-of-type { margin-top: 4px; }

@@ -652,7 +652,7 @@ function showRecoveryCode(code) {
         : "Without the code, the password can only be removed on the Pi itself (terminal) or in the Windows or Mac app.")}</p></div>`,
     { title: L("Your recovery code"), block: true, noCancel: true, ok: L("I've written it down"),
       extra: [{ label: L("Copy"), value: "copy" }, { label: L("Print"), value: "print" }] }).then((v) => {
-    if (v === "copy") { navigator.clipboard?.writeText(code).then(() => toast(L("Copied"))).catch(() => {}); return showRecoveryCode(code); }
+    if (v === "copy") { copyText(code); return showRecoveryCode(code); }
     if (v === "print") {
       const w = window.open("", "_blank");
       if (w) { w.document.write(`<title>PixxelSpool</title><body style="font-family:system-ui;padding:40px"><h2>PixxelSpool – ${esc(L("Your recovery code"))}</h2><p style="font:700 28px ui-monospace,monospace;letter-spacing:.08em">${esc(code)}</p><p>${esc(new Date().toLocaleDateString(LOCALE))}</p></body>`); w.document.close(); w.print(); }
@@ -9856,12 +9856,17 @@ function drawSystem() {
 }
 function copyText(text) {
   const done = () => toast(L("Copied"));
-  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(done).catch(() => {});
-  const ta = document.createElement("textarea");   // plain http in the home network: the old way
-  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
-  document.body.appendChild(ta); ta.select();
-  try { document.execCommand("copy"); done(); } catch (e) { /* the text stays selectable */ }
-  ta.remove();
+  // the clipboard API needs https (and in Home Assistant's frame it may be refused): plain http in the home network
+  // still copies the old way, through a hidden field
+  const old = () => {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.readOnly = true; ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+    let ok = false; try { ok = document.execCommand("copy"); } catch (e) { /* the text stays selectable */ }
+    ta.remove(); if (ok) done();
+  };
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(done, old);
+  old();
 }
 function drawUpdate() {
   const box = $("#updatebox"), u = updSt; if (!box) return;
@@ -10125,11 +10130,12 @@ async function drawWreaders() {
   const box = $("#wrCode"), on = d.code_active && wrCodeShown;
   box.hidden = !on; $("#wrPair").hidden = on;
   if (on && !box.querySelector(`[data-code="${wrCodeShown}"]`)) {
-    box.innerHTML = `<div class="wrcodebox" data-code="${esc(wrCodeShown)}"><span class="sub">${L("Pairing code:")}</span> <b class="wrcode" translate="no">${esc(wrCodeShown)}</b>
+    box.innerHTML = `<div class="wrcodebox" data-code="${esc(wrCodeShown)}"><span class="sub">${L("Pairing code:")}</span> <b class="wrcode" translate="no">${esc(wrCodeShown)}</b> <button type="button" class="small" data-wrcopy>${L("Copy")}</button>
       <ol class="sub wrsteps"><li>${L("Open the reader's own page in the browser (the installer and your router show its address).")}</li>
         <li>${L("Enter the PixxelSpool address:")} ${d.addresses.map((a) => `<code translate="no">${esc(a)}</code>`).join(` <span class="sub">${L("or")}</span> `)}</li>
         <li>${L("Then enter this code. A rising melody means paired.")}</li></ol>
       <p class="sub">${L("The code is valid for 10 minutes.")}</p><div class="actions"><button id="wrCancel">${L("Cancel")}</button></div></div>`;
+    box.querySelector("[data-wrcopy]").onclick = () => copyText(wrCodeShown);
     $("#wrCancel").onclick = async () => { wrCodeShown = ""; await api("api/wreader/code", { method: "POST", body: { cancel: true } }).catch(() => {}); drawWreaders(); };
   } else if (!on) { wrCodeShown = ""; box.innerHTML = ""; }
   if (!listChanged) return;
