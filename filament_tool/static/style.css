@@ -66,6 +66,11 @@ main > * { min-width: 0; }
 .side { position: sticky; top: calc(var(--headh, 64px) + 12px); display: flex; flex-direction: column; gap: 14px;
   /* beta.2: the left column scrolls on its own (mouse over it), the storage on the right with the page */
   max-height: calc(100dvh - var(--headh, 64px) - 32px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;   /* no bar: it would take width and the cards would jump */
+/* where the column goes on (above or below), its edge fades out instead of ending in a hard cut (classes from app.js) */
+.side.fadeb { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
+.side.fadet { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); }
+.side.fadet.fadeb { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 40px), transparent); }
   margin: -6px; padding: 6px; }
 aside { background: var(--card); border: 1px solid var(--line);
         border-radius: 12px; padding: 18px; }

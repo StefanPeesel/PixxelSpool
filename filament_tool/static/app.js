@@ -1259,6 +1259,16 @@ headRO?.observe($("header"));
   const sideRO = window.ResizeObserver && new ResizeObserver(sideTop);
   sideRO?.observe($(".side")); sideRO?.observe($("header"));
   addEventListener("resize", sideTop); touchCols.addEventListener?.("change", sideTop); }
+// the left column scrolls on its own (computer, no bar): its edges fade where more follows, so it does not look cut off
+{ const side = $(".side");
+  let queued = false;
+  const edges = () => { queued = false;
+    const rest = side.scrollHeight - side.clientHeight - side.scrollTop;
+    side.classList.toggle("fadeb", rest > 2); side.classList.toggle("fadet", side.scrollTop > 2); };
+  const later = () => { if (!queued) { queued = true; requestAnimationFrame(edges); } };
+  side.addEventListener("scroll", later, { passive: true }); addEventListener("resize", later);
+  new MutationObserver(later).observe(side, { childList: true, subtree: true });
+  if (window.ResizeObserver) new ResizeObserver(later).observe(side); }
 // top bar: how narrow it has to be so that everything stays in one row (the steps are in style.css, data-fit)
 function fitHeader() {
   const h = $("header"), bell = $("#bell"), b = document.body.classList, was = h.dataset.fit || "0";
