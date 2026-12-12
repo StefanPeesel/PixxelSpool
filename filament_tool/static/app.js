@@ -2676,12 +2676,13 @@ function ordMenu(off) {
   const m = $("#ordmenu"); if (!m) return;
   m.hidden = off;
   if (!m.firstChild) m.innerHTML = `<button type="button" class="morebtn small" aria-haspopup="menu">${L("Arrange")} ▾</button><div class="menu" role="menu" hidden>
-    <button type="button" id="tidymode" role="menuitem">${L("Reorder")} …<small>${L("PixxelSpool suggests a new order for the storage")}</small></button>
+    <button type="button" id="tidymode" role="menuitem">${L("Reorder")}<small>${L("PixxelSpool suggests a new order for the storage")}</small></button>
     <button type="button" id="sortmode" role="menuitem">${L("Move")}<small>${DRAG.matches ? L("Drag spools to their new slot") : L("Tap a spool, then its new slot")}</small></button>
-    <button type="button" id="lockview" role="menuitemcheckbox" aria-checked="false">${L("Show locked slots")}<small>${L("Locked slots stand out, the others fade")}</small></button></div>`;
+    <button type="button" id="lockview" role="menuitemcheckbox" aria-checked="false">${L("Highlight locked slots")}<small>${L("Locked slots stand out, the others fade")}</small></button></div>`;
 }
 // Arrange › Show locked slots: the locked ones stand out, all others fade (until switched off again)
 function markLocks() {
+  if (document.body.classList.contains("lockview") && tidyMode()) document.body.classList.remove("lockview");     // off while arranging: there the storage shows the new order
   const on = document.body.classList.contains("lockview");
   document.querySelectorAll("#cabs .slot[data-slot]").forEach((e) => e.classList.toggle("lk", on && !!slotById(e.dataset.slot)?.lock));
   const b = $("#lockview"); if (b) { b.setAttribute("aria-checked", on); b.classList.toggle("on", on); }
