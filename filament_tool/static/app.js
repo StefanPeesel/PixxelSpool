@@ -2997,7 +2997,7 @@ async function tidyStart(cab = SORT.cab || "") {
     // the plain colors: two of each family (white and the rainbow first), each family framed with its name
     const pp = famPick(plain, own.length ? 6 : 9, 2, st.hue);
     const right = levels([
-      ...(plain.length ? [{ cells: pp.runs.flatMap((r) => r.c.map((x) => ({ hex: x.hex, t: letter(x.line), fam: famName(tidyFam(tidyHue(r.c[0].hex, r.c[0].name_en || ""))), g: r.i }))), more: pp.more }] : []),
+      ...(plain.length ? [{ cells: pp.runs.flatMap((r) => r.c.map((x) => ({ hex: x.hex, t: letter(x.line), fam: famName(r.f), g: r.i }))), more: pp.more }] : []),
       ...own.map(([t, xs]) => ({ cells: xs.slice(0, 4).map((x) => ({ hex: x.hex, t: letter(x.line), fam: t })), more: xs.length > 4 }))], 8, 3);
     const legend = `<span class="thleg" aria-hidden="true">${[...letters.values()].map(([t, n]) => `<i>${esc(t)}</i> ${esc(n)}`).join(" ")}</span>`;
     return { left: dots(left), right: dots(right) + legend };
