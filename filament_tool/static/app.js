@@ -2332,13 +2332,6 @@ function amsHum(ts) {
   return `<span class="amshum ${cls}" title="${esc(L("{0} % humidity", Math.round(hu.humidity)) + " · " + L("Target for the loaded material: at most {0} %", limit))}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.drop}</svg>${Math.round(hu.humidity)}&nbsp;%</span>${hu.ams_temp != null ? `<span class="amstemp sub">${fmtT(Math.round(hu.ams_temp))}</span>` : ""}`;
 }
 // #112: Filament Track Switch: which slot sits in each of its two inputs and which nozzle it feeds
-function amsSwitch(ts) {
-  const sw = (printerData?.printers || []).find((p) => p.id === ts[0]?.printer)?.switch;
-  if (!sw) return "";
-  const noz = { right: L("right nozzle"), left: L("left nozzle") };
-  const lanes = sw.lanes.map((l, i) => l.slot ? `${esc(tr(l.slot))}${l.nozzle ? " → " + esc(noz[l.nozzle]) : ""}` : esc(L("Input {0} empty", i + 1)));
-  return `<ul class="amsmisc"><li class="swrow"><span class="slotname">${esc(L("Track Switch"))}</span><span class="what sub">${lanes.join(" · ")}</span></li></ul>`;
-}
 // each AMS unit (AMS 1, AMS HT …) in its own frame: a head with its humidity, folded a row of color dots;
 // folds on its own, remembered per printer and unit (unset: open in an open card and the AMS card, folded in a folded card)
 let amsUnitOpen = {};
@@ -2349,9 +2342,8 @@ function amsUnits(ts, dflt) {
     const used = us.filter((t) => !isEmptyTray(t)).length;
     const dot = (t) => isEmptyTray(t) ? '<span class="swatch none"></span>' : t.spool ? sw(t.spool)
       : t.color && !/^#?0{6}00$/i.test(t.color) ? sw(t.color.slice(0, 7)) : '<span class="swatch unknown"></span>';
-    const pwr = us.some((t) => t.own_power) ? `<span class="pwr" title="${esc(L("This AMS has its own power supply"))}" aria-label="${esc(L("This AMS has its own power supply"))}">⚡</span>` : "";
     return `<div class="amsunit ${open ? "open" : ""}" data-unit="${esc(key)}">
-      <div class="amsuh" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(tr(u))}</b>${pwr}${amsHum(us)}<span class="amsgap"></span><span class="amsdots" aria-hidden="true">${us.map(dot).join("")}</span><span class="sub amsn">${T("amsSummary", used)}</span><span class="chev">›</span></div>
+      <div class="amsuh" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(tr(u))}</b>${amsHum(us)}<span class="amsgap"></span><span class="amsdots" aria-hidden="true">${us.map(dot).join("")}</span><span class="sub amsn">${T("amsSummary", used)}</span><span class="chev">›</span></div>
       <ul>${us.map((t) => amsItem(t, true)).join("")}</ul></div>`;
   }).join("");
 }
@@ -2363,7 +2355,7 @@ const amsInCard = (t) => !isExt(t) && amsInPrinter() && printersShown().some((p)
 function pams(p, cardOpen) {
   const ts = (overview?.ams || []).filter((t) => !isExt(t) && t.printer === p.id);
   if (!p.connected || !amsInPrinter() || !ts.length) return "";
-  return `<div class="ams open pext pextnew pams">${amsUnits(ts, cardOpen)}${cardOpen ? amsSwitch(ts) : ""}</div>`;
+  return `<div class="ams open pext pextnew pams">${amsUnits(ts, cardOpen)}</div>`;
 }
 document.addEventListener("click", (e) => {
   const h = e.target.closest(".amsuh"); if (!h) return;
@@ -2395,7 +2387,7 @@ function drawAms() {
   el.classList.toggle("open", amsOpen || view === "printerview");
   // several printers: each in its own tinted block with its picture and name, so they don't run into each other
   const units = groups.map((g) => { const ts = ams.filter((t) => t.printer === g); if (!ts.length) return "";
-    const body = amsUnits(ts, true) + amsSwitch(ts);
+    const body = amsUnits(ts, true);
     if (groups.length < 2) return body;
     const p = (printerData?.printers || []).find((x) => x.id === g);
     return `<div class="amspgrp"><div class="amsprinter">${printerPic(p)}<b>${esc(ts[0].printer_name || "")}</b><span class="sub">${T("amsSummary", ts.filter((t) => !isEmpty(t)).length)}</span></div>${body}</div>`; }).join("");
@@ -7642,10 +7634,23 @@ function pfull(p) {
   const nozFoot = (n) => n ? [n.diameter != null ? `${n.diameter.toFixed(1)} mm` : "", { "hardened steel": L("hardened"), "stainless steel": L("stainless") }[n.material] ?? tr(n.material || ""),
     n.flow === "High Flow" ? n.flow : ""].filter(Boolean).map((x) => `<span class="nw">${esc(x)}</span>`).join(" · ") : "";
   const nozTip = (n) => n ? [n.filament || "", n.hours != null ? L("{0} h running time", n.hours) : ""].filter(Boolean).join(" · ") : "";
-  const tiles = [...(p.temps || []).filter((t) => t.cur != null).map((t) => detTile(esc(tr(t.label)), tv(t), { foot: nozFoot(nozOf(t)), tip: nozTip(nozOf(t)) })), p.air ? detTile(L("Air"), esc(tr(p.air))) : ""].filter(Boolean);
+  const tiles = [...(p.temps || []).filter((t) => t.cur != null).map((t) => detTile(esc(tr(t.label)), tv(t), { foot: nozFoot(nozOf(t)), tip: nozTip(nozOf(t)) })), p.air ? detTile(L("Air"), esc(tr(p.air))) : "", addonTile(p)].filter(Boolean);
   return `${showJob ? `<div class="pjob pjobnew"><div class="pjobhead"><b class="grow jobname" role="button" tabindex="0" data-file="${esc(p.file || "")}" data-project="${esc(p.project || "")}" title="${esc(L("Tap to rename"))}">${esc(p.name || L("Print job"))}${p.project ? ` <span class="pprojtag">${esc(p.project)}</span>` : ""}</b>${meta ? `<span class="sub">${esc(meta)}</span>` : ""}</div>
     ${active ? jobTiles(p) : ""}</div>` : ""}
     ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${pams(p, true)}${pext(p)}${rack.replace('<details class="rack"', '<details class="rack dfold"')}`;
+}
+// add-ons as small icons in a tile: an AMS on its own power supply, the Filament Track Switch; a short note on hover or tap
+const ADDON_ICO = {
+  power: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+  switch: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 14 4 4-4 4M18 2l4 4-4 4M2 18h2c1.5 0 2.7-.7 3.5-1.9l6-8.2C14.3 6.7 15.5 6 17 6h5M2 6h2c1.5 0 2.7.7 3.5 1.9M22 18h-5c-1.5 0-2.7-.7-3.5-1.9l-.5-.7"/></svg>',
+};
+function addonTile(p) {
+  const pw = [...new Set((overview?.ams || []).filter((t) => t.printer === p.id && t.own_power).map(unitOf))].map((u) => tr(u));
+  const side = { right: L("right"), left: L("left") };
+  const ico = (k, tip) => `<span class="addon ${k}" tabindex="0" role="img" aria-label="${esc(tip)}" data-tip="${esc(tip)}">${ADDON_ICO[k]}</span>`;
+  const icons = [pw.length ? ico("power", L("{0}: own power supply", pw.join(", "))) : "",
+    p.switch ? ico("switch", ["Track Switch", ...p.switch.lanes.map((l, i) => `${i + 1}: ${l.slot ? tr(l.slot) + (l.nozzle ? " → " + side[l.nozzle] : "") : L("empty")}`)].join(" · ")) : ""].filter(Boolean);
+  return icons.length ? detTile(L("Add-ons"), `<span class="addons">${icons.join("")}</span>`, { cls: "addontile" }) : "";
 }
 function pext(p) {
   const ext = (overview?.ams || []).filter((t) => isExt(t) && t.printer === p.id && extShown(t));
