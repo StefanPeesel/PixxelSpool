@@ -7044,19 +7044,35 @@ const fitHint = (issues) => issues?.length ? `<div class="fithint">⚠︎ ${issu
 function drawPrintBtns() {
   const box = $("#printbtns"); if (!box) return;
   const n = project.length, pts = imgPts.length, f = $("#tmfname")?.textContent.trim();
-  // on a wide screen the buttons are tall tiles; below the text a glimpse of what is inside (shown there only)
-  const pbtn = (k, ico, t, sub, peek = "") => `<button type="button" class="catbtn" data-listdlg="${k}">${icon(ico)}<span class="grow"><b>${esc(t)}</b><span class="sub">${esc(sub)}</span></span>${CHEV}${peek ? `<span class="peek" aria-hidden="true">${peek}</span>` : ""}</button>`;
+  // on a wide screen the buttons are tall tiles; below the text what is inside (colors, pictures), or while empty a
+  // field to drop the file on (shown there only)
+  const pbtn = (k, ico, t, sub, peek = "") => `<button type="button" class="catbtn" data-listdlg="${k}">${icon(ico)}<span class="grow"><b>${esc(t)}</b><span class="sub">${esc(sub)}</span></span>${CHEV}${peek ? `<span class="peek pk-${k}" aria-hidden="true">${peek}</span>` : ""}</button>`;
   const dot = (c) => `<i style="background:${c}"></i>`;
+  const field = (ico, desk, touch) => `<span class="pdrop">${icon(ico)}<span class="t-desk">${esc(desk)}</span><span class="t-touch">${esc(touch)}</span></span>`;
   const projDots = project.map((id) => products?.find((p) => p.id === id)).filter((p) => p?.hex).slice(0, 12).map((p) => dot(esc(p.hex))).join("");
+  const tmfDots = (tmf?.filaments || []).filter((x) => x.used && /^#?[0-9a-f]{6}/i.test(x.hex || "")).slice(0, 12).map((x) => dot(esc("#" + x.hex.replace("#", "").slice(0, 6)))).join("");
   const imgDots = imgPts.slice(0, 12).map((p) => dot(`rgb(${p.rgb.map((v) => +v || 0).join(",")})`)).join("");
   if (!arcData && !drawPrintBtns.arc) { drawPrintBtns.arc = true; loadArchive(); }      // for the count and the pictures on the tile
   const arcThumbs = (arcData?.files || []).slice(0, 4).map((x) => `<img src="api/archive/${esc(x.sha)}/thumb" loading="lazy" alt="">`).join("");
-  setHtml(box, pbtn("project", "layers", L("Plan a project"), n && $("#projsum").textContent || L("Put together the colors for a print"), projDots)
-    + pbtn("tmf", "file", L("Check 3MF"), tmf && f ? f : L("File from Bambu Studio"))
-    + pbtn("imgpick", "drop", L("Color from picture"), pts ? Lp(pts, "{0} point", "{0} points") : L("Find a color in a photo"), imgDots)
+  setHtml(box, pbtn("project", "layers", L("Plan a project"), n && $("#projsum").textContent || L("Put together the colors for a print"),
+      projDots || field("plus", L("Pick colors"), L("Pick colors")))
+    + pbtn("tmf", "file", L("Check 3MF"), tmf && f ? f : L("File from Bambu Studio"), tmf ? tmfDots : field("download", L("Drop a 3MF file here"), L("Choose 3MF file")))
+    + pbtn("imgpick", "drop", L("Color from picture"), pts ? Lp(pts, "{0} point", "{0} points") : L("Find a color in a photo"),
+      imgEl ? `<img class="pkpic" src="${esc(imgEl.src)}" alt=""><span class="pkdots">${imgDots}</span>` : field("download", L("Drop a photo here"), L("Choose picture")))
     + pbtn("arctool", "save", L("Print archive"), arcData?.files?.length ? Lp(arcData.files.length, "{0} file", "{0} files") : L("Print again, download"), arcThumbs));
   box.querySelectorAll("[data-listdlg]").forEach((b) => (b.onclick = () => openListDlg(b.dataset.listdlg)));
   box.querySelectorAll(".peek img").forEach((i) => (i.onerror = () => i.remove()));
+  // drop a file on "Check 3MF" or "Color from picture": the window opens and loads it right away
+  const take = { tmf: (file) => tmfOpen(file), imgpick: (file) => imgLoad(file) };
+  box.querySelectorAll('[data-listdlg="tmf"], [data-listdlg="imgpick"]').forEach((b) => {
+    const files = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+    b.ondragover = (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; b.classList.add("dropping"); };
+    b.ondragleave = (e) => { if (!b.contains(e.relatedTarget)) b.classList.remove("dropping"); };
+    b.ondrop = (e) => {
+      b.classList.remove("dropping"); const file = e.dataTransfer?.files?.[0]; if (!file) return;
+      e.preventDefault(); openListDlg(b.dataset.listdlg); take[b.dataset.listdlg](file);
+    };
+  });
 }
 function drawProject() {
   $("#projclear").closest(".actions").hidden = !project.length;   // nothing to clear
@@ -7320,8 +7336,9 @@ $("#imgremove").onclick = () => {
   imgEl = null; imgPts = []; $("#imgfile").value = ""; $("#imgwrap").hidden = true;
   const cv = $("#imgcv"); cv.width = cv.height = 0; drawImgPick();
 };
-$("#imgfile").onchange = () => {
-  const f = $("#imgfile").files[0]; if (!f) return;
+$("#imgfile").onchange = () => { const f = $("#imgfile").files[0]; if (f) imgLoad(f); };
+function imgLoad(f) {
+  if (!/^image\//.test(f.type || "")) return toast(L("Please choose a picture."));
   const url = URL.createObjectURL(f), im = new Image();
   im.onload = () => {
     const max = 1600, k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
@@ -7329,7 +7346,7 @@ $("#imgfile").onchange = () => {
     imgEl = im; imgPts = []; $("#imgwrap").hidden = false; drawImgPick();
   };
   im.src = url;
-};
+}
 $("#imgcv").onclick = (e) => {
   if (!imgEl) return;
   const cv = $("#imgcv"), r = cv.getBoundingClientRect();
@@ -7479,8 +7496,8 @@ function analyze3mf(file, onProg = () => {}, ctl = {}) {
 if (!(/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))) $("#tmffile").accept = ".3mf,model/3mf";
 $("#tmfremove").onclick = () => { tmf = null; $("#tmfname").textContent = ""; drawTmf(); };
 let tmfCtl = null;
-$("#tmffile").onchange = async () => {
-  const f = $("#tmffile").files[0]; $("#tmffile").value = ""; if (!f) return;
+$("#tmffile").onchange = () => { const f = $("#tmffile").files[0]; $("#tmffile").value = ""; if (f) tmfOpen(f); };
+async function tmfOpen(f) {
   if (!/\.3mf$/i.test(f.name)) return toast(L("Please choose a .3mf file (from Bambu Studio or Orca Slicer)."));
   const old = tmfCtl; old?.cancel?.();
   const ctl = tmfCtl = {}, nameEl = $("#tmfname");
@@ -7502,7 +7519,7 @@ $("#tmffile").onchange = async () => {
     if (!ctl.cancelled) toast(e.message);
   }
   tmfCtl = null;
-};
+}
 
 let products = null, manLines = [];
 const BAMBU_BRAND = "Bambu Lab";
