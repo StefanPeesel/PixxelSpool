@@ -202,27 +202,34 @@ def propose_slot(conn: sqlite3.Connection, product_id: int) -> tuple:
     line = _line_of(conn, product_id)
     home = db.home_cabinet(line)
     if cabinet_spool(conn, product_id) is None:
-        free = fitting_free_slots(conn, line, product_id)
-        kept = _kept(conn, product_id, free)
-        if kept:
-            return (kept[0] if len(kept) == 1 else _in_order(conn, product_id, kept)), 1
-        # storages that name this material (or have a free slot that does) first, then those that take everything, then
-        # the others; the home storage before its equals
-        opts = db.slot_opts_by_id()
-        named = [x for x in free if db.slot_takes(opts.get(x), line) == 2]
-        rank = {c["key"]: (-2 if any(x.startswith(db.cab_prefix(c["key"])) for x in named) else -db.takes(c, line), c["key"] != home)
-                for c in db.cabinets()}
-        for key in sorted(rank, key=lambda k: rank[k]):
-            mine = [x for x in free if x.startswith(db.cab_prefix(key))]
-            if mine:
-                return _in_order(conn, product_id, mine), 1
-        for slot in free:
-            return slot, 1
+        choice = _slot_choices(conn, product_id, line)
+        if choice:
+            return (choice[0] if len(choice) == 1 else _in_order(conn, product_id, choice)), 1
     else:
         multi = _multi_slot(conn, product_id, line)
         if multi:
             return multi, 1
     return reserve_slot(conn, home), 0
+
+
+def _slot_choices(conn: sqlite3.Connection, product_id: int, line: str) -> list:
+    """The free slots a new spool of this product may go to, all in one storage: the slots locked or kept for its
+    color, else the free slots of the storage that suits it best (one that names this material, or has a free slot
+    that does, first, then those that take everything, then the others; the home storage before its equals)."""
+    free = fitting_free_slots(conn, line, product_id)
+    kept = _kept(conn, product_id, free)
+    if kept:
+        return kept
+    home = db.home_cabinet(line)
+    opts = db.slot_opts_by_id()
+    named = [x for x in free if db.slot_takes(opts.get(x), line) == 2]
+    rank = {c["key"]: (-2 if any(x.startswith(db.cab_prefix(c["key"])) for x in named) else -db.takes(c, line), c["key"] != home)
+            for c in db.cabinets()}
+    for key in sorted(rank, key=lambda k: rank[k]):
+        mine = [x for x in free if x.startswith(db.cab_prefix(key))]
+        if mine:
+            return mine
+    return free[:1]
 
 
 # colors that stand for a metal: together in a line, whatever their hue (gold, silver, bronze, copper ...)
@@ -610,7 +617,7 @@ def gaps_plan(conn: sqlite3.Connection, how: Optional[dict] = None) -> dict:
                 waiting.append(dict(r))
     else:
         waiting = _waiting(conn)
-    waiting.sort(key=lambda r: db.sort_key(r["line"] or "", r["bambu_no"]))
+    waiting.sort(key=lambda r: _tidy_key(r, {"by": "mix"}))
     ids = {w["id"] for w in waiting}
     target: dict = {}
     left = 0
@@ -622,13 +629,15 @@ def gaps_plan(conn: sqlite3.Connection, how: Optional[dict] = None) -> dict:
                 conn.execute("UPDATE spools SET slot_id = ?, in_cabinet = 1 WHERE id = ?", (slot, sid))
                 free.discard(slot)
                 target[sid] = slot
+        ways: dict = {}
         for w in waiting:
             if w["id"] in target or w["id"] in hold:
                 continue
-            slot, in_cab = propose_slot(conn, w["product_id"])
-            if not in_cab:
+            choice = _slot_choices(conn, w["product_id"], w["line"]) if cabinet_spool(conn, w["product_id"]) is None else []
+            if not choice:
                 left += 1
                 continue
+            slot = choice[0] if len(choice) == 1 else _gap_slot(conn, w, choice, how, ways)
             conn.execute("UPDATE spools SET slot_id = ?, in_cabinet = 1 WHERE id = ?", (slot, w["id"]))
             target[w["id"]] = slot
     finally:
@@ -638,6 +647,46 @@ def gaps_plan(conn: sqlite3.Connection, how: Optional[dict] = None) -> dict:
     return {"steps": steps, "target": {str(k): v for k, v in target.items()}, "tight": [], "manual": 0, "ordered": {},
             "on_order": 0, "reserve": len(target), "left": left, "waiting": len(waiting), "waiting_home": {},
             "line_order": db.LINE_ORDER}
+
+
+# the ways a storage may be ordered, for "only into gaps": the one its spools follow best counts
+_WAYS = [{"by": b, "hue": h} for b in ("mix", "color", "line") for h in (None, False)]
+
+
+def _gap_slot(conn: sqlite3.Connection, s: dict, free: list, how: dict, ways: dict) -> str:
+    """Of these free slots of one storage, the one where the spool s fits the order the storage has now: the storage
+    is not ordered anew, so its own order counts (by color across the lines, by line, by number ...: the way its
+    spools follow with the fewest out of turn; the way set for tidying up first when equal). Then the fewest spools
+    on the wrong side of the slot, then right beside a spool rather than amid free slots, then the first."""
+    cab = conn.execute("SELECT cabinet FROM slots WHERE id = ?", (free[0],)).fetchone()["cabinet"]
+    order = [r["id"] for r in conn.execute("SELECT id FROM slots WHERE kind = 'cabinet' AND cabinet = ? ORDER BY "
+                                           + db.SLOT_ORDER, (cab,))]
+    pos = {x: i for i, x in enumerate(order)}
+    rows = sorted((dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 AND sl.cabinet = ?", (cab,))
+                   if r["slot_id"] in pos), key=lambda r: pos[r["slot_id"]])
+    if cab not in ways:
+        own = {k: how[k] for k in ("by", "groups", "hue") if how.get(k) is not None}
+
+        def out_of_turn(w):
+            ks = [_tidy_key(r, w) for r in rows]
+            return sum(1 for i in range(len(ks)) for j in range(i + 1, len(ks)) if ks[i] > ks[j])
+        ways[cab] = min(([own] if own.get("by") else []) + _WAYS, key=out_of_turn)
+    way = ways[cab]
+    key = _tidy_key(s, way)
+    occ = [(pos[r["slot_id"]], _tidy_key(r, way)) for r in rows]
+    # by line, with "each line on a level of its own": a level with another line counts as a mix
+    lv = _levels(conn, cab) if way.get("by") == "line" and next((c for c in db.cabinets() if c["key"] == cab), {}).get("line_rows") else {}
+    lines_on: dict = {}
+    for r in rows:
+        lines_on.setdefault(lv.get(r["slot_id"]), set()).add(r["line"])
+
+    def cost(x):
+        i = pos.get(x, 1 << 20)
+        mix = bool(lv) and bool(lines_on.get(lv.get(x), set()) - {s["line"]})
+        wrong = sum(1 for j, k in occ if (j < i and k > key) or (j > i and k < key))
+        near = min((abs(i - j) for j, _ in occ), default=0)
+        return (mix, wrong, near, i)
+    return min(free, key=cost)
 
 
 def tidy_steps(conn: sqlite3.Connection, target: dict) -> tuple:

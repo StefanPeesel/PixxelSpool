@@ -1741,14 +1741,16 @@ async function manyResume() {
   Object.assign(SORT, { on: true, ops: [], noRes: false, cab: "", target: {}, plan: null, batch: { items: m.items, ids, from: m.from, mode: m.mode === "all" ? "all" : "gaps" },
     start: new Map(overview.slots.flatMap((sl) => sl.spools.map((x) => [x.id, sl.id]))), pin: m.pin || {}, hold: m.hold || [], sel: null, before: false });
   if (view !== "storage") showView("storage");
-  await tidySuggest("", SORT.batch.mode === "gaps" ? { gaps: true, only: ids } : m.how || null);
+  await tidySuggest("", SORT.batch.mode === "gaps" ? gapsHow(ids) : m.how || null);
   if (!SORT.plan) await manyPlan(SORT.batch.mode);     // a hand-placed slot is no longer free: start the way anew
 }
+// only into free slots: the server follows the order the storage has now; the way set for tidying up counts when equal
+const gapsHow = (ids) => ({ gaps: true, only: ids, by: TIDY_HOW.by || "color", groups: TIDY_HOW.groups || [] });
 // step 2: only into free slots (the storage stays as it is) or the whole storage in a new order, as in Reorder
 async function manyPlan(mode) {
   if (!SORT.batch) return;
   SORT.batch.mode = mode; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.before = false;
-  await tidySuggest("", mode === "gaps" ? { gaps: true, only: SORT.batch.ids } : null);
+  await tidySuggest("", mode === "gaps" ? gapsHow(SORT.batch.ids) : null);
 }
 // no reserve: the new spools have their slots already, putting them away only ticks them off
 function manyPutAway(info) {
