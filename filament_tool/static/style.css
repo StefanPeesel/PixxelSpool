@@ -3179,7 +3179,10 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 .v3dload { position: relative; width: 88px; height: 86px; }
 .v3dload::before { content: ""; position: absolute; inset: 4px 0 0; border-radius: 50%; opacity: .3; filter: blur(18px);
   background: conic-gradient(from 0deg, #ff3c8c, #ffc928, #3ce6a0, #2896ff, #aa50ff, #ff3c8c); animation: bootspin 6s linear infinite; }
-.v3dstack { position: absolute; inset: 0; transform-origin: 50% 82%; animation: v3dpop 4.2s ease-in-out infinite; }
+/* the fade runs through --v3dfade, not opacity itself: an opacity animation runs apart from the layers' clip-path
+   animations and at the restart showed the whole vase for a frame */
+@property --v3dfade { syntax: "<number>"; inherits: false; initial-value: 1; }
+.v3dstack { position: absolute; inset: 0; transform-origin: 50% 82%; opacity: var(--v3dfade, 1); animation: v3dpop 4.2s ease-in-out infinite; }
 .v3dload i { position: absolute; height: 5px; border-radius: 3px; clip-path: inset(0 100% 0 0 round 3px);
   background: linear-gradient(90deg, #ff3c8c, #ffc928, #3ce6a0, #2896ff, #aa50ff, #ff3c8c) 0 0 / 96px 100% repeat-x;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -1px 0 rgba(0,0,0,.14); }
@@ -3189,23 +3192,23 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 .v3dload b::after { content: ""; position: absolute; left: 3px; bottom: -4px; width: 8px; height: 8px; border-radius: 50%; filter: blur(2.5px);
   animation: v3dglow 4.2s linear infinite; }
 @keyframes v3dflow { to { background-position-x: calc(var(--o) - 96px); } }
-@keyframes v3dpop { 0%, 74% { transform: none; opacity: 1; } 80% { transform: translateY(-3px) scale(1.06); opacity: 1; } 86% { transform: none; opacity: 1; } 94%, 100% { transform: scale(.96); opacity: 0; } }
+@keyframes v3dpop { 0%, 74% { transform: none; --v3dfade: 1; } 80% { transform: translateY(-3px) scale(1.06); --v3dfade: 1; } 86% { transform: none; --v3dfade: 1; } 94%, 100% { transform: scale(.96); --v3dfade: 0; } }
 @keyframes v3dglow { 0% { background: #ff3c8c; } 18% { background: #ffc928; } 36% { background: #3ce6a0; } 54% { background: #2896ff; }
   72% { background: #aa50ff; opacity: 1; } 78%, 94% { background: #aa50ff; opacity: 0; } 100% { background: #ff3c8c; opacity: 0; } }
 .v3dload i:nth-child(1) { left: 22px; width: 44px; bottom: 14px; --o: -22px; background-position-x: var(--o); animation: v3dl0 4.2s linear infinite, v3dflow 2.8s linear infinite; }
-@keyframes v3dl0 { 0%, 3% { clip-path: inset(0 100% 0 0 round 3px); } 12%, 100% { clip-path: inset(0 0 0 0 round 3px); } }
+@keyframes v3dl0 { 0%, 3% { clip-path: inset(0 100% 0 0 round 3px); } 12%, 95% { clip-path: inset(0 0 0 0 round 3px); } 97%, 100% { clip-path: inset(0 100% 0 0 round 3px); } }
 .v3dload i:nth-child(2) { left: 16px; width: 56px; bottom: 20px; --o: -23px; background-position-x: var(--o); animation: v3dl1 4.2s linear infinite, v3dflow 2.8s linear infinite; }
-@keyframes v3dl1 { 0%, 13% { clip-path: inset(0 0 0 100% round 3px); } 22%, 100% { clip-path: inset(0 0 0 0 round 3px); } }
+@keyframes v3dl1 { 0%, 13% { clip-path: inset(0 0 0 100% round 3px); } 22%, 95% { clip-path: inset(0 0 0 0 round 3px); } 97%, 100% { clip-path: inset(0 0 0 100% round 3px); } }
 .v3dload i:nth-child(3) { left: 13px; width: 62px; bottom: 26px; --o: -27px; background-position-x: var(--o); animation: v3dl2 4.2s linear infinite, v3dflow 2.8s linear infinite; }
-@keyframes v3dl2 { 0%, 23% { clip-path: inset(0 100% 0 0 round 3px); } 32%, 100% { clip-path: inset(0 0 0 0 round 3px); } }
+@keyframes v3dl2 { 0%, 23% { clip-path: inset(0 100% 0 0 round 3px); } 32%, 95% { clip-path: inset(0 0 0 0 round 3px); } 97%, 100% { clip-path: inset(0 100% 0 0 round 3px); } }
 .v3dload i:nth-child(4) { left: 12px; width: 64px; bottom: 32px; --o: -33px; background-position-x: var(--o); animation: v3dl3 4.2s linear infinite, v3dflow 2.8s linear infinite; }
-@keyframes v3dl3 { 0%, 33% { clip-path: inset(0 0 0 100% round 3px); } 42%, 100% { clip-path: inset(0 0 0 0 round 3px); } }
+@keyframes v3dl3 { 0%, 33% { clip-path: inset(0 0 0 100% round 3px); } 42%, 95% { clip-path: inset(0 0 0 0 round 3px); } 97%, 100% { clip-path: inset(0 0 0 100% round 3px); } }
 .v3dload i:nth-child(5) { left: 13px; width: 62px; bottom: 38px; --o: -41px; background-position-x: var(--o); animation: v3dl4 4.2s linear infinite, v3dflow 2.8s linear infinite; }
-@keyframes v3dl4 { 0%, 43% { clip-path: inset(0 100% 0 0 round 3px); } 52%, 100% { clip-path: inset(0 0 0 0 round 3px); } }
+@keyframes v3dl4 { 0%, 43% { clip-path: inset(0 100% 0 0 round 3px); } 52%, 95% { clip-path: inset(0 0 0 0 round 3px); } 97%, 100% { clip-path: inset(0 100% 0 0 round 3px); } }
 .v3dload i:nth-child(6) { left: 16px; width: 56px; bottom: 44px; --o: -51px; background-position-x: var(--o); animation: v3dl5 4.2s linear infinite, v3dflow 2.8s linear infinite; }
-@keyframes v3dl5 { 0%, 53% { clip-path: inset(0 0 0 100% round 3px); } 62%, 100% { clip-path: inset(0 0 0 0 round 3px); } }
+@keyframes v3dl5 { 0%, 53% { clip-path: inset(0 0 0 100% round 3px); } 62%, 95% { clip-path: inset(0 0 0 0 round 3px); } 97%, 100% { clip-path: inset(0 0 0 100% round 3px); } }
 .v3dload i:nth-child(7) { left: 20px; width: 48px; bottom: 50px; --o: -62px; background-position-x: var(--o); animation: v3dl6 4.2s linear infinite, v3dflow 2.8s linear infinite; }
-@keyframes v3dl6 { 0%, 63% { clip-path: inset(0 100% 0 0 round 3px); } 72%, 100% { clip-path: inset(0 0 0 0 round 3px); } }
+@keyframes v3dl6 { 0%, 63% { clip-path: inset(0 100% 0 0 round 3px); } 72%, 95% { clip-path: inset(0 0 0 0 round 3px); } 97%, 100% { clip-path: inset(0 100% 0 0 round 3px); } }
 @keyframes v3dhead {
   0% { transform: translate(17px, -28px); }
   3% { transform: translate(17px, -19px); }
