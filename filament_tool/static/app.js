@@ -1818,7 +1818,7 @@ async function haMove() {
   const step = (n, t, x, more = "", done = false) => `<li class="${done ? "done" : "now"}"><span class="bhn">${done ? "✓" : n}</span><div><b>${esc(t)}</b><p class="sub">${esc(x)}</p>${more}</div></li>`;
   const shown = ask(`<p>${esc(L("Spools, storages, prints and settings move with one backup file."))}</p>
     <ol class="phsteps hamove">
-    ${step(1, L("Does it fit?"), L("You need Home Assistant OS (with “Apps” in its settings). The wireless NFC reader works there, a reader on a USB cable does not."), "", here)}
+    ${step(1, L("Does it fit?"), L("You need Home Assistant OS (with “Apps” in its settings). The wireless NFC reader works there, a reader on a USB cable only when it is plugged into the server."), "", here)}
     ${step(2, L("Download a backup"), (here ? L("On the old device, under Options › Backup.") : L("Here, under Options › Backup.")) + " " + L("Switch on “Include credentials” and choose a password, then the printer connection comes along too."))}
     ${step(3, L("Install the app in Home Assistant"), L("Add the repository to the app store, install PixxelSpool and start it."), here ? "" : `<div class="actions"><a class="btn small" href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=${encodeURIComponent(HA_REPO)}" target="_blank" rel="noopener">${L("Add the repository")}</a></div><pre class="cmd">${HA_REPO}</pre>`, here)}
     ${step(4, L("Bring in your backup"), here ? L("Here under Options › Backup › Restore. It replaces what is in this PixxelSpool now.") : L("Open PixxelSpool in the sidebar of Home Assistant and tap “Restore from a backup” on the first page."))}

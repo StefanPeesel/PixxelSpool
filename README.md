@@ -167,7 +167,7 @@ PixxelSpool runs as an app in Home Assistant OS, opens in the sidebar and is par
    `https://github.com/pixxelhoff/pixxelspool-ha`
 2. Install **PixxelSpool**, start it and open it in the sidebar.
 
-Only wireless readers work there, not readers on a USB cable. Already using PixxelSpool? **Options › Backup › Move to
+The wireless reader is the way to go there; a reader on a USB cable only works plugged into the Home Assistant server. Already using PixxelSpool? **Options › Backup › Move to
 Home Assistant** (from 1.2 on) shows step by step how your data comes along. Details:
 [pixxelspool-ha](https://github.com/pixxelhoff/pixxelspool-ha).
 

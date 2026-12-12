@@ -2385,7 +2385,7 @@
  "You have ordered this color. Did the spool come with that order?": "Je hebt deze kleur besteld. Hoorde de spoel bij die bestelling?",
  "You have several storages? For each one you say <b>what goes in</b>: PLA in the cabinet, PETG in the dry boxes, everything on the rod.": "Heb je meerdere opslagen? Voor elk geef je aan <b>wat erin komt</b>: PLA in de kast, PETG in de droogboxen, alles op de stang.",
  "You have the latest version.": "Je hebt de nieuwste versie.",
- "You need Home Assistant OS (with “Apps” in its settings). The wireless NFC reader works there, a reader on a USB cable does not.": "Je hebt Home Assistant OS nodig (met “Apps” in de instellingen). De draadloze NFC-lezer werkt daar, een lezer met USB-kabel niet.",
+ "You need Home Assistant OS (with “Apps” in its settings). The wireless NFC reader works there, a reader on a USB cable only when it is plugged into the server.": "Je hebt Home Assistant OS nodig (met “Apps” in de instellingen). De draadloze NFC-lezer werkt daar, een lezer met USB-kabel alleen als hij in de server zit.",
  "You need a 13.56 MHz NFC reader that can read MIFARE Classic.": "Je hebt een NFC-lezer van 13,56 MHz nodig die MIFARE Classic kan lezen.",
  "You now see the picture of these printers in PixxelSpool too.": "Je ziet nu ook de afbeelding van deze printers in PixxelSpool.",
  "You open it in Home Assistant, <b>on your PC, tablet and phone.</b> The interface adapts to every device.": "Je opent het in Home Assistant, <b>op je pc, tablet en telefoon.</b> De interface past zich aan elk apparaat aan.",

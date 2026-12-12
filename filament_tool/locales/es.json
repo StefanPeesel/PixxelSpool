@@ -2385,7 +2385,7 @@
  "You have ordered this color. Did the spool come with that order?": "Has pedido este color. ¿Viene la bobina de ese pedido?",
  "You have several storages? For each one you say <b>what goes in</b>: PLA in the cabinet, PETG in the dry boxes, everything on the rod.": "¿Tienes varios almacenes? Para cada uno dices <b>qué va dentro</b>: PLA en el armario, PETG en las cajas secas y de todo en la barra.",
  "You have the latest version.": "Tienes la versión más reciente.",
- "You need Home Assistant OS (with “Apps” in its settings). The wireless NFC reader works there, a reader on a USB cable does not.": "Necesitas Home Assistant OS (con «Apps» en los ajustes). Allí funciona el lector NFC inalámbrico, pero no uno con cable USB.",
+ "You need Home Assistant OS (with “Apps” in its settings). The wireless NFC reader works there, a reader on a USB cable only when it is plugged into the server.": "Necesitas Home Assistant OS (con «Apps» en los ajustes). Allí funciona el lector NFC inalámbrico; uno con cable USB, solo si está conectado al servidor.",
  "You need a 13.56 MHz NFC reader that can read MIFARE Classic.": "Necesitas un lector NFC de 13,56 MHz que lea MIFARE Classic.",
  "You now see the picture of these printers in PixxelSpool too.": "Ahora también ves la imagen de estas impresoras en PixxelSpool.",
  "You open it in Home Assistant, <b>on your PC, tablet and phone.</b> The interface adapts to every device.": "Lo abres en Home Assistant, <b>en tu PC, tablet y móvil.</b> La interfaz se adapta a cada dispositivo.",
