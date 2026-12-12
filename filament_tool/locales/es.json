@@ -543,6 +543,7 @@
  "Each code may only be used once": "Cada código solo puede usarse una vez",
  "Each line starts on a new level": "Cada línea empieza en un nivel nuevo",
  "Each line stays on its own, one after the other: {0} … Within a line the colors stand as a rainbow.": "Cada línea por separado, una tras otra: {0} … Dentro de una línea, los colores van como un arcoíris.",
+ "Each line stays on its own, one after the other: {0} … Within a line the colors stand by Bambu number.": "Cada línea por separado, una tras otra: {0} … Dentro de una línea, los colores van por número de Bambu.",
  "Each place is a storage of its own: a cabinet, a rod on the wall, a stack of boxes.": "Cada lugar es un almacén propio: un armario, una barra en la pared, una pila de cajas.",
  "Edit": "Editar",
  "Edit color": "Editar color",

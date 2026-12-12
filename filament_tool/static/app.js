@@ -3098,7 +3098,8 @@ async function tidyStart(cab = SORT.cab || "") {
       <h4>${L("Order by")}</h4>
       <div class="thcards">
         <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${pic.left}
-          <b>${L("Line by line")}</b><span class="sub">${esc(L("Each line stays on its own, one after the other: {0} … Within a line the colors stand as a rainbow.", firstThen(lv.lines.length ? lv.lines.map((x) => x[0]) : TH_EG_LINES)))}</span></button>
+          <b>${L("Line by line")}</b><span class="sub">${esc(st.hue ? L("Each line stays on its own, one after the other: {0} … Within a line the colors stand as a rainbow.", firstThen(lv.lines.length ? lv.lines.map((x) => x[0]) : TH_EG_LINES))
+            : L("Each line stays on its own, one after the other: {0} … Within a line the colors stand by Bambu number.", firstThen(lv.lines.length ? lv.lines.map((x) => x[0]) : TH_EG_LINES)))}</span></button>
         <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${pic.right}
           <b>${L("By color, per material")}</b><span class="sub">${esc(L("Stays with the material but mixes the lines: Basic Red, Matte Red and Silk Red stand together. Materials are not mixed: {0} …", firstThen(lv.mats.length ? lv.mats : TH_EG_MATS)))}</span></button>
         <button type="button" class="thcard wide${st.by === "mix" ? " on" : ""}" data-thby="mix">${pic.mix}
