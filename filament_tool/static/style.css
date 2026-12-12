@@ -2825,6 +2825,12 @@ label.check.sw input:focus-visible { outline: 2px solid var(--accent); outline-o
 .dmain { display: flex; gap: 8px; margin: 10px 0 12px; }
 .dmain > button { flex: 1 1 0; min-width: 0; min-height: 46px; font-size: 15px; }
 .dmain > button.primary { flex: 1.6 1 0; }
+/* "To live stock" (with "swap with …" below) does not fit beside "Move" in a narrow panel: it gets a row of its own,
+   its two parts on one line, so no button grows into a circle */
+.dmain:has(> [data-act="live"]) { flex-wrap: wrap; }
+.dmain > button[data-act="live"] { order: 3; flex: 1 1 100%; flex-direction: row; gap: 6px; }
+.dmain > button[data-act="live"] small { margin-top: 0; font-size: 13px; }
+.dmain > button[data-act="live"] small::before { content: "· "; }
 .dtiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
 .dtile { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2px; min-width: 0; margin: 0;
   padding: 10px 12px; border-radius: 14px; text-align: left; color: var(--ink); font: inherit; line-height: 1.25;
