@@ -8948,7 +8948,9 @@ function viewer3d(box) {
     <div class="v3dbar" hidden><input type="range" min="1" step="1" aria-label="${esc(L("Layer"))}"><span class="sub"></span></div>`;
   const cv = box.querySelector("canvas"), msg = box.querySelector(".v3dmsg"), bar = box.querySelector(".v3dbar"), rng = bar.querySelector("input"), lab = bar.querySelector("span");
   // while loading: a small print head lays down layer after layer
-  const say = (t, busy) => { msg.innerHTML = t ? `${busy ? `<span class="v3dload" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><b></b></span>` : ""}<span>${esc(t)}</span>` : ""; msg.hidden = !t; };
+  const LOAD = `<span class="v3dload" aria-hidden="true"><span class="v3dplate"></span><span class="v3dstack">${"<i></i>".repeat(7)}</span>
+    <b><svg viewBox="0 0 14 17"><rect x="1" y="0" width="12" height="7.5" rx="2.2" fill="currentColor"/><rect x="4" y="7" width="6" height="3" fill="currentColor" opacity=".8"/><path d="M4.3 10h5.4l-1.9 6.2H6.2z" fill="currentColor"/></svg></b></span>`;
+  const say = (t, busy) => { msg.innerHTML = t ? `${busy ? LOAD : ""}<span>${esc(t)}</span>` : ""; msg.hidden = !t; };
   const gl = cv.getContext("webgl2", { antialias: true });
   if (!gl) { say(L("This browser cannot show the 3D view.")); return { load() {}, dispose() {} }; }
   const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
