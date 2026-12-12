@@ -1660,7 +1660,7 @@ header img.logo, header h1 { cursor: pointer; -webkit-tap-highlight-color: trans
 .dlg .dlgpick button:has(.dpt) { justify-content: flex-start; padding: 12px 14px; text-align: left; }
 .dlg .dlgpick .dpt { display: flex; flex-direction: column; gap: 4px; }
 .dlg .dlgpick .dpt small { font-weight: 400; font-size: 13px; line-height: 1.4; color: var(--quiet); }
-.dlg .dlgpick .dprec { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 600;
+.dlg .dlgpick .dprec { align-self: flex-start; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 600;
   background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); vertical-align: 1px; }
 .dlg.askdlg.simple .actions > button { min-height: 46px; margin: 0; border-radius: 14px; font-weight: 600; justify-content: center; }
 .dlg.askdlg.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--lg-edge)); }
@@ -3981,3 +3981,11 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
   display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .ctlcam .ctllight.on { background: #ffd54a; color: #3a2f00; }
 .ctlcam .ctllight svg { width: 18px; height: 18px; }
+/* turning on advanced control: the part about risk and liability stands out */
+.dlg p.liab { padding: 10px 12px; border-radius: 12px; color: var(--ink); background: color-mix(in srgb, var(--warn) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); }
+/* tidy up, step 1: a warning under a switch; the number of free slots next to it */
+.tgl .sub.warntxt { color: var(--warn); }
+.tgl .tglnum { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; align-self: center; }
+.tgl .tglnum button { width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 50%; justify-content: center; font-size: 16px; }
+.tgl .tglnum b { min-width: 14px; text-align: center; font-variant-numeric: tabular-nums; }

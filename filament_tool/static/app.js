@@ -738,6 +738,11 @@ function ihelpPlace() {
   p.style.top = (below + h > innerHeight - 8 && r.top - h - 6 > 8 ? r.top - h - 6 : below) + scrollY + "px";
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") ihelpClose(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !SORT.on || tidyMode() === 3 || e.target.closest?.("input, textarea, select")) return;
+  if (document.querySelector(".dlgwrap, #ihelpPop, #stats.open, #bell.open")) return;
+  e.preventDefault(); sortEnd(false);
+}, true);
 // also when the list or window around the ⓘ scrolls, not only the page
 addEventListener("scroll", (e) => { if (ihelpAt && (e.target === document || !ihelpAt.isConnected || e.target.contains(ihelpAt))) ihelpClose(); }, { capture: true, passive: true });
 
@@ -1406,7 +1411,7 @@ $("#hmsquiet").onchange = async () => { await saveSettings({ hms_quiet: $("#hmsq
 $("#lanctl").onchange = async () => {
   const on = $("#lanctl").checked;
   if (on && !await askConfirm(`${esc(L("This only works when your printer runs in LAN-only mode with developer mode (on the printer: Settings › LAN only, then developer mode). In this mode you can no longer control the printer with the Bambu Handy app or through the cloud. Bambu Studio and PixxelSpool keep working in your network."))}</p>
-    <p>${esc(L("PixxelSpool then sends commands straight to your printer: temperatures, fans, axes, loading and unloading. Bambu does not officially support this. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}`,
+    <p class="liab">${esc(L("PixxelSpool then sends commands straight to your printer: temperatures, fans, axes, loading and unloading. Bambu does not officially support this. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}`,
     { html: true, title: L("Turn on advanced control?"), ok: L("Turn on") })) { $("#lanctl").checked = false; return; }
   await saveSettings({ lan_control: on }); await loadPrinter();
 };
@@ -2961,9 +2966,9 @@ function drawSortBar() {
   const notes = [
     selSp ? `<b>${esc(cname(selSp))}</b> ${esc(L("selected: tap the slot where it should go."))}` : "",
     !selSp && !SORT.before && fixedN ? esc(Lp(fixedN, "{0} spool placed by you.", "{0} spools placed by you.")) : "",
-    SORT.tight?.length ? esc((SORT.how?.by || "line") === "line" ? L("{0}: not enough levels for one line each, lines share levels there.", tightNames)
+    SORT.tight?.length && !SORT.step1 ? esc((SORT.how?.by || "line") === "line" ? L("{0}: not enough levels for one line each, lines share levels there.", tightNames)
       : L("{0}: not enough levels for one block each, blocks share levels there.", tightNames)) : "",
-    SORT.res ? esc(Lp(SORT.res, "{0} of them comes from the reserve.", "{0} of them come from the reserve.")) : "",
+    SORT.res && !SORT.step1 ? esc(Lp(SORT.res, "{0} of them comes from the reserve.", "{0} of them come from the reserve.")) : "",
   ].filter(Boolean);
   bar.innerHTML = `${notes.length ? `<div class="gnotes sub">${notes.join("<br>")}</div>` : ""}
     <span class="seg on-always tbab" role="group"><button type="button" data-thab="1" class="${SORT.before ? "on" : ""}">${L("Before")}</button><button type="button" data-thab="0" class="${SORT.before ? "" : "on"}">${L("After")}</button></span>
@@ -2974,7 +2979,7 @@ function drawSortBar() {
 }
 async function sortEnd(apply) {
   const ops = sortMoved().length ? SORT.ops : [], n = sortMoved().length, said = sortSummary(); SORT.on = false; SORT.ops = []; SORT.target = null;
-  SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.before = false;
+  SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.before = false; SORT.step1 = false;
   if (apply && ops.length) {
     // the grid already shows the new order: it stays as it is while the changes are saved one by one, else the
     // spools would be seen wandering step by step
@@ -3131,14 +3136,14 @@ const TIDY_DEMO = [["PLA Basic", 10100, "#FFFFFF", "Jade White"], ["PLA Basic", 
   ["PLA Basic", 10601, "#0A2989", "Blue"], ["PLA Basic", 10700, "#5E43B7", "Purple"], ["PLA Matte", 11100, "#FFFFFF", "Ivory White"], ["PLA Matte", 11101, "#000000", "Charcoal"],
   ["PLA Matte", 11200, "#DE4343", "Scarlet Red"], ["PLA Matte", 11500, "#61C680", "Grass Green"], ["PLA Matte", 11600, "#0078BF", "Marine Blue"], ["PLA Silk+", 13201, "#F7ADA6", "Rose Gold"],
   ["PLA Silk+", 13507, "#96DCB9", "Mint"], ["PLA Silk+", 13604, "#008BDA", "Blue"]].map(([line, no, hex, name], i) => ({ line, bambu_no: String(no), hex, name_en: name, color_name: name, product_id: -1 - i, kind: "single" }));
-const tidyQuery = (cab, h) => `api/tidy?cab=${encodeURIComponent(cab || "")}${h.keep ? "&keep=1" : ""}${h.res ? "&reserve=1" : ""}&by=${h.by || "line"}`
-  + `&groups=${(h.groups || []).join(",")}&gap=${h.gap ? 1 : 0}&rows=${h.rows == null ? "" : h.rows ? 1 : 0}&hue=${h.hue == null ? "" : h.hue ? 1 : 0}`
-  + `${h.orders ? "&orders=1" : ""}&pin=${encodeURIComponent(JSON.stringify(SORT.pin || {}))}&hold=${(SORT.hold || []).join(",")}`;
+const tidyQuery = (cab, h, fresh = false) => `api/tidy?cab=${encodeURIComponent(cab || "")}${h.keep ? "&keep=1" : ""}${h.res ? "&reserve=1" : ""}&by=${h.by || "line"}`
+  + `&groups=${(h.groups || []).join(",")}&gap=${+h.gap || 0}&rows=${h.rows == null ? "" : h.rows ? 1 : 0}&hue=${h.hue == null ? "" : h.hue ? 1 : 0}`
+  + `${h.orders ? "&orders=1" : ""}&pin=${encodeURIComponent(JSON.stringify(fresh ? {} : SORT.pin || {}))}&hold=${fresh ? "" : (SORT.hold || []).join(",")}`;
 async function tidySuggest(cab, h = SORT.how) {
   try {
     if (!h) {       // without step 1 (new spools from the reserve): the remembered way, the storage's settings
-      h = { by: TIDY_HOW.by || "color", groups: TIDY_HOW.groups || [], gap: !!TIDY_HOW.gap, rows: null, hue: null, keep: false, res: !SORT.noRes, orders: TIDY_HOW.orders !== false };
-      SORT.pin = {}; SORT.hold = [];
+      h = { by: TIDY_HOW.by || "color", groups: TIDY_HOW.groups || [], gap: +TIDY_HOW.gap || 0, rows: null, hue: null, keep: false, res: !SORT.noRes, orders: TIDY_HOW.orders !== false };
+      SORT.pin = {}; SORT.hold = []; SORT.step1 = false;
     }
     const r = await api(tidyQuery(cab, h));
     SORT.how = h; SORT.ops = []; SORT.target = r.target; SORT.plan = r.steps; SORT.cab = cab; SORT.tight = r.tight || []; SORT.waiting = r.waiting || 0; SORT.res = r.reserve || 0; SORT.left = r.left || 0;
@@ -3153,9 +3158,9 @@ async function tidyStart(cab = SORT.cab || "") {
   let waiting = 0, onOrder = 0, waitHome = {}, lineOrder = [];
   try { const r0 = await api(tidyQuery(cab, { by: "line" })); waiting = r0.waiting || 0; onOrder = r0.on_order || 0; waitHome = r0.waiting_home || {}; lineOrder = r0.line_order || []; } catch (e) {}
   const rowsOf = (k) => (k ? cabs.filter((c) => c.key === k) : cabs).some((c) => c.line_rows);
-  const st = { cab, by: TIDY_HOW.by || "color", groups: new Set(TIDY_HOW.groups || []), gap: !!TIDY_HOW.gap, rows: rowsOf(cab),
+  const st = { cab, by: TIDY_HOW.by || "color", groups: new Set(TIDY_HOW.groups || []), gap: +TIDY_HOW.gap || 0, gapN: Math.max(1, +TIDY_HOW.gapN || +TIDY_HOW.gap || 1), tight: [], rows: rowsOf(cab),
     hue: SET().color_order !== "number", keep: false, res: waiting > 0 && !SORT.noRes, orders: TIDY_HOW.orders !== false };
-  const tgl = (k, on, label, sub = "", off = false, help = "") => `<label class="tgl${off ? " off" : ""}"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}${off ? " disabled" : ""}><span class="tglui" aria-hidden="true"></span><span>${help ? withI(esc(label), ihelp(help)) : esc(label)}${sub ? `<br><span class="sub">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.slice(1))}` : esc(sub)}</span>` : ""}</span></label>`;
+  const tgl = (k, on, label, sub = "", off = false, help = "", extra = "") => `<label class="tgl${off ? " off" : ""}"><input type="checkbox" role="switch" data-th="${k}"${on ? " checked" : ""}${off ? " disabled" : ""}><span class="tglui" aria-hidden="true"></span><span>${help ? withI(esc(label), ihelp(help)) : esc(label)}${sub ? `<br><span class="sub${sub.startsWith("!!") ? " warntxt" : ""}">${sub[0] === "!" ? `<span class="warnmark" aria-hidden="true">!</span>${esc(sub.replace(/^!!?/, ""))}` : esc(sub)}</span>` : ""}</span>${extra}</label>`;
   // small pictures of the two ways: framed groups with a name, the dots inside carry B / M (Basic, Matte)
   const grp = (name, cols) => `<span class="thgrp"><small>${esc(name) || "&nbsp;"}</small><span>${cols.map(([c, t]) => `<i style="background:${c}${t ? `;color:${textOn(c)}` : ""}">${t || ""}</i>`).join("")}</span></span>`;
   const dots = (...g) => `<span class="thdots" aria-hidden="true">${g.join("")}</span>`;
@@ -3191,7 +3196,7 @@ async function tidyStart(cab = SORT.cab || "") {
           }
           put({ ...c, b: bi });
         });
-        if (b.more) put({ more: true }); if (st.gap) put({ free: true });
+        if (b.more) put({ more: true }); for (let g = 0; g < st.gap; g++) put({ free: true });
       });
       if (st.rows && !full) while (col < w) { rows[rows.length - 1].push({ rest: true }); col++; }
       // the pieces of each level; a block split over two levels carries its name where it begins
@@ -3267,6 +3272,7 @@ async function tidyStart(cab = SORT.cab || "") {
   const firstThen = (xs) => xs.map((x, i) => i ? L("then all {0}", x) : L("first all {0}", x)).join(", ");
   const draw = () => {
     const lv = live();
+    const tightNames = st.tight.join(", ");
     // the looks counted: what is in the storage, and what comes in from the reserve when that is switched on
     const spools = [...inCab(st.cab), ...(st.res ? allSpools().filter((x) => waitHome[x.id] && (!st.cab || waitHome[x.id] === st.cab)) : [])], looks = tidyLooks().map(([k, t]) => [k, t, spools.filter((x) => lookOf(x) === k).length]).filter((x) => x[2]);
     // blocks per storage (as the server forms them): with only one, "new level" and "free slot" change nothing
@@ -3281,10 +3287,6 @@ async function tidyStart(cab = SORT.cab || "") {
     // "By Bambu number": spools of other brands have none (they go by color family, see the note under "Colors")
     const noNum = spools.filter((x) => !x.bambu_no).length;
     return `<div class="tidyset">${tidySteps(1)}
-      ${cabs.length > 1 ? `<h4>${L("Which storage?")}</h4><div class="seg on-always thcab" role="group">${[["", L("All storages")], ...cabs.map((c) => [c.key, cabName(c.key)])].map(([k, t]) =>
-        `<button type="button" data-thcab="${esc(k)}" class="${st.cab === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}
-      ${(() => { const fxNames = (l) => l.map((c) => cabName(c.key)).join(" & "), fx = cabs.filter((c) => c.lock && (!st.cab || c.key === st.cab)); return fx.length   // "fixed slots": every spool there keeps its slot
-        ? `<p class="sub">${esc(L("{0} has fixed slots: the spools there keep their slot, only free slots get filled.", fxNames(fx)))}</p>` : ""; })()}
       <h4>${L("Order by")}</h4>
       <div class="thcards">
         <button type="button" class="thcard${st.by === "line" ? " on" : ""}" data-thby="line">${pic.left}
@@ -3295,47 +3297,65 @@ async function tidyStart(cab = SORT.cab || "") {
         <button type="button" class="thcard wide${st.by === "mix" ? " on" : ""}" data-thby="mix">${pic.mix}
           <b>${L("By color, all mixed")}</b><span class="sub">${L("Mixes everything, lines and materials: PLA Red, PETG Red and ABS Red stand together. Only the color counts.")}</span></button>
       </div>
+      ${cabs.length > 1 ? `<h4>${L("Which storage?")}</h4><div class="seg on-always thcab" role="group">${[["", L("All storages")], ...cabs.map((c) => [c.key, cabName(c.key)])].map(([k, t]) =>
+        `<button type="button" data-thcab="${esc(k)}" class="${st.cab === k ? "on" : ""}">${esc(t)}</button>`).join("")}</div>` : ""}
+      ${(() => { const fxNames = (l) => l.map((c) => cabName(c.key)).join(" & "), fx = cabs.filter((c) => c.lock && (!st.cab || c.key === st.cab)); return fx.length   // "fixed slots": every spool there keeps its slot
+        ? `<p class="sub">${esc(L("{0} has fixed slots: the spools there keep their slot, only free slots get filled.", fxNames(fx)))}</p>` : ""; })()}
       ${st.by !== "line" && looks.length ? `<h4>${withI(L("As a block of their own"), ihelp(st.by === "mix" ? L("Example with Translucent chosen: first all plain colors from white to purple, whatever the material, then all Translucent colors from white to purple. Not chosen: PLA Translucent Red stands with the reds, next to PLA Red and PETG Red. Choose the looks you look for as a group in the storage.")
         : L("Example with Translucent chosen: first all plain PLA colors from white to purple, then all PLA Translucent colors from white to purple. Not chosen: Translucent Red stands with the reds, next to Basic Red and Matte Red. Choose the looks you look for as a group in the storage.")))}</h4><p class="sub">${L("Chosen looks, e.g. Translucent, don't stand between the plain colors but together as a block of their own behind them, there too by color. Others stand with their color.")}</p>
         <div class="thlooks">${looks.map(([k, t, n]) => `<button type="button" class="chipbtn${st.groups.has(k) ? " on" : ""}" data-thlook="${k}" aria-pressed="${st.groups.has(k)}">${st.groups.has(k) ? "✓ " : ""}${esc(t)} <span class="sub">${n}</span></button>`).join("")}</div>` : ""}
       <h4>${L("Colors")}</h4><div class="seg on-always" role="group">
-        <button type="button" data-thhue="1" class="${st.hue ? "on" : ""}">${L("By color family")}</button><button type="button" data-thhue="0" class="${st.hue ? "" : "on"}">${L("By Bambu number")}</button></div>
+        <button type="button" data-thhue="1" class="${st.hue ? "on" : ""}">${L("By color family")} 🌈</button><button type="button" data-thhue="0" class="${st.hue ? "" : "on"}">${L("By Bambu number")}</button></div>
       ${!st.hue && noNum ? `<p class="sub">${esc(st.by === "line"
         ? Lp(noNum, "{0} spool without a Bambu number (other brand): in its line it stands by color family.", "{0} spools without a Bambu number (other brands): in their line they stand by color family.")
         : Lp(noNum, "{0} spool without a Bambu number (other brand): it stands behind the Bambu colors, there by color family.", "{0} spools without a Bambu number (other brands): they stand behind the Bambu colors, there by color family."))}</p>` : ""}
       <h4>${L("Room")}</h4>
       ${tgl("rows", st.rows, st.by !== "line" ? L("Each block starts on a new level") : L("Each line starts on a new level"),
         oneBlk ? (st.by === "line" ? L("Only one line here, nothing to separate.") : looks.length ? L("Only one block here. Choose a look above as a block of its own.") : L("Only one block here, nothing to separate."))
+          : st.rows && st.tight.length ? "!!" + (st.by === "line" ? L("{0}: not enough levels for one line each, lines share levels there.", tightNames)
+            : L("{0}: not enough levels for one block each, blocks share levels there.", tightNames))
           : st.rows !== rowsOf(st.cab) ? "!" + L("Differs from the storage's setting: only for this time.") : L("As set in the storage."), oneBlk,
         st.by !== "line" ? L("Each block starts at the left of a new level; the rest of the level before stays empty. Blocks are easier to find, but it needs more slots.")
           : L("Each line starts at the left of a new level; the rest of the level before stays empty. Lines are easier to find, but it needs more slots."))}
-      ${tgl("gap", st.gap, st.by !== "line" ? L("A free slot after each block") : L("A free slot after each line"), L("Room for the next new color."), oneBlk,
-        st.by !== "line" ? L("One slot stays empty after each block. A new color then fits in right there, without moving the spools behind it.")
-          : L("One slot stays empty after each line. A new color of that line then fits in right there, without moving the spools behind it."))}
       ${waiting ? tgl("res", st.res, Lp(waiting, "Sort in {0} spool from the reserve", "Sort in {0} spools from the reserve"), L("Colors that have no place in the storage yet."), false,
         L("Spools from the reserve get a slot in the storage, in their place by color. Off: they stay in the reserve and only the storage is sorted.")) : ""}
       ${onOrder ? tgl("orders", st.orders, Lp(onOrder, "Keep a slot for {0} ordered color", "Keep slots for {0} ordered colors"), L("Colors on the way that have no place yet: their slot stays free."), false,
         L("Ordered colors get their slot kept free now, so they go straight in when they arrive. Off: the suggestion leaves them out.")) : ""}
+      ${tgl("gap", st.gap > 0, st.by !== "line" ? L("Free slots after each block") : L("Free slots after each line"), L("Room for the next new color."), oneBlk,
+        st.by !== "line" ? L("After each block, this many slots stay empty. New colors then fit in right there, without moving the spools behind it.")
+          : L("After each line, this many slots stay empty. New colors of that line then fit in right there, without moving the spools behind it."),
+        st.gap > 0 && !oneBlk ? `<span class="tglnum"><button type="button" class="small" data-thgap="-1" aria-label="${esc(L("Fewer"))}"${st.gap <= 1 ? " disabled" : ""}>−</button><b>${st.gap}</b><button type="button" class="small" data-thgap="1" aria-label="${esc(L("More"))}"${st.gap >= 5 ? " disabled" : ""}>+</button></span>` : "")}
       ${nLocked ? `<p class="sub">${withI(esc(Lp(nLocked, "{0} locked slot stays as it is.", "{0} locked slots stay as they are.")), ihelp(L("Should a spool keep its slot when tidying up? Lock its slot: tap the spool, then “…” › Lock slot. In the preview you can also select it and tap “Lock slot”.")))}</p>` : ""}
     </div>`;
   };
   const on = (e) => {
     const box = e.target.closest(".tidyset"); if (!box) return;
-    const b = e.target.closest("[data-thcab],[data-thby],[data-thlook],[data-thhue],[data-th]"); if (!b) return;
-    if (b.dataset.thcab != null) { st.cab = b.dataset.thcab; if (!st.rowsSet) st.rows = rowsOf(st.cab); }
+    const b = e.target.closest("[data-thcab],[data-thby],[data-thlook],[data-thhue],[data-thgap],[data-th]"); if (!b) return;
+    if (b.dataset.thgap) { e.preventDefault(); st.gap = st.gapN = Math.max(1, Math.min(5, st.gap + +b.dataset.thgap)); }
+    else if (b.dataset.thcab != null) { st.cab = b.dataset.thcab; if (!st.rowsSet) st.rows = rowsOf(st.cab); }
     else if (b.dataset.thby) st.by = b.dataset.thby;
     else if (b.dataset.thlook) st.groups.has(b.dataset.thlook) ? st.groups.delete(b.dataset.thlook) : st.groups.add(b.dataset.thlook);
     else if (b.dataset.thhue) st.hue = b.dataset.thhue === "1";
-    else if (e.type === "change") { const k = b.dataset.th; st[k] = b.checked; if (k === "rows") st.rowsSet = true; else if (k !== "res" && k !== "gap") return; }
+    else if (e.type === "change") { const k = b.dataset.th; st[k] = k === "gap" ? (b.checked ? st.gapN : 0) : b.checked; if (k === "rows") st.rowsSet = true; else if (k !== "res" && k !== "gap") return; }
     else return;
-    box.outerHTML = draw();
+    box.outerHTML = draw(); checkTight();
+  };
+  // with "each line on a new level": does every storage have enough levels? (asks the server as for the preview)
+  let tightReq = 0;
+  const checkTight = async () => {
+    const n = ++tightReq;
+    let t = [];
+    if (st.rows) try { t = (await api(tidyQuery(st.cab, { by: st.by, groups: [...st.groups], gap: st.gap, rows: true, hue: st.hue, res: st.res, orders: st.orders && onOrder > 0 }, true))).tight || []; } catch (e) { return; }
+    if (n !== tightReq || t.join() === st.tight.join()) return;
+    st.tight = t; const box = document.querySelector(".tidyset"); if (box) box.outerHTML = draw();
   };
   document.addEventListener("click", on); document.addEventListener("change", on);
+  checkTight();
   const ok = await ask(draw(), { block: true, cls: "tidydlg", title: L("Suggest order"), ok: L("Show preview") });
   document.removeEventListener("click", on); document.removeEventListener("change", on);
   if (!ok) return false;
-  TIDY_HOW = { by: st.by, groups: [...st.groups], gap: st.gap, orders: st.orders }; setPref("tidyHow", JSON.stringify(TIDY_HOW));
-  SORT.noRes = !st.res; SORT.pin = {}; SORT.hold = []; SORT.sel = null;
+  TIDY_HOW = { by: st.by, groups: [...st.groups], gap: st.gap, gapN: st.gapN, orders: st.orders }; setPref("tidyHow", JSON.stringify(TIDY_HOW));
+  SORT.noRes = !st.res; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.step1 = true;
   if (!SORT.on) { SORT.on = true; SORT.start = new Map(overview.slots.flatMap((sl) => sl.spools.map((x) => [x.id, sl.id]))); }
   if (view !== "storage") showView("storage");
   await tidySuggest(st.cab, { by: st.by, groups: [...st.groups], gap: st.gap, rows: st.rowsSet ? st.rows : null, hue: st.hue, keep: false, res: st.res, orders: st.orders && onOrder > 0 });
@@ -4248,7 +4268,7 @@ function ask(text, o = {}) {
     const wrap = document.createElement("div"); wrap.className = "dlgwrap";
     const inp = o.input ? `<div class="dlgin"><input id="dlginput" type="${o.input.type || "text"}" ${o.input.inputmode ? `inputmode="${o.input.inputmode}"` : ""}${o.input.money ? " data-money" : ""} value="${esc(o.input.value ?? "")}" placeholder="${esc(o.input.placeholder ?? "")}" autocomplete="${o.input.type === "password" ? "current-password" : "off"}">${o.input.suffix ? `<span>${esc(o.input.suffix)}</span>` : ""}</div>` : "";
     const warnIco = o.warn ? `<span class="dlgwarn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21.5h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.5"/><path d="M12 17.5h.01"/></svg></span>` : "";
-    wrap.innerHTML = `<div class="dlg askdlg${o.block ? "" : " simple"}${o.cls ? " " + o.cls : ""}${o.warn ? " warn" : ""}${o.red ? " red" : ""}" role="dialog" aria-modal="true">${warnIco}${o.title ? `<h3>${esc(o.title)}</h3>` : ""}${o.block ? text : `<p>${o.html ? text : esc(text)}</p>`}${inp}${o.choices ? `<div class="dlgpick">${o.choices.map((x, i) => `<button data-dp="${i}" aria-pressed="${!!x.on}"${x.on || x.danger ? ` class="${x.on ? "on" : "danger"}"` : ""}>${x.ico || ""}${x.sub || x.rec ? `<span class="dpt"><b>${esc(x.label)}${x.rec ? ` <span class="dprec">${esc(L("recommended"))}</span>` : ""}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span>` : esc(x.label)}</button>`).join("")}</div>` : ""}
+    wrap.innerHTML = `<div class="dlg askdlg${o.block ? "" : " simple"}${o.cls ? " " + o.cls : ""}${o.warn ? " warn" : ""}${o.red ? " red" : ""}" role="dialog" aria-modal="true">${warnIco}${o.title ? `<h3>${esc(o.title)}</h3>` : ""}${o.block ? text : `<p>${o.html ? text : esc(text)}</p>`}${inp}${o.choices ? `<div class="dlgpick">${o.choices.map((x, i) => `<button data-dp="${i}" aria-pressed="${!!x.on}"${x.on || x.danger ? ` class="${x.on ? "on" : "danger"}"` : ""}>${x.ico || ""}${x.sub || x.rec ? `<span class="dpt">${x.rec ? `<span class="dprec">${esc(L("recommended"))}</span>` : ""}<b>${esc(x.label)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span>` : esc(x.label)}</button>`).join("")}</div>` : ""}
       <div class="actions">${(o.extra || []).map((x, i) => x.hidden ? "" : `<button data-dx="${i}"${x.danger ? ' class="danger"' : ""}>${esc(x.label)}</button>`).join("")}<span class="grow"></span>
       ${o.noCancel ? "" : `<button data-dc>${esc(o.cancel || L("Cancel"))}</button>`}${o.choices ? "" : `<button data-dok class="${o.danger || o.red ? "danger solid" : o.warn ? "warnbtn" : "primary"}">${esc(o.ok || L("OK"))}</button>`}</div></div>`;
     document.body.append(wrap);

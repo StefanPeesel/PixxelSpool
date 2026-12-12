@@ -1714,7 +1714,7 @@ def tidy(cab: str = "", keep: int = 0, reserve: int = 0, by: str = "", groups: s
         pins = {int(k): str(v) for k, v in (json.loads(pin) if pin else {}).items()}
     except (ValueError, AttributeError):
         raise HTTPException(400, "Invalid pin")
-    how = {"by": by or "line", "groups": [g for g in groups.split(",") if g in logic.TIDY_GROUPS], "gap": bool(gap),
+    how = {"by": by or "line", "groups": [g for g in groups.split(",") if g in logic.TIDY_GROUPS], "gap": max(0, min(9, gap)),
            "rows": None if rows == "" else rows == "1", "hue": None if hue == "" else hue == "1", "pin": pins,
            "hold": [int(x) for x in hold.split(",") if x.strip().isdigit()], "orders": bool(orders)}
     with db.session() as conn:

@@ -416,7 +416,7 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
     close together from the first slot, the free slots at the end (see _pack).
     Spools in use (AMS) stay, and so do dry boxes, locked slots and slots kept for certain materials with what lies in them.
     reserve: spools waiting in the reserve get their place in the same go, as many as fit (left: those that don't).
-    how: the way of ordering (see _tidy_key; None: the storage's settings), "gap": a free slot after every block,
+    how: the way of ordering (see _tidy_key; None: the storage's settings), "gap": free slots after every block (a number),
     "rows": each block from a new level (None: the storage's setting), "pin": {spool id: slot} put there by hand
     in the preview, "hold": spool ids that stay where they are."""
     how = dict(how or {})
@@ -482,7 +482,7 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
             continue
         lv = _levels(conn, c["key"])
         rows = c.get("line_rows") if how.get("rows") is None else how["rows"]
-        gap = bool(how.get("gap"))
+        gap = int(how.get("gap") or 0)
         place = _pack(mov, seq, lv if rows else None, gap)
         if place is None:
             if rows and tight is not None:
@@ -492,13 +492,13 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
     return target
 
 
-def _pack(mov: list, seq: list, lv: Optional[dict], gap: bool = False, fill: bool = False) -> Optional[dict]:
+def _pack(mov: list, seq: list, lv: Optional[dict], gap: int = 0, fill: bool = False) -> Optional[dict]:
     """Spools (in order) on slots (in order), close together from the first slot: a block (s["_blk"]: a line, or a
-    material with its look) right after the one before, gap: one free slot between two blocks, lv (slot -> level):
+    material with its look) right after the one before, gap: that many free slots between two blocks, lv (slot -> level):
     every block from the start of the next level. The free slots that are left stay together at the end.
     None if it does not fit. fill: when not every block gets that, as many as fit, from the first block on: a block
-    starts on a new level only when the spools after it still fit (with gap: and a free slot before every later
-    block), else after a free slot (gap) while there is room."""
+    starts on a new level only when the spools after it still fit (with gap: and the free slots before every later
+    block), else after the free slots (gap) while there is room."""
     out, j, m, n = {}, 0, len(seq), len(mov)
     starts = [k for k in range(m) if k == 0 or (lv is not None and lv.get(seq[k - 1]) != lv.get(seq[k]))]
     blk = [s.get("_blk", s["line"]) for s in mov]
@@ -508,10 +508,10 @@ def _pack(mov: list, seq: list, lv: Optional[dict], gap: bool = False, fill: boo
         if i in later:
             k = next((k for k in starts if k >= j), m) if lv is not None else j
             slack = m - j - (n - i)         # free slots left if the rest stands close together
-            if lv is not None and (not fill or slack - (k - j) >= (later[i] if gap else 0)):
+            if lv is not None and (not fill or slack - (k - j) >= later[i] * gap):
                 j = k
             elif gap and (lv is None or fill) and (not fill or slack >= 1):
-                j += 1
+                j += min(gap, slack) if fill else gap
         if j >= m:
             return None
         out[s["id"]] = seq[j]
@@ -519,11 +519,11 @@ def _pack(mov: list, seq: list, lv: Optional[dict], gap: bool = False, fill: boo
     return out
 
 
-def _arrange(mov: list, seq: list, lv: Optional[dict], gap: bool = False) -> Optional[dict]:
+def _arrange(mov: list, seq: list, lv: Optional[dict], gap: int = 0) -> Optional[dict]:
     """Spools (in order) on slots (in order), keeping the order, so that most spools stay where they are. A line
     stands together without gaps; free slots stay between the lines (room for the next spool of a line).
     lv (slot -> level): every line starts on a level after the one the line before ended on. None if impossible.
-    gap: at least one free slot between two blocks (if the next block does not start on a new level anyway).
+    gap: at least that many free slots between two blocks (if the next block does not start on a new level anyway).
     A block is s["_blk"] (the line, or what _tidy_block says). best[i][j]: most staying with spool i on slot j (-1: impossible)."""
     blk = [s.get("_blk", s["line"]) for s in mov]
     n, m = len(mov), len(seq)
@@ -551,7 +551,7 @@ def _arrange(mov: list, seq: list, lv: Optional[dict], gap: bool = False) -> Opt
                         run, arg = best[i - 1][k], k
                     k += 1
             elif not first and i > 0 and blk[i] != blk[i - 1]:   # a new line: free slots may lie between
-                d = 2 if gap else 1
+                d = 1 + int(gap)
                 if j >= d and best[i - 1][j - d] > run:
                     run, arg = best[i - 1][j - d], j - d
             else:                                    # within a line: right after the spool before, no gap
