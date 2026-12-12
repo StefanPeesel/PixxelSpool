@@ -2756,6 +2756,8 @@ def _ctl_printer(payload: dict, printing: bool = False):
     t = _printers.get(_pid(payload.get("printer") or ""))
     if not t:
         raise logic.InventoryError("Printer is not connected")
+    if bambu.signed(t.snapshot().get("print") or {}):
+        raise logic.InventoryError("The printer allows this only in LAN-only mode with developer mode")
     if not printing and bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):
         raise logic.InventoryError("Not while the printer is printing")
     return t
@@ -2773,7 +2775,8 @@ def _send_slot(tray: dict) -> None:
     """A spool assigned by hand: with advanced control on, the printer (and so Bambu Studio) is told what it is,
     instead of showing an unknown filament. In the background, a refusal only goes to the log."""
     t = _printers.get(tray.get("printer") or "")
-    if not settings.load().get("lan_control") or not t or not str(tray.get("entity", "")).startswith("bambu:"):
+    if not settings.load().get("lan_control") or not t or not str(tray.get("entity", "")).startswith("bambu:") \
+            or bambu.signed(t.snapshot().get("print") or {}):
         return
 
     def run():
@@ -2911,8 +2914,9 @@ def _printer_card(pid: str, t) -> dict:
             "image": bambu.image_version(pid)}
     if t.state.get("status") != "connected":
         return {**head, "connected": False}
-    head["locked"] = bool(t.state.get("locked"))      # refuses commands of others (Bambu's authorization control)
     snap = t.snapshot()
+    # refuses commands of others (Bambu's authorization control): said by the printer itself, or found out by a refusal
+    head["locked"] = bool(t.state.get("locked")) or bambu.signed(snap.get("print") or {})
     pv = bambu.printer_view(snap, bambu.model_name(t._serial))
     pr = snap.get("print") or {}
     pv["messages"] = hms.decode(pr.get("hms"), pr.get("print_error"), t._serial, settings.lang(), bool(settings.load().get("hms_quiet")))

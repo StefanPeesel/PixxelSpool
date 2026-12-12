@@ -675,6 +675,15 @@ def _home_z(p: dict) -> bool:
     return hf == 0 or bool(hf >> 2 & 1)
 
 
+def signed(p: dict) -> bool:
+    """The printer takes only commands signed by Bambu (authorization control; developer mode off), read from its own
+    status without sending anything: bit 29 of "fun", or bit 4 of "flag3" on firmware that reports no "fun" (A1)."""
+    if p.get("fun"):
+        return _fun_bit(p, 29)
+    f3 = p.get("flag3")
+    return isinstance(f3, int) and bool(f3 >> 4 & 1)
+
+
 def _fun_bit(p: dict, bit: int, key: str = "fun") -> bool:
     """A capability bit of the printer's "fun" / "fun2" (hex) field, as Bambu Studio reads it."""
     try:
