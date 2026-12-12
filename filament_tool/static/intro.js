@@ -639,8 +639,8 @@ async function chPrinter() {
     spool(i, x + 13, 126, { parent: c, s: .62 });
     el("rect", { x, y: 144, width: 40, height: 4, rx: 2, class: "pi-fillbg" }, c);
     const b = el("rect", { x, y: 144, width: 40 * r, height: 4, rx: 2, fill: r < .3 ? "var(--pi-warn)" : "var(--pi-good)" }, c);
-    txt(`${Math.round(r * 100)} %`, { x, y: 157, "font-size": 5.8, class: "pi-t-quiet" }, c);
-    return { b, r, x };
+    const t = txt(`${Math.round(r * 100)} %`, { x, y: 157, "font-size": 5.8, class: "pi-t-quiet" }, c);
+    return { b, r, x, t };
   });
   const ok = el("g", { opacity: 0, transform: "translate(150 172)" }, c);
   el("rect", { width: 186, height: 26, rx: 9, fill: "color-mix(in srgb, var(--pi-good) 14%, transparent)" }, ok);
@@ -655,7 +655,9 @@ async function chPrinter() {
     part.setAttribute("height", 46 * q.v); part.setAttribute("y", 84 - 46 * q.v);
     head.setAttribute("y", 30 + (1 - q.v) * 10); head.setAttribute("x", 46 + Math.sin(q.v * 60) * 10);
     eta.textContent = L("{0} min left", Math.max(0, Math.round(112 * (1 - q.v))));
-    bars[0].b.setAttribute("width", 40 * (bars[0].r - 0.14 * q.v));
+    // the print uses 112 g of the 1 kg spool: about 11 % less by its end
+    const left = bars[0].r - 0.11 * q.v;
+    bars[0].b.setAttribute("width", 40 * left); bars[0].t.textContent = `${Math.round(left * 100)} %`;
   });
   await tween(prog, { v: .64 }, 4200, { e: E.lin });
   await say(L("Before a print, PixxelSpool checks <b>whether there is enough filament.</b>"));
@@ -902,8 +904,7 @@ function devLayout(kind, S) {
   const D = {
     pc:   { S: [100, 58, 208, 128], bez: 5, rx: 7, side: 36, tab: 0, stand: 1, isl: 0, cols: 4, rows: 2, list: 0 },
     pad:  { S: [126, 66, 156, 112], bez: 8, rx: 15, side: 0, tab: 0, stand: 0, isl: 0, cols: 4, rows: 2, list: 0 },
-    fold: { S: [178, 56, 52, 128], bez: 4, rx: 11, side: 0, tab: 12, stand: 0, isl: 1, cols: 1, rows: 6, list: 1 },
-    open: { S: [148, 56, 112, 128], bez: 4, rx: 11, side: 0, tab: 12, stand: 0, isl: 0, cols: 3, rows: 3, list: 0 },
+    phone: { S: [178, 56, 52, 128], bez: 4, rx: 11, side: 0, tab: 12, stand: 0, isl: 1, cols: 1, rows: 6, list: 1 },
   }[kind];
   const [x, y, w, h] = S || D.S, pad = 5, top = D.isl ? 14 : 12;
   const ax = x + D.side + pad, ay = y + top + pad, aw = w - D.side - 2 * pad, ah = h - top - D.tab - 2 * pad;
@@ -952,18 +953,6 @@ function makeUI(parent) {
       set(o.ll[1], { x: it.x + it.h + 1, y: it.y + it.h - 5, width: it.w * .3, height: 1.8, rx: .9, opacity: L * .6 });
     });
   };
-}
-let clipN = 0;
-// rounded rectangle as a path; L and R choose which side gets round corners (the hinge side stays straight)
-function rr(x, y, w, h, r, L = true, R = true) {
-  const a = (on, ex, ey) => (on ? `A${r} ${r} 0 0 1 ${ex} ${ey}` : `L${ex} ${ey}`);
-  return `M${x + (L ? r : 0)} ${y}H${x + w - (R ? r : 0)}${a(R, x + w, y + (R ? r : 0))}V${y + h - (R ? r : 0)}${a(R, x + w - (R ? r : 0), y + h)}` +
-    `H${x + (L ? r : 0)}${a(L, x, y + h - (L ? r : 0))}V${y + (L ? r : 0)}${a(L, x + (L ? r : 0), y)}Z`;
-}
-function clipped(parent, x, y, w, h, rx, L = true, R = true) {
-  const id = `pi-c${++clipN}`;
-  el("path", { d: rr(x, y, w, h, rx, L, R) }, el("clipPath", { id }, parent));
-  return el("g", { "clip-path": `url(#${id})` }, parent);
 }
 async function chDevices() {
   fresh();
@@ -1024,40 +1013,9 @@ async function chDevices() {
     set(foot, { x: x + w / 2 - 34, y: y + h + b + 15, width: 68, height: 5 });
     ui(st); linkTo(x - b - 2, y + h / 2);
   };
-  const LA = { pc: devLayout("pc"), pad: devLayout("pad"), fold: devLayout("fold") };
+  const LA = { pc: devLayout("pc"), pad: devLayout("pad"), phone: devLayout("phone") };
   let st = LA.pc; drawDev(st);
   const morph = (to, dur) => tween(val(0, (q) => drawDev(mix(st, to, q.v))), { v: 1 }, dur, { e: E.io }).then(() => { st = to; });
-  // the foldable: a cover screen in front, the big inner screen opens like a book
-  const HG = 204, FW = 60, FY = 52, FH = 136, inner = devLayout("open");
-  const fd = el("g", { opacity: 0 });
-  el("path", { d: rr(HG - FW, FY, FW, FH, 11, true, false), fill: "#1d1d1f", stroke: "var(--pi-line)", "stroke-width": .8, filter: "url(#pi-fCard)" }, fd);
-  el("path", { d: rr(HG - FW + 4, FY + 4, FW - 4, FH - 8, 7, true, false), fill: "var(--pi-card-solid)" }, fd);
-  makeUI(clipped(fd, HG - FW + 4, FY + 4, FW - 4, FH - 8, 7, true, false))(inner);
-  const lshade = el("path", { d: rr(HG - FW, FY, FW, FH, 11, true, false), fill: "#000", opacity: 0 }, fd);
-  const panel = el("g", {}, fd);
-  const pin = el("g", {}, panel);                    // inner side of the right half
-  el("path", { d: rr(0, FY, FW, FH, 11, false, true), fill: "#1d1d1f", stroke: "var(--pi-line)", "stroke-width": .8 }, pin);
-  el("path", { d: rr(0, FY + 4, FW - 4, FH - 8, 7, false, true), fill: "var(--pi-card-solid)" }, pin);
-  makeUI(el("g", { transform: `translate(${-HG} 0)` }, clipped(pin, 0, FY + 4, FW - 4, FH - 8, 7, false, true)))(inner);
-  const pout = el("g", { transform: `translate(${FW} 0) scale(-1 1)` }, panel);   // cover side, mirrored so it reads right when folded
-  el("rect", { x: 0, y: FY, width: FW, height: FH, rx: 11, fill: "#1d1d1f", stroke: "var(--pi-line)", "stroke-width": .8 }, pout);
-  el("rect", { x: 4, y: FY + 4, width: FW - 8, height: FH - 8, rx: 7, fill: "var(--pi-card-solid)" }, pout);
-  makeUI(clipped(pout, 4, FY + 4, FW - 8, FH - 8, 7))(devLayout("fold", [4, FY + 4, FW - 8, FH - 8]));
-  const pshade = el("path", { d: rr(0, FY, FW, FH, 11, false, true), fill: "#000", opacity: 0 }, panel);
-  const hinge = el("g", { opacity: 0 }, fd);           // fully open: one seamless screen, no line at the hinge
-  el("path", { d: rr(HG - FW, FY, 2 * FW, FH, 11), fill: "#1d1d1f", stroke: "var(--pi-line)", "stroke-width": .8 }, hinge);
-  el("path", { d: rr(HG - FW + 4, FY + 4, 2 * FW - 8, FH - 8, 7), fill: "var(--pi-card-solid)" }, hinge);
-  makeUI(clipped(hinge, HG - FW + 4, FY + 4, 2 * FW - 8, FH - 8, 7))(inner);
-  const F = { th: Math.PI, dx: 30 };
-  F.draw = (q) => {
-    const c = Math.cos(q.th), s = Math.sin(q.th);
-    fd.setAttribute("transform", `translate(${q.dx} 0)`);
-    panel.setAttribute("transform", `matrix(${c} 0 0 1 ${HG} 0)`);
-    pin.setAttribute("opacity", c > 0 ? 1 : 0); pout.setAttribute("opacity", c > 0 ? 0 : 1);
-    pshade.setAttribute("opacity", .5 * s); lshade.setAttribute("opacity", c < 0 ? .35 * s : 0);
-    hinge.setAttribute("opacity", c > .9 ? (c - .9) * 10 : 0);
-    linkTo(HG - FW + q.dx - 2, FY + FH / 2);
-  };
   await say({ pi: L("PixxelSpool runs at your home: <b>on your Raspberry Pi.</b>"), mac: L("PixxelSpool runs at your home: <b>on your Mac.</b>"),
     windows: L("PixxelSpool runs at your home: <b>on your Windows PC.</b>"), haapp: L("PixxelSpool runs at your home: <b>right in your Home Assistant.</b>"),
     docker: L("PixxelSpool runs at your home: <b>on your server.</b>") }[k] || L("PixxelSpool runs at your home: <b>on a Raspberry Pi, a Mac or a Windows PC.</b>"));
@@ -1072,11 +1030,7 @@ async function chDevices() {
   await tween(dp, { v: 1 }, 600, { e: E.spring });
   await wait(1200);
   await morph(LA.pad, 1100); await wait(1000);
-  await morph(LA.fold, 1100); await wait(800);
-  // swap the phone for the foldable, which looks exactly the same while closed
-  dev.setAttribute("opacity", 0); fd.setAttribute("opacity", 1); F.draw(F);
-  await tween(F, { th: 0, dx: 0 }, 1700, { e: E.io });
-  await wait(3000);
+  await morph(LA.phone, 1100); await wait(3000);
 }
 
 // ================================================================ storage film: shown in the setup assistant's step "Storage"
