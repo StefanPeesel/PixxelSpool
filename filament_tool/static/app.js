@@ -4251,7 +4251,7 @@ async function drawLog() {
 async function logBatchShow(b) {
   if (!b) return;
   const list = [...b].reverse();
-  const html = `<ul class="logbatchlist">${list.map((e) => `<li${e.spool_id && e.color_name ? ` data-lbspool="${e.spool_id}"` : ""}>${e.color_name ? sw(e) : ""}<span class="grow"><b>${esc(e.line || "")}</b> ${esc(e.color_name ? cname(e) : "")}
+  const html = `<ul class="logbatchlist">${list.map((e) => `<li${e.spool_id && e.color_name ? ` data-lbspool="${e.spool_id}"` : ""}>${e.color_name ? sw(e) : ""}<span class="grow"><span><b>${esc(e.line || "")}</b> ${esc(e.color_name ? cname(e) : "")}</span>
     <span class="sub">${esc(L(ACTION_LABEL[e.action] || e.action))}${e.detail ? " · " + esc(tr(e.detail).replace(/\s*->\s*/g, " → ")) : ""}</span></span>
     <time>${esc(fmtTime(new Date(e.ts.replace(" ", "T"))))}</time></li>`).join("")}</ul>`;
   const open = (ev) => { const li = ev.target.closest?.(".logbatchlist [data-lbspool]"); if (!li) return;
