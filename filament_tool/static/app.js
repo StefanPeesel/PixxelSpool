@@ -2340,7 +2340,7 @@ function amsItem(t, short = false) {
   const what = empty ? (isExt(t) ? `<span title="${esc(L("The printer can't tell whether a spool hangs here."))}">${esc(L("no spool assigned"))}</span>${setOnPrinter}` : T("amsEmpty"))
     : sp ? `${title(sp)}<div class="sub">${sp.ams_bound ? esc(sp.ams_auto ? L("assigned by PixxelSpool") : L("assigned by hand")) : esc(sp.bambu_no ?? "")} · ${T("amsHome")} ${esc(sp.slot_id ?? "–")}</div>`
     : t.match ? `${esc(t.match.line)} ${esc(cname(t.match))}<div class="sub">${esc(L("New spool, not in storage yet"))}</div>`
-    : `${esc(t.state || t.type || "?")}<div class="sub">${t.tray_uuid ? T("amsUnknown") : T("amsNoTag")}</div>`;
+    : `${esc(t.state || t.type || L("Unknown spool"))}<div class="sub">${t.tray_uuid ? T("amsUnknown") : T("amsNoTag")}</div>`;
   // #111: the printer keeps reporting the last used slot after a print: only mark it while a print runs
   const busy = PACTIVE.includes((printerData?.printers || []).find((p) => p.id === t.printer)?.state);
   return `<li class="${empty ? "empty" : ""} ${t.active && busy ? "active" : ""}" ${sp ? `data-spool="${sp.id}"` : ""}>
@@ -6976,7 +6976,8 @@ function cardData(s) {
   if (t) return { nozzle: `${fmtT(t.hotend_min_c, t.hotend_max_c)}`, bed: t.bed_temp_c ? `${fmtT(t.bed_temp_c)}` : d ? fmtT(d.b) : "–", dry: `${fmtT(t.drying_temp_c)} · ${esc(t.drying_time_h)} h`, approx: false };
   return d ? { nozzle: unitText(`${d.n} °C`), bed: fmtT(d.b), dry: unitText(d.d), approx: true } : { nozzle: "–", bed: "–", dry: "–", approx: true };
 }
-function shareCard(s) {
+// the profile card of a spool as a picture (shown large from the colour dot, shared from "More")
+function cardCanvas(s) {
   const W = 1080, H = 1350, c = document.createElement("canvas"); c.width = W; c.height = H;
   const g = c.getContext("2d"), dark = "#1d1d1b", quiet = "#6b6a65";
   g.fillStyle = "#f6f5f2"; g.fillRect(0, 0, W, H);
@@ -7001,7 +7002,10 @@ function shareCard(s) {
   });
   g.textAlign = "center"; g.fillStyle = quiet; g.font = "400 28px -apple-system, Helvetica, sans-serif";
   g.fillText("PixxelSpool by pixxelhoff", W / 2, H - 40);
-  const url = c.toDataURL("image/png"), bin = atob(url.split(",")[1]), arr = new Uint8Array(bin.length);
+  return c;
+}
+function shareCard(s) {
+  const c = cardCanvas(s), url = c.toDataURL("image/png"), bin = atob(url.split(",")[1]), arr = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   const name = `${s.line} ${cname(s)}`.replace(/[^\w\-äöüÄÖÜß ]+/g, "").trim().replace(/ +/g, "-") + ".png";
   const file = new File([arr], name, { type: "image/png" });
@@ -7837,7 +7841,7 @@ function drawClimate() {
   const W = Math.max(240, Math.round((el.clientWidth || 640) - 34));   // drawn at its real width so labels keep their size
   const rb = roomBad(room);
   const sum = [...d.cabinets.map((c) => c.now ? `${esc(c.name)} ${c.now.hum != null ? fmt1(c.now.hum) + " %" : fmtT1(c.now.temp)}` : ""),
-    hasRoom && rb.length ? esc(roomText(room, rb)) : ""].filter(Boolean).join(" · ");
+    hasRoom && rb.length ? esc(roomText(room, rb)) : ""].filter(Boolean).map((x) => `<span class="nw">${x}</span>`).join(" · ");   // wraps between them
   // #175: the room: current values only (no chart)
   const roomRow = hasRoom ? `<div class="climcab climroom"><div class="climhead"><span class="cname">${L("Room")}</span><span class="climnow">${[
     room.co2 != null && `<b class="${room.co2 > room.co2_max ? "rbad" : "rok"}">${esc(roomText({ co2: room.co2 }, ["co2"]))}</b>`,
@@ -10269,12 +10273,15 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest("[data-swzoom]") || panel?.kind !== "spool") return;
   const s = panel.spool, prev = document.activeElement;
   const box = document.createElement("div"); box.className = "swzoom"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
-  box.innerHTML = `<button class="swx" aria-label="${esc(T("close"))}">×</button>${sw(s)}
-    <div class="swcap"><b>${title(s)}</b><span>${esc([s.bambu_no ? "Bambu " + s.bambu_no : s.sku, s.hex ? s.hex.toUpperCase() : ""].filter(Boolean).join(" · "))}</span></div>`;
+  // the profile card: colour without the refill hatching, name, number, temperatures, what is left
+  box.innerHTML = `<button class="swx" aria-label="${esc(T("close"))}">×</button>
+    <img class="swcard" src="${cardCanvas(s).toDataURL("image/png")}" alt="${esc(`${s.line} ${cname(s)}`)}">
+    <button type="button" class="swshare">${esc(L("Share profile card"))}</button>`;
+  box.querySelector(".swshare").onclick = (ev) => { ev.stopPropagation(); shareCard(s); };
   document.body.append(box); requestAnimationFrame(() => box.classList.add("in"));
   const close = () => { document.removeEventListener("keydown", key, true); box.classList.remove("in"); setTimeout(() => box.remove(), 200); prev?.focus?.(); };
   const key = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(); } };
   document.addEventListener("keydown", key, true);
-  box.onclick = (ev) => { if (!ev.target.closest(".swatch")) close(); };
+  box.onclick = (ev) => { if (!ev.target.closest(".swcard, .swshare")) close(); };
   box.querySelector(".swx").focus();
 });

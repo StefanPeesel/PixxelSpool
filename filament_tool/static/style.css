@@ -1285,8 +1285,10 @@ html:has(.dlgwrap), html:has(.swzoom), html:has(body.wizopen), html:has(body.nav
 #storage > #climate { margin: 16px 0; max-width: none; }
 .side #climate h3 { font-size: 15px; }
 body:not([data-view="storage"]) .side #climate { display: none; }
-.side #climate h3.fold { white-space: nowrap; min-width: 0; }
-.side #climate h3.fold .foldsum { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+/* the summary wraps between the storage areas instead of being cut off */
+.side #climate h3.fold { min-width: 0; align-items: baseline; }
+.side #climate h3.fold .foldsum { min-width: 0; font-size: 13px; line-height: 1.35; }
+.foldsum .nw { white-space: nowrap; }
 .side, .printer, .pcard, .pinfo, .pjob { min-width: 0; }
 /* idle hint: one compact line, icon next to the text */
 .idle { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 2px 0; }
@@ -4047,3 +4049,8 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 .tidypill { animation: barIn .25s ease; }
 .tidypill.fadeout { opacity: 0; translate: 0 6px; transition: opacity .28s ease, translate .28s ease; pointer-events: none; }
 .ghostfade { z-index: 1; }
+/* the colour dot in the spool panel opens the profile card */
+.swzoom .swcard { display: block; max-width: min(92vw, 460px); max-height: calc(100dvh - 150px); width: auto; height: auto; border-radius: 18px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.45); transform: scale(.92); transition: transform .25s cubic-bezier(.2,.8,.3,1); }
+.swzoom.in .swcard { transform: none; }
+.swzoom .swshare { font: inherit; padding: 8px 16px; }
