@@ -3083,10 +3083,24 @@ async function sortDropOn(t, id) {
   const ops = [{ kind: other ? "swap" : "move", id, other, slot, from }];
   // #128: only one spool per color in the storage: a second one from the reserve asks what to do instead of failing later
   const toSl = overview.slots.find((x) => x.id === slot), sp = fromSl?.spools.find((s) => s.id === id);
-  if (toSl?.lock && sp) {
+  const otherSp = other ? toSl?.spools.find((s) => s.id === other) : null;
+  // a spool on a slot locked for its color stays there unless the user says otherwise (with it the lock moves along)
+  const kept = [[fromSl, sp], [toSl, otherSp]].filter(([sl, x]) => x && sl?.kind === "cabinet" && sl.lock?.product?.id === x.product_id);
+  if (kept.length) {
+    const v = await ask(kept.map(([sl, x]) => L("{0} is locked for {1}.", sl.id, `${x.line} ${cname(x)}`)).join(" ") + " " + L("Move anyway? The lock goes along to the new slot."),
+      { title: L("Slot is locked"), ok: L("Move with the lock"), cls: "stack", extra: [{ label: L("Unlock and move"), value: "unlock" }] });
+    if (!v) return;
+    if (v === "unlock") { await api("api/slots/lock", { method: "POST", body: { slots: kept.map(([sl]) => sl.id), for: null } }); kept.forEach(([sl]) => delete sl.lock); }
+  }
+  // swapped: the other spool lands on the slot this one leaves, which may be locked for something else
+  if (otherSp && fromSl?.kind === "cabinet" && fromSl.lock && !kept.some(([sl]) => sl === fromSl) && !lockFits(fromSl.lock, otherSp)) {
+    const f = await askLock(fromSl, otherSp); if (f === null) return;
+    if (f === "force") ops[0].force = true;
+  }
+  if (toSl?.lock && sp && !kept.some(([sl]) => sl === toSl)) {
     const f = await lockOk(slot, { ...sp, in_cabinet: fromSl.kind === "cabinet" }, other ? toSl.spools.find((s) => s.id === other) : null);
     if (f === null) return;
-    ops[0].force = f;
+    ops[0].force = ops[0].force || f;
   }
   if (sp && toSl?.kind === "cabinet" && fromSl.kind !== "cabinet" && !multiSlot(toSl)) {
     const hs = overview.slots.filter((x) => x.kind === "cabinet").find((x) => x.spools.some((s) => s.product_id === sp.product_id && s.id !== id && s.id !== other));
