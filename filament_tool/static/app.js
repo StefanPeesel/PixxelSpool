@@ -446,10 +446,13 @@ async function lockDialog(spools) {
   const s = spools[0], one = spools.length === 1, locks = spools.map((x) => slotById(x.slot_id)?.lock), any = locks.some(Boolean), k = one ? locks[0] : null;
   const v = await ask(one ? L("What may go onto {0} from now on? The slot waits for it, even when this spool is empty.", s.slot_id)
     : L("What may go onto these {0} slots from now on? They wait for it, even when the spools are empty.", spools.length),
-    { title: L(one ? "Lock slot" : "Lock slots"), cls: "stack", ok: (k?.product ? "✓ " : "") + (one ? L("Only {0}", `${s.line} ${cname(s)}`) : L("Only the same color each")),
-      extra: [{ label: (k?.line_id ? "✓ " : "") + (one ? L("Every color of {0}", s.line) : L("Every color of the same line")), value: "line" }, ...(any ? [{ label: L("Unlock"), value: "off", danger: true }] : [])] });
+    // not locked yet: both ways look the same; locked: the current one is marked (filled lock = one color, hollow = the line)
+    { title: L(one ? "Lock slot" : "Lock slots"), cls: "stack", choices: [
+      { label: one ? L("Only {0}", `${s.line} ${cname(s)}`) : L("Only the same color each"), value: "color", on: !!k?.product, ico: LOCK_ICO },
+      { label: one ? L("Every color of {0}", s.line) : L("Every color of the same line"), value: "line", on: !!(k && !k.product), ico: LOCK_LINE_ICO },
+      ...(any ? [{ label: L("Unlock"), value: "off", danger: true }] : [])] });
   if (!v) return false;
-  const what = v === true ? "color" : v === "line" ? "line" : null;
+  const what = v === "color" ? "color" : v === "line" ? "line" : null;
   await api("api/slots/lock", { method: "POST", body: { slots: spools.map((x) => x.slot_id), for: what } });
   await refresh();
   toast(what ? Lp(spools.length, "{0} slot locked", "{0} slots locked") : Lp(spools.length, "{0} slot unlocked", "{0} slots unlocked"));
@@ -3623,7 +3626,7 @@ function ask(text, o = {}) {
     const wrap = document.createElement("div"); wrap.className = "dlgwrap";
     const inp = o.input ? `<div class="dlgin"><input id="dlginput" type="${o.input.type || "text"}" ${o.input.inputmode ? `inputmode="${o.input.inputmode}"` : ""}${o.input.money ? " data-money" : ""} value="${esc(o.input.value ?? "")}" placeholder="${esc(o.input.placeholder ?? "")}" autocomplete="${o.input.type === "password" ? "current-password" : "off"}">${o.input.suffix ? `<span>${esc(o.input.suffix)}</span>` : ""}</div>` : "";
     const warnIco = o.warn ? `<span class="dlgwarn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21.5h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.5"/><path d="M12 17.5h.01"/></svg></span>` : "";
-    wrap.innerHTML = `<div class="dlg askdlg${o.block ? "" : " simple"}${o.cls ? " " + o.cls : ""}${o.warn ? " warn" : ""}${o.red ? " red" : ""}" role="dialog" aria-modal="true">${warnIco}${o.title ? `<h3>${esc(o.title)}</h3>` : ""}${o.block ? text : `<p>${o.html ? text : esc(text)}</p>`}${inp}${o.choices ? `<div class="dlgpick">${o.choices.map((x, i) => `<button data-dp="${i}" aria-pressed="${!!x.on}"${x.on ? ' class="on"' : ""}>${esc(x.label)}</button>`).join("")}</div>` : ""}
+    wrap.innerHTML = `<div class="dlg askdlg${o.block ? "" : " simple"}${o.cls ? " " + o.cls : ""}${o.warn ? " warn" : ""}${o.red ? " red" : ""}" role="dialog" aria-modal="true">${warnIco}${o.title ? `<h3>${esc(o.title)}</h3>` : ""}${o.block ? text : `<p>${o.html ? text : esc(text)}</p>`}${inp}${o.choices ? `<div class="dlgpick">${o.choices.map((x, i) => `<button data-dp="${i}" aria-pressed="${!!x.on}"${x.on || x.danger ? ` class="${x.on ? "on" : "danger"}"` : ""}>${x.ico || ""}${esc(x.label)}</button>`).join("")}</div>` : ""}
       <div class="actions">${(o.extra || []).map((x, i) => x.hidden ? "" : `<button data-dx="${i}"${x.danger ? ' class="danger"' : ""}>${esc(x.label)}</button>`).join("")}<span class="grow"></span>
       ${o.noCancel ? "" : `<button data-dc>${esc(o.cancel || L("Cancel"))}</button>`}${o.choices ? "" : `<button data-dok class="${o.danger || o.red ? "danger solid" : o.warn ? "warnbtn" : "primary"}">${esc(o.ok || L("OK"))}</button>`}</div></div>`;
     document.body.append(wrap);
