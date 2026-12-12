@@ -3801,4 +3801,4 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 .amsprinter .printerpic { width: 24px; height: 24px; flex: none; color: var(--ink); object-fit: contain; }
 #ams:not(.open) > .foldbody { display: none; }
 #ams .amsext { margin-top: 8px; }
-.pcard .pams { margin-top: 12px; }
+.pcard .ams.pext.pextnew.pams { margin-top: 12px; }   /* air below the "Done" pill (the external-spool rule sets 0) */
