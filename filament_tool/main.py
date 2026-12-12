@@ -1446,6 +1446,9 @@ def _auto_assign(pid: str) -> None:
         return
     broadcast({"type": "changed"})
     broadcast({"type": "autoassign", "spool": sp, "slot": new[0]["name"]})
+    # also in the bell (and as push): the note below goes after a few seconds; the spool's sheet can undo it
+    notices.add("newspool", f"autoassign:{sid}:{int(time.time())}", "{0} assigned to {1}.",
+                [f"{sp.get('line') or ''} {sp.get('color_name') or ''}".strip(), new[0]["name"]], link=f"spool:{sid}")
     _send_slot(new[0])
 
 
