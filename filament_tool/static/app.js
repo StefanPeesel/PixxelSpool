@@ -1961,11 +1961,11 @@ function drawStats() {
   const bad = lines.some((x) => x.className === "bad") || ha.classList.contains("bad");
   const ok = !bad && lines.every((x) => x.className === "ok");
   const warn = !bad && !ok && lines.some((x) => x.className === "warn");
-  // occupancy bar: green up to 70 %, amber up to 90 %, red above
+  // occupancy: the bar stays green (a full storage is nothing bad), only the number turns amber from 70 % and red from 90 %
   const pct = s.cabinet_slots ? Math.round(100 * s.cabinet_used / s.cabinet_slots) : 0;
   const lvl = pct >= 90 ? "bad" : pct >= 70 ? "warn" : "ok";
   const ord = orderedNeed(), ordPct = s.cabinet_slots ? Math.min(100 - Math.min(100, pct), 100 * ord / s.cabinet_slots) : 0;    // hatched: ordered colors that will need a slot
-  const capBar = (cls = "") => `<span class="capbar ${lvl} ${cls}" title="${esc(L("{0} of {1} slots in use", s.cabinet_used, s.cabinet_slots) + (ord ? " · " + Lp(ord, "{0} ordered color still needs a slot", "{0} ordered colors still need a slot") : ""))}"><i style="width:${Math.min(100, pct)}%"></i>${ordPct > 0 ? `<i class="ord" style="width:${ordPct.toFixed(1)}%"></i>` : ""}</span>`;
+  const capBar = (cls = "") => `<span class="capbar ok ${cls}" title="${esc(L("{0} of {1} slots in use", s.cabinet_used, s.cabinet_slots) + (ord ? " · " + Lp(ord, "{0} ordered color still needs a slot", "{0} ordered colors still need a slot") : ""))}"><i style="width:${Math.min(100, pct)}%"></i>${ordPct > 0 ? `<i class="ord" style="width:${ordPct.toFixed(1)}%"></i>` : ""}</span>`;
   const conn = (label, el, text) => { const c = (el.className || "").replace("pill", "").trim();
     return `<li class="conn"><i class="dot ${c}"></i><span class="grow">${esc(label)}</span><span class="sub" title="${esc(el.title || "")}">${esc(text ?? el.textContent.replace(/^HA\s*/, ""))}</span></li>`; };
   const onOff = (el) => L(el.className === "ok" ? "connected" : el.className === "bad" ? "Error" : "off");
