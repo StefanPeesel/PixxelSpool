@@ -2863,9 +2863,21 @@ function tidyHue(hex, name = "") {
   if ((name && T_PINK.test(name)) || (deg >= 285 && pos > 0)) pos = 360 + (deg < 335 ? deg : deg - 335 + 300) / 10;
   return [3, pyRound(pos / 10), -light];
 }
-// the color family of a hue key, for the labels in the picture
-const tidyFam = (k) => k[0] === 0 ? L("White") : k[0] === 1 ? L("Black") : k[0] === 2 ? L("Grey") : k[0] === 5 ? L("Brown") : k[0] === 6 ? L("Metal") : k[0] === 7 ? L("Other")
-  : k[1] <= 1 ? L("Red") : k[1] <= 4 ? L("Orange") : k[1] <= 7 ? L("Yellow") : k[1] <= 16 ? L("Green") : k[1] <= 25 ? L("Blue") : k[1] <= 35 ? L("Purple") : L("Pink");
+// the color family of a hue key, for the pictures: which families are shown first when there is no room for all
+const tidyFam = (k) => k[0] === 0 ? "white" : k[0] === 1 ? "black" : k[0] === 2 ? "grey" : k[0] === 5 ? "brown" : k[0] === 6 ? "metal" : k[0] === 7 ? "other"
+  : k[1] <= 1 ? "red" : k[1] <= 4 ? "orange" : k[1] <= 7 ? "yellow" : k[1] <= 16 ? "green" : k[1] <= 25 ? "blue" : k[1] <= 35 ? "purple" : "pink";
+const FAM_FIRST = ["white", "red", "yellow", "green", "blue", "purple", "orange", "pink", "black", "grey", "brown", "metal", "other"];
+const famName = (f) => ({ white: L("White"), black: L("Black"), grey: L("Grey"), brown: L("Brown"), metal: L("Metal"), other: L("Other"), red: L("Red"), orange: L("Orange"),
+  yellow: L("Yellow"), green: L("Green"), blue: L("Blue"), purple: L("Purple"), pink: L("Pink") })[f] || "";
+// a few colors of a sorted list for a picture: the runs of one family in their order, up to k runs (white and the
+// rainbow first), d colors of each; so the picture shows the order over all colors, not only the first ones
+function famPick(xs, k, d) {
+  const runs = [];
+  for (const x of xs) { const f = tidyFam(tidyHue(x.hex, x.name_en || "")), last = runs[runs.length - 1]; if (last && last.f === f) last.c.push(x); else runs.push({ f, c: [x] }); }
+  const keep = new Set(runs.map((r, i) => [FAM_FIRST.indexOf(r.f), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, k).map((x) => x[1]));
+  const out = runs.map((r, i) => ({ f: r.f, i, c: r.c.slice(0, d) })).filter((r) => keep.has(r.i));
+  return { runs: out, more: out.reduce((n, r) => n + r.c.length, 0) < xs.length };
+}
 const cmpKey = (a, b) => {
   if (!Array.isArray(a)) return a < b ? -1 : a > b ? 1 : 0;
   for (let i = 0; i < Math.min(a.length, b.length); i++) { const c = cmpKey(a[i], b[i]); if (c) return c; }
@@ -2953,17 +2965,17 @@ async function tidyStart(cab = SORT.cab || "") {
         const out = []; let seg = null;
         for (const c of r) {
           if (c.rest || c.free || c.more) { seg = null; out.push(c); continue; }
-          if (!seg || seg.b !== c.b || seg.fam !== c.fam) out.push(seg = { b: c.b, fam: c.fam, cells: [] });
+          if (!seg || seg.b !== c.b || seg.g !== (c.g ?? c.fam)) out.push(seg = { b: c.b, g: c.g ?? c.fam, fam: c.fam, cells: [] });
           seg.cells.push(c);
         }
         return out;
       });
       const named = new Map();
-      pieces.flat().filter((x) => x.cells).forEach((x) => { const k = `${x.b}|${x.fam}`; if (!named.has(k) || named.get(k).cells.length < x.cells.length) named.set(k, x); });
-      return pieces.map((r) => `<span class="throw">${r.map((x) => x.cells ? grp(named.get(`${x.b}|${x.fam}`) === x ? x.fam : "", x.cells.map((c) => [c.hex || "#888888", c.t]))
+      pieces.flat().filter((x) => x.cells).forEach((x) => { const k = `${x.b}|${x.g}`; if (!named.has(k) || named.get(k).cells.length < x.cells.length) named.set(k, x); });
+      return pieces.map((r) => `<span class="throw">${r.map((x) => x.cells ? grp(named.get(`${x.b}|${x.g}`) === x ? x.fam : "", x.cells.map((c) => [c.hex || "#888888", c.t]))
         : x.more ? MORE : `<i class="${x.free ? "thfree" : "threst"}"></i>`).join("")}</span>`).join("");
     };
-    const left = levels(lines.map((l) => ({ cells: l.c.slice(0, 5).map((x) => ({ hex: x.hex, fam: l.name })), more: l.c.length > 5 })), 8, 3);
+    const left = levels(lines.map((l) => { const p = famPick(l.c, 7, 1); return { cells: p.runs.flatMap((r) => r.c.map((x) => ({ hex: x.hex, fam: l.name }))), more: p.more }; }), 10, 3);
     // by color: the first material, its plain colors in their families, then the looks chosen as blocks of their own
     const byCol = sorted((x) => keys.color(x, st.hue, st.groups)), mat0 = tidyMat(byCol[0].line) || byCol[0].line;
     const inMat = byCol.filter((x) => (tidyMat(x.line) || x.line) === mat0);
@@ -2978,14 +2990,11 @@ async function tidyStart(cab = SORT.cab || "") {
       }
       return letters.get(line)[0];
     };
-    // the plain colors: up to three of each color family, so the picture shows several families
-    const capP = own.length ? 9 : 15, pc = [];
-    for (const x of plain) { const fam = tidyFam(tidyHue(x.hex, x.name_en || "")), last = pc[pc.length - 1], run = last?.fam === fam ? pc.filter((c) => c.fam === fam && c.run === last.run).length : 0;
-      if (pc.length < capP && run < 3) pc.push({ hex: x.hex, fam, x, run: run ? last.run : pc.length }); }
-    pc.forEach((c) => { c.t = letter(c.x.line); });
+    // the plain colors: two of each family (white and the rainbow first), each family framed with its name
+    const pp = famPick(plain, own.length ? 6 : 9, 2);
     const right = levels([
-      ...(plain.length ? [{ cells: pc, more: plain.length > pc.length }] : []),
-      ...own.map(([t, xs]) => ({ cells: xs.slice(0, 4).map((x) => ({ hex: x.hex, t: letter(x.line), fam: t })), more: xs.length > 4 }))], 6, 4);
+      ...(plain.length ? [{ cells: pp.runs.flatMap((r) => r.c.map((x) => ({ hex: x.hex, t: letter(x.line), fam: famName(r.f), g: r.i }))), more: pp.more }] : []),
+      ...own.map(([t, xs]) => ({ cells: xs.slice(0, 4).map((x) => ({ hex: x.hex, t: letter(x.line), fam: t })), more: xs.length > 4 }))], 8, 3);
     const legend = `<span class="thleg" aria-hidden="true">${[...letters.values()].map(([t, n]) => `<i>${esc(t)}</i> ${esc(n)}`).join(" ")}</span>`;
     return { left: dots(left), right: dots(right) + legend };
   };
