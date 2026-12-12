@@ -1078,7 +1078,7 @@ select, .field input, .optrow input[type=number], .optgrid input, .optgrid.manua
 .optnav button.on { background: var(--lg-knob); box-shadow: inset 0 1px 0 var(--lg-hi), 0 2px 10px var(--lg-shade); }
 @media (max-width: 900px) {
   .optnav { position: relative; top: auto; gap: 2px; width: fit-content; max-width: 100%; margin: 0 0 14px; padding: 3px; border-radius: 99px; }
-  .optnav button { border: 0; border-radius: 99px; background: transparent; padding: 7px 13px; color: var(--muted); }
+  .optnav button { border: 0; border-radius: 99px; background: transparent; padding: 7px 13px; color: var(--quiet); }
   .optnav button.on { border: 0; color: var(--ink); background: var(--lg-knob); box-shadow: inset 0 1px 0 var(--lg-hi), 0 2px 8px rgba(0,0,0,.14); }
 }
 
@@ -2542,7 +2542,7 @@ body.hasdeliv main, body.hasdeliv #catalog { padding-bottom: 120px; }
 /* #86: time range of the statistics */
 .statrange { margin: 0 0 12px; display: flex; flex-direction: column; gap: 8px; }
 .rangecustom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.rangecustom label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.rangecustom label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--quiet); }
 .rangecustom input[type=date] { width: auto; min-width: 140px; }
 /* #87: running orders in the statistics overview */
 .ordov li { cursor: pointer; align-items: center; gap: 10px; }
@@ -2550,7 +2550,7 @@ body.hasdeliv main, body.hasdeliv #catalog { padding-bottom: 120px; }
 .ordov .grow { display: flex; flex-direction: column; min-width: 0; }
 .ordov .ordsw { display: inline-flex; flex-shrink: 0; }
 .ordov .ordsw .swatch { margin-right: -6px; border: 2px solid var(--card); }
-.ordov .chev { color: var(--muted); }
+.ordov .chev { color: var(--quiet); }
 /* wireless readers (Options › NFC reader) */
 .wreaders { margin: 14px 0 6px; }
 .wreaders h4 { margin: 0 0 4px; }
@@ -3098,7 +3098,7 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 .manrows > .optrow:first-child, .manrows > .optrow[hidden] + .optrow { border-top: 0; }
 .manrows > .optrow > span:first-child { flex: none; max-width: 42%; color: var(--ink); }
 .manrows > .optrow > select { flex: 0 1 62%; width: 62%; min-width: 0; margin-left: auto; text-overflow: ellipsis; }
-.manrows > .optrow > .inline { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--muted); }
+.manrows > .optrow > .inline { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--quiet); }
 .manrows #manPrice { width: 110px; font: inherit; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--lg-edge); background: var(--lg-strong); color: var(--ink); text-align: right; }
 @media (min-width: 701px) { .panelgap { display: none; } }   /* the place keeper only matters while the panel is a bottom sheet */
 /* 1.1: phones show "Today" as one glass list (icon in a tinted square, text, chevron) instead of chips of every width */
@@ -3431,7 +3431,7 @@ body[data-host="haapp"] #wizbody .nohaappwiz { display: none; }   /* the wizard 
 .lockico { width: 12px; height: 12px; fill: currentColor; flex: none; }
 .slot .lockico { position: absolute; top: 6px; right: 6px; opacity: .8; z-index: 1; }
 .slot.unscanned.haslock .lockico { right: 16px; }
-.slot.free.locked { cursor: pointer; --lk: var(--quiet); border-color: color-mix(in srgb, var(--lk) 55%, var(--line)); background: color-mix(in srgb, var(--lk) 20%, transparent); color: var(--muted); }
+.slot.free.locked { cursor: pointer; --lk: var(--quiet); border-color: color-mix(in srgb, var(--lk) 55%, var(--line)); background: color-mix(in srgb, var(--lk) 20%, transparent); color: var(--quiet); }
 .slot.free.locked:hover { background: color-mix(in srgb, var(--lk) 30%, transparent); }
 .dplace .lockico { width: .72em; height: .72em; margin-right: .22em; opacity: .75; }
 .lockwhat { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; font-size: 16px; }
@@ -3452,7 +3452,7 @@ body[data-host="haapp"] #wizbody .nohaappwiz { display: none; }   /* the wizard 
 
 /* a section of the options in groups: each a small heading with cards of rows, side by side where there is room */
 .optgroups { display: grid; margin-top: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 22px 24px; align-items: start; padding-bottom: 4px; }
-.optgroups h4 { margin: 0 0 8px 2px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.optgroups h4 { margin: 0 0 8px 2px; font-size: 14px; font-weight: 600; color: var(--quiet); }
 .optcard { border-radius: 14px; background: var(--lg-strong); box-shadow: inset 0 0 0 1px var(--lg-edge); overflow: hidden; }
 .optcard + .optcard { margin-top: 12px; }
 .optcard .optrow { padding: 11px 14px; min-height: 48px; box-sizing: border-box; flex-wrap: nowrap; }
@@ -3590,3 +3590,34 @@ body[data-host="haapp"] #wizbody .nohaappwiz { display: none; }   /* the wizard 
 .dlg.askdlg.hadlg { padding-bottom: 0; }
 .hadlg > .actions { position: sticky; bottom: 0; margin: 4px -20px 0; padding: 12px 20px 14px; background: var(--card); }
 .dlg.askdlg.hadlg { background: var(--card); }
+
+/* tidy up, step 1: how to order */
+.tidydlg { width: min(560px, 100%); }
+.tidyset h4 { margin: 16px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--quiet); }
+.tidyset h4:first-child { margin-top: 4px; }
+.tidyset > .sub { margin: -2px 0 8px; }
+.tidyset .seg { flex-wrap: wrap; }
+.tidyset .tgl { display: flex; align-items: flex-start; gap: 10px; margin: 8px 0; }
+.thcards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.thcard { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px; text-align: left; border-radius: 16px;
+  border: 1.5px solid var(--line); background: transparent; color: inherit; font: inherit; cursor: pointer; white-space: normal; height: auto; }
+.thcard.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.thcard .sub { font-size: 12.5px; line-height: 1.35; }
+.thdots { display: flex; gap: 3px; align-items: center; }
+.thdots i { width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(127,127,127,.35); }
+.thdots b { width: 6px; }
+.thlooks { display: flex; flex-wrap: wrap; gap: 6px; }
+.thlooks .chipbtn { border-radius: 99px; padding: 6px 12px; border: 1.5px solid var(--line); background: transparent; color: inherit; font: inherit; cursor: pointer; height: auto; }
+.thlooks .chipbtn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+@media (max-width: 520px) { .thcards { grid-template-columns: 1fr; } }
+/* step 2: the preview */
+.sortbar.preview .tbstep { display: flex; flex-direction: column; line-height: 1.2; }
+.sortbar.preview .tbab button { padding: 4px 10px; }
+body.sorting .slot.picked { outline: 3px solid var(--accent); outline-offset: 2px; transform: scale(.94); }
+body.sorting .slot.pinned::after { content: "📌"; position: absolute; right: 4px; bottom: 2px; font-size: 13px; }
+/* step 3: the spool just scanned, on top of the list */
+.tidyfocus { display: grid; grid-template-columns: auto 1fr auto auto; gap: 12px; align-items: center; padding: 14px; margin-bottom: 12px;
+  border-radius: 18px; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.tidyfocus .tfto { display: flex; flex-direction: column; align-items: flex-end; }
+.tidyfocus .tfto b { font-size: 26px; letter-spacing: .02em; }
+@media (max-width: 520px) { .tidyfocus { grid-template-columns: auto 1fr; } .tidyfocus .tfto { align-items: flex-start; } }

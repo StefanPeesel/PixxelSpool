@@ -10,6 +10,9 @@ Der englische Changelog ist [CHANGELOG.md](CHANGELOG.md).
 
 ## [Unreleased]
 
+### Geändert
+- **Aufräumen in drei Schritten:** 1. wählen, wie: Linie für Linie oder nach Farbe über alle Linien (jedes Material für sich), Optiken wie Translucent, Silk, Glitzer oder Metall als eigener Block, ein freier Platz nach jeder Linie oder jedem Block, jeweils auf einer neuen Ebene; voreingestellt ist, was im Lager eingestellt ist. 2. eine Vorschau des Lagers, wie es danach aussieht: Rolle antippen, dann den Platz, wo sie hin soll, oder sie festhalten; zwischen Jetzt und Danach wechseln. 3. umräumen: Eine gescannte Rolle bleibt jetzt in der Liste und zeigt groß, wohin sie kommt, statt zurück aufs Lager zu springen.
+
 ### Behoben
 - **iPhone Duo: Navigationsleiste mitten im Bild:** Auf dem Außendisplay geöffnet, aufgeklappt und wieder zugeklappt, blieb die Leiste beim Scrollen nicht mehr unten. PixxelSpool baut die Seite jetzt nach jeder Änderung der Bildschirmgröße neu auf.
 

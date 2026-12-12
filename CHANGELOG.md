@@ -10,6 +10,9 @@ The German changelog is [CHANGELOG.de.md](CHANGELOG.de.md).
 
 ## [Unreleased]
 
+### Changed
+- **Tidying up in three steps:** 1. choose how: line by line, or by color across the lines (each material on its own), looks such as translucent, silk, glitter or metal as blocks of their own, a free slot after each line or block, each starting on a new level; it starts from the storage's settings. 2. a preview of the storage as it will be: tap a spool, then the slot where it should go, or keep it where it is; switch between now and after. 3. move the spools: a scanned spool now stays in the list and shows big where it goes, instead of jumping back to the storage.
+
 ### Fixed
 - **iPhone Duo: tab bar halfway up the screen:** opened on the outer display, unfolded and folded again, the tab bar no longer stayed at the bottom while scrolling. PixxelSpool now lays the page out anew after every change of screen size.
 

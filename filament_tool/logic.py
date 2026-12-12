@@ -263,6 +263,55 @@ def _spool_key(line: str, bambu_no, product_id, hex_=None, by_hue=None, name: st
     return k[:2] + ((_hue_key(hex_, name),) if by_hue else ()) + k[2:] + (product_id or 0,)
 
 
+# looks that can stand as a block of their own when ordering by color (TIDY_GROUPS: the order of the blocks)
+TIDY_GROUPS = ["clear", "silk", "sparkle", "metal", "multi", "glow", "wood"]
+
+
+def _look(s: dict) -> str:
+    """The look of a spool for the color order: clear (translucent), silk, sparkle (glitter, galaxy), metal, multi
+    (several colors, gradient), glow, wood; "" for a plain color."""
+    line, name = (s.get("line") or ""), (s.get("name_en") or s.get("color_name") or "")
+    low = (line + " " + name).lower()
+    if "translucent" in low or "transparent" in low or re.search(r"\bclear\b", low):
+        return "clear"
+    if (s.get("kind") or "single") != "single" or "multi-color" in low or "gradient" in low or "dynamic" in low:
+        return "multi"
+    if "silk" in low:
+        return "silk"
+    if "sparkle" in low or "galaxy" in low or "glitter" in low:
+        return "sparkle"
+    if "metal" in line.lower() or _METAL.search(name):
+        return "metal"
+    if "glow" in low:
+        return "glow"
+    if "wood" in low or "marble" in low:
+        return "wood"
+    return ""
+
+
+def _tidy_key(s: dict, how: dict) -> tuple:
+    """Order key of a spool for tidying up. how["by"]: "line" (lines one after another, in a line the colors) or
+    "color" (per material all colors across the lines, the chosen looks as blocks of their own after the plain ones)."""
+    by_hue = how.get("hue")
+    if how.get("by") != "color":
+        return _spool_key(s["line"], s["bambu_no"], s["product_id"], s["hex"], by_hue, name=s.get("name_en") or "")
+    mat = db.material(s["line"]) or s["line"]
+    mats = list(dict.fromkeys(db.material(x) for x in db.LINE_ORDER))
+    look = _look(s) if _look(s) in how.get("groups", ()) else ""
+    col = _hue_key(s["hex"], s.get("name_en") or "") if by_hue is not False else (str(s["bambu_no"] or "~"),)
+    return ((mats.index(mat) if mat in mats else len(mats), mat), (TIDY_GROUPS.index(look) + 1) if look else 0, col,
+            db.sort_key(s["line"], s["bambu_no"]), s["product_id"] or 0)
+
+
+def _tidy_block(s: dict, how: dict):
+    """What stands together as a block (a line, or a material with a look): a new block may start on a new level
+    or after a free slot."""
+    if how.get("by") != "color":
+        return s["line"]
+    look = _look(s)
+    return (db.material(s["line"]) or s["line"], look if look in how.get("groups", ()) else "")
+
+
 def _levels(conn: sqlite3.Connection, cab: str) -> dict:
     """Slot id -> its level in a storage (front and back row of a level count as levels of their own)."""
     return {r["id"]: (r["pos"] > 100, r["row"]) for r in conn.execute(
@@ -313,12 +362,21 @@ def _waiting(conn: sqlite3.Connection, keep_manual: bool = False) -> list:
 
 
 def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] = None, keep_manual: bool = False,
-                reserve: bool = False, left: Optional[list] = None) -> dict:
+                reserve: bool = False, left: Optional[list] = None, how: Optional[dict] = None) -> dict:
     """Storage in order: in every storage (or only this one) the lines one after another, in a line the colors,
     with as few moves as possible: of all arrangements in this order the one where most spools stay where they are.
     Spools in use (AMS) stay, and so do dry boxes, locked slots and slots kept for certain materials with what lies in them.
-    reserve: spools waiting in the reserve get their place in the same go, as many as fit (left: those that don't)."""
-    wait = _waiting(conn, keep_manual) if reserve else []
+    reserve: spools waiting in the reserve get their place in the same go, as many as fit (left: those that don't).
+    how: the way of ordering (see _tidy_key; None: the storage's settings), "gap": a free slot after every block,
+    "rows": each block from a new level (None: the storage's setting), "pin": {spool id: slot} put there by hand
+    in the preview, "hold": spool ids that stay where they are."""
+    how = dict(how or {})
+    if how.get("hue") is None:
+        from . import settings
+        how["hue"] = settings.load().get("color_order", "hue") != "number"
+    pin = {int(k): v for k, v in (how.get("pin") or {}).items()}
+    hold = {int(x) for x in how.get("hold") or ()}
+    wait = [s for s in (_waiting(conn, keep_manual) if reserve else []) if s["id"] not in pin]
     opts, locks = db.slot_opts_by_id(), db.slot_locks(conn)
     target: dict = {}
     for c in db.cabinets():
@@ -329,37 +387,45 @@ def tidy_layout(conn: sqlite3.Connection, cab: str = "", tight: Optional[list] =
         here = [dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 AND sl.cabinet = ?", (c["key"],))]
         special = {x for x in slots if (opts.get(x) or {}).get("dry") or (opts.get(x) or {}).get("mats") or x in locks}
         fixed = {s["slot_id"] for s in here if s["status"] == "in_use" or s["slot_id"] in special
-                 or (keep_manual and s.get("manual_place"))}     # spools put there by hand stay, if wanted
-        seq = [x for x in slots if x not in special and x not in fixed]
+                 or (keep_manual and s.get("manual_place")) or s["id"] in hold}     # spools put there by hand stay, if wanted
+        pinned = {sid: x for sid, x in pin.items() if x in slots and x not in fixed and x not in special}
+        target.update(pinned)
+        here = [s for s in here if s["id"] not in pin]
+        seq = [x for x in slots if x not in special and x not in fixed and x not in pinned.values()]
         idx = {x: i for i, x in enumerate(slots)}
         stay = [s for s in here if s["slot_id"] not in fixed]
         new = [s for s in wait if db.home_cabinet(s["line"]) == c["key"]]
         room = max(0, len(seq) - len(stay))
         if left is not None:
             left.extend(new[room:])
-        mov = sorted(stay + new[:room],
-                     key=lambda s: (_spool_key(s["line"], s["bambu_no"], s["product_id"], s["hex"], name=s.get("name_en") or ""), idx.get(s["slot_id"], 0)))
+        mov = sorted(stay + new[:room], key=lambda s: (_tidy_key(s, how), idx.get(s["slot_id"], 0)))
+        for s in mov:
+            s["_blk"] = _tidy_block(s, how)
         if not mov or len(mov) > len(seq):
             continue
         lv = _levels(conn, c["key"])
-        place = _arrange(mov, seq, lv) if c.get("line_rows") else None
-        if c.get("line_rows") and place is None and tight is not None:
+        rows = c.get("line_rows") if how.get("rows") is None else how["rows"]
+        gap = bool(how.get("gap"))
+        place = (_arrange(mov, seq, lv, gap) or (_arrange(mov, seq, lv) if gap else None)) if rows else None
+        if rows and place is None and tight is not None:
             tight.append(c["name"])      # not enough levels for one line each: lines share levels here
-        target.update(place or _arrange(mov, seq, None) or {})
+        target.update(place or (gap and _arrange(mov, seq, None, True)) or _arrange(mov, seq, None) or {})
     return target
 
 
-def _arrange(mov: list, seq: list, lv: Optional[dict]) -> Optional[dict]:
+def _arrange(mov: list, seq: list, lv: Optional[dict], gap: bool = False) -> Optional[dict]:
     """Spools (in order) on slots (in order), keeping the order, so that most spools stay where they are. A line
     stands together without gaps; free slots stay between the lines (room for the next spool of a line).
     lv (slot -> level): every line starts on a level after the one the line before ended on. None if impossible.
-    best[i][j]: most staying with spool i on slot j (-1: impossible)."""
+    gap: at least one free slot between two blocks (if the next block does not start on a new level anyway).
+    A block is s["_blk"] (the line, or what _tidy_block says). best[i][j]: most staying with spool i on slot j (-1: impossible)."""
+    blk = [s.get("_blk", s["line"]) for s in mov]
     n, m = len(mov), len(seq)
     NEG = -1
     best = [[NEG] * m for _ in range(n)]
     back = [[-1] * m for _ in range(n)]
     for i in range(n):
-        first = lv is not None and i > 0 and mov[i]["line"] != mov[i - 1]["line"]
+        first = lv is not None and i > 0 and blk[i] != blk[i - 1]
         run, arg = NEG, -1      # best of the spool before on a slot before j (and on an earlier level if first)
         k = 0
         for j in range(m):
@@ -378,9 +444,10 @@ def _arrange(mov: list, seq: list, lv: Optional[dict]) -> Optional[dict]:
                     if best[i - 1][k] > run:
                         run, arg = best[i - 1][k], k
                     k += 1
-            elif not first and i > 0 and mov[i]["line"] != mov[i - 1]["line"]:   # a new line: free slots may lie between
-                if j > 0 and best[i - 1][j - 1] > run:
-                    run, arg = best[i - 1][j - 1], j - 1
+            elif not first and i > 0 and blk[i] != blk[i - 1]:   # a new line: free slots may lie between
+                d = 2 if gap else 1
+                if j >= d and best[i - 1][j - d] > run:
+                    run, arg = best[i - 1][j - d], j - d
             else:                                    # within a line: right after the spool before, no gap
                 run, arg = (best[i - 1][j - 1], j - 1) if j > 0 else (NEG, -1)
             if run >= 0:
@@ -394,11 +461,12 @@ def _arrange(mov: list, seq: list, lv: Optional[dict]) -> Optional[dict]:
     return out
 
 
-def tidy_plan(conn: sqlite3.Connection, cab: str = "", keep_manual: bool = False, reserve: bool = False) -> dict:
+def tidy_plan(conn: sqlite3.Connection, cab: str = "", keep_manual: bool = False, reserve: bool = False,
+              how: Optional[dict] = None) -> dict:
     """The moves that put the storage in order (see tidy_layout), to carry out one after another."""
     tight: list = []
     left: list = []
-    target = tidy_layout(conn, cab, tight, keep_manual, reserve, left)
+    target = tidy_layout(conn, cab, tight, keep_manual, reserve, left, how)
     spools = {r["id"]: dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 OR s.slot_id IS NOT NULL")}
     cur = {sid: s["slot_id"] for sid, s in spools.items()}
     order = {x: i for i, x in enumerate(free_slots_ordered(conn))}
