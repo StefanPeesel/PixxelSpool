@@ -299,7 +299,7 @@ function drawStoreOpts() {
   const box = $("#storeopts"); if (!box || box.contains(document.activeElement)) return;
   const s = SET();
   box.innerHTML = `<h4>${L("Spools in the AMS")}</h4>
-    <label class="tgl cerow"><span class="cerowt"><span>${withI(L("Spools in the AMS give their slot free"), ihelp(L("Example: 20 slots, 24 spools. While 4 spools are in the AMS, 4 others use their slots. When a spool comes out of the AMS, PixxelSpool suggests a free slot, or the reserve."), "amsfree"))}</span><small>${esc(L("Why? If you have fewer slots than spools: while a spool is in the AMS, another one can use its slot. When it comes out, PixxelSpool suggests a free slot (if all are taken, the reserve). Off: each spool keeps its slot."))}</small></span>
+    <label class="tgl cerow"><span class="cerowt"><span>${withI(L("Spools in the AMS give their slot free"), ihelp(L("Example: 20 slots, 24 spools. While 4 spools are in the AMS, 4 others use their slots. When a spool comes out of the AMS, PixxelSpool suggests a free slot, or the reserve."), "amsfree"))}</span><small>${esc(L("Why? If you have fewer slots than spools: while a spool is in the AMS, another one can use its slot. When it comes out, PixxelSpool suggests a free slot (if all are taken, the reserve). Without it each spool keeps its slot."))}</small></span>
       <input type="checkbox" role="switch" id="amsfrees" ${s.ams_frees ? "checked" : ""}><span class="tglui" aria-hidden="true"></span></label>`;
   $("#amsfrees").onchange = async (e) => {
     await saveSettings({ ams_frees: e.target.checked });
@@ -2647,6 +2647,10 @@ function tidyApplyLocal(target) {
 // #55: the count and the marks show the net result: a spool moved there and back again is no change
 const sortMoved = () => overview.slots.flatMap((sl) => sl.spools.filter((s) => SORT.start.has(s.id) && SORT.start.get(s.id) !== sl.id)
   .map((s) => ({ id: s.id, slot: sl.id, from: SORT.start.get(s.id) })));
+function sortSummary() {        // "2 spools swapped, 1 spool moved"
+  const m = sortMoved(), sw = m.filter((a) => m.some((b) => b.from === a.slot && b.slot === a.from)).length, mv = m.length - sw;
+  return [sw ? Lp(sw, "{0} spool swapped", "{0} spools swapped") : "", mv ? Lp(mv, "{0} spool moved", "{0} spools moved") : ""].filter(Boolean).join(", ");
+}
 const sortTouched = () => new Set(sortMoved().flatMap((m) => [m.slot, m.from]));
 // "Arrange" in the storage head: suggest a new order, or move spools by hand
 function ordMenu(off) {
@@ -2698,7 +2702,7 @@ function drawSortBar() {
   const n = sortMoved().length;
   const selSp = SORT.sel != null && overview.slots.flatMap((x) => x.spools).find((x) => x.id === SORT.sel);
   if (m === "move") {
-    bar.innerHTML = `<span class="grow">${n ? esc(Lp(n, "{0} change planned", "{0} changes planned"))
+    bar.innerHTML = `<span class="grow">${n ? `<b>${esc(sortSummary())}</b>`
       : selSp ? `<b>${esc(cname(selSp))}</b> ${esc(L("selected: tap the slot where it should go."))}`
       : esc(DRAG.matches ? L("Drag a spool onto its new slot. A spool there swaps.") : L("Tap a spool, then the slot where it should go. A spool there swaps."))}</span>
       ${n ? `<button class="small" data-sortx>${L("Discard")}</button>` : ""}`;
@@ -2719,7 +2723,7 @@ function drawSortBar() {
     <button type="button" class="small iconbtn" data-thset title="${esc(L("Settings"))}" aria-label="${esc(L("Settings"))}">⚙︎</button>`;
 }
 async function sortEnd(apply) {
-  const ops = sortMoved().length ? SORT.ops : [], n = sortMoved().length; SORT.on = false; SORT.ops = []; SORT.target = null;
+  const ops = sortMoved().length ? SORT.ops : [], n = sortMoved().length, said = sortSummary(); SORT.on = false; SORT.ops = []; SORT.target = null;
   SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.before = false;
   if (apply && ops.length) {
     let failed = false;
@@ -2729,7 +2733,7 @@ async function sortEnd(apply) {
         else await api(`api/spools/${op.id}/move`, { method: "POST", body: { slot_id: op.slot, manual: true, force: !!op.force } });
       } catch (err) { toast(tr(err.message)); failed = true; break; }
     }
-    if (!failed) toast(Lp(n, "{0} change applied", "{0} changes applied"));
+    if (!failed && n) toast(said);
   }
   drawSortBar(); await refresh();
 }
@@ -2821,16 +2825,17 @@ async function tidyStart(cab = SORT.cab || "") {
         <button type="button" class="thcard${st.by === "color" ? " on" : ""}" data-thby="color">${dots(["#f4f4f4", "#e8e2d6", "#f2c200", "#e03030", "#c8102e", "#2b6fd6", "#3a4f7a", "#222"])}
           <b>${L("By color across the lines")}</b><span class="sub">${L("All reds together, whether Basic, Matte or Silk. Each material on its own: PLA, then PETG …")}</span></button>
       </div>
-      ${st.by === "color" && looks.length ? `<h4>${L("As a block of their own")}</h4><p class="sub">${L("Chosen looks stand together after the plain colors of their material. Looks not chosen go in among the colors.")}</p>
+      ${st.by === "color" && looks.length ? `<h4>${L("As a block of their own")}</h4><p class="sub">${L("The chosen ones stand together after the plain colors of their material, the others go in among the colors.")}</p>
         <div class="thlooks">${looks.map(([k, t, n]) => `<button type="button" class="chipbtn${st.groups.has(k) ? " on" : ""}" data-thlook="${k}" aria-pressed="${st.groups.has(k)}">${st.groups.has(k) ? "✓ " : ""}${esc(t)} <span class="sub">${n}</span></button>`).join("")}</div>` : ""}
       <h4>${L("Colors")}</h4><div class="seg on-always" role="group">
-        <button type="button" data-thhue="1" class="${st.hue ? "on" : ""}">${L("Like a color strip")}</button><button type="button" data-thhue="0" class="${st.hue ? "" : "on"}">${L("By Bambu number")}</button></div>
+        <button type="button" data-thhue="1" class="${st.hue ? "on" : ""}">${L("By color family")}</button><button type="button" data-thhue="0" class="${st.hue ? "" : "on"}">${L("By Bambu number")}</button></div>
       <h4>${L("Room")}</h4>
       ${tgl("rows", st.rows, st.by === "color" ? L("Each block starts on a new level") : L("Each line starts on a new level"), st.rows !== rowsOf(st.cab) ? "!" + L("Differs from the storage's setting: only for this time.") : L("As set in the storage."))}
       ${tgl("gap", st.gap, st.by === "color" ? L("A free slot after each block") : L("A free slot after each line"), L("Room for the next new color."))}
       ${waiting ? tgl("res", st.res, Lp(waiting, "Sort in {0} spool from the reserve", "Sort in {0} spools from the reserve"), L("Colors that have no place in the storage yet.")) : ""}
       ${onOrder ? tgl("orders", st.orders, Lp(onOrder, "Keep a slot for {0} ordered color", "Keep slots for {0} ordered colors"), L("Colors on the way that have no place yet: their slot stays free.")) : ""}
-      ${manual ? tgl("keep", st.keep, L("Keep the slots you chose yourself"), Lp(manual, "You put {0} spool on its slot yourself. Off: it may move too.", "You put {0} spools on their slots yourself. Off: they may move too.")) : ""}
+      ${manual ? tgl("keep", st.keep, L("Keep the slots you chose yourself"), st.keep ? Lp(manual, "You put {0} spool on its slot yourself, it stays there.", "You put {0} spools on their slots yourself, they stay there.")
+        : Lp(manual, "You put {0} spool on its slot yourself, it may move too.", "You put {0} spools on their slots yourself, they may move too.")) : ""}
     </div>`;
   };
   const on = (e) => {
@@ -2840,7 +2845,7 @@ async function tidyStart(cab = SORT.cab || "") {
     else if (b.dataset.thby) st.by = b.dataset.thby;
     else if (b.dataset.thlook) st.groups.has(b.dataset.thlook) ? st.groups.delete(b.dataset.thlook) : st.groups.add(b.dataset.thlook);
     else if (b.dataset.thhue) st.hue = b.dataset.thhue === "1";
-    else if (e.type === "change") { const k = b.dataset.th; st[k] = b.checked; if (k === "rows") st.rowsSet = true; else return; }
+    else if (e.type === "change") { const k = b.dataset.th; st[k] = b.checked; if (k === "rows") st.rowsSet = true; else if (k !== "keep") return; }
     else return;
     box.outerHTML = draw();
   };
@@ -3383,7 +3388,7 @@ async function bulkAct(act) {
     body.price = v.trim();
   }
   if (act === "empty" && !await askConfirm(esc(L("Mark {0} as empty? Their slots become free.", Lp(n, "{0} spool", "{0} spools"))) + emptyHint(n), { ok: L("Empty"), danger: true, html: true })) return;
-  if (act === "delete" && !await askConfirm(L("Delete {0} permanently? This is meant for spools added by mistake. Mark used-up spools as empty instead. A backup is made first.", Lp(n, "{0} spool", "{0} spools")), { ok: L("Delete"), danger: true })) return;
+  if (act === "delete" && !await askConfirm(L("Delete {0}? They are gone from PixxelSpool for good. For used-up spools “Empty” is the better choice, their history stays. A backup is made first.", Lp(n, "{0} spool", "{0} spools")), { ok: L("Delete"), danger: true })) return;
   try {
     const r = await api("api/spools/bulk", { method: "POST", body });
     const undo = r.undo_token ? { label: L("Undo"), run: async () => {
@@ -5896,7 +5901,7 @@ function cabHelpText() {
       ${row('<path d="M4 7h16M4 12h10M4 17h7"/><circle cx="18" cy="16" r="3"/>', L("What goes in here?"), L("Choose which materials belong in a storage, e.g. PLA on the open shelf, PETG and TPU in the closed box. New spools are then proposed for the right storage. “Everything” takes all materials."))}
       ${row('<rect x="3" y="5" width="5" height="6" rx="1.3"/><rect x="10" y="5" width="5" height="6" rx="1.3"/><rect x="17" y="5" width="4" height="6" rx="1.3" stroke-dasharray="2 1.6"/><rect x="3" y="13" width="5" height="6" rx="1.3"/><rect x="10" y="13" width="5" height="6" rx="1.3"/>', L("Slots"), L("Not the same number everywhere? Then each level gets its own − and + in the picture. Tap a slot to make it a dry box, keep it for certain materials or remove it, also several side by side where a crate stands. With two rows the front and the back slot are set one by one."))}
       ${row('<path d="M12 3c3.5 4.5 6 7.6 6 11a6 6 0 0 1-12 0c0-3.4 2.5-6.5 6-11z"/><path d="M4 4l16 16"/>', L("Dry place"), L("Closed, with desiccant or a dehumidifier: here it takes twice as long until PixxelSpool suggests drying an opened spool."))}
-      ${row('<circle cx="7" cy="12" r="4"/><circle cx="17" cy="12" r="4"/><path d="M7 12h.01M17 12h.01"/>', L("Several spools of one color"), L("Off: each color has one slot, further spools of it go in the reserve. On: a further spool gets a slot next to it in this storage. You set this for each storage."))}
+      ${row('<circle cx="7" cy="12" r="4"/><circle cx="17" cy="12" r="4"/><path d="M7 12h.01M17 12h.01"/>', L("Several spools of one color"), L("When switched on, a further spool of a color gets a slot next to it in this storage. Otherwise each color has one slot and further spools of it go in the reserve. You set this for each storage."))}
       ${row('<path d="M4 6h16M4 18h16"/><path d="M3 12h18" stroke-dasharray="3 2.5"/>', L("Divider"), L("A divider splits a storage into an upper and a lower part, e.g. when the lower rods hold other materials. On a wide screen the lower part can stand on the right beside the upper part."))}
       ${row('<path d="M4 8l8-4 8 4v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 8h16M10 12h4"/>', L("Reserve"), L("Reserves have no fixed slots and no order. They take further spools of a color that already has its slot, new spools when the storage is full, and everything you put there yourself, e.g. stock. Add them below the storages with “Add reserve”: one that belongs to a storage (a spare compartment in the cabinet) or one with a place of its own (e.g. a box in the basement).") + " " + L("With “Move rarely used colors here?” a reserve also makes room when the storage is full: a color not printed for some months (3 unless you set otherwise) moves there, and comes back when you print it again."))}
     </div>

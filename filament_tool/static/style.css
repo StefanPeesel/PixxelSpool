@@ -104,7 +104,7 @@ label.check { display: flex; gap: 8px; align-items: center; margin-top: 10px; fo
 .slot.inuse { outline: 2px dashed var(--warn); outline-offset: -2px; }
 .slot.unscanned::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;
         border-radius: 50%; background: var(--quiet); opacity: .6; }
-.slot.hl { outline: 3px solid var(--accent); outline-offset: 1px; animation: pulse 1.2s ease-in-out 3; z-index: 1; }
+.slot.hl { outline: 3px solid var(--accent); outline-offset: -3px; animation: pulse 1.2s ease-in-out 3; z-index: 1; }
 /* #177: back row of a level (drawn above the front row, a little lower and dimmer) */
 .slot.back { opacity: .78; filter: saturate(.85); }
 .slot.back.hl, .slot.back:hover { opacity: 1; filter: none; }
@@ -2217,7 +2217,7 @@ body.locked .dlgwrap { z-index: 950; }   /* the new recovery code after "Forgot 
 /* beta.2: drag and drop in the storage grid (computer with mouse) */
 .slot[draggable="true"] { cursor: grab; }
 .slot.dragging { opacity: .45; }
-body.dnd .slot.dropok { outline: 2px dashed var(--accent); outline-offset: 2px; }
+body.dnd .slot.dropok { outline: 3px dashed var(--accent); outline-offset: -3px; }
 
 /* beta.2: no visible scrollbars anywhere (scrolling with wheel, trackpad and touch still works) */
 * { scrollbar-width: none; }
@@ -2229,8 +2229,8 @@ body.dnd .slot.dropok { outline: 2px dashed var(--accent); outline-offset: 2px; 
 .sortbar .grow { flex: 1 1 220px; }
 .sortbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 body.sorting .slot[draggable] { cursor: grab; }
-body.sorting .slot.sorted { outline: 2px solid var(--accent); outline-offset: 2px; }
-.slot.tidyto { outline: 2px dashed var(--accent); outline-offset: 2px; }
+body.sorting .slot.sorted { outline: 3px solid var(--accent); outline-offset: -3px; }
+.slot.tidyto { outline: 3px dashed var(--accent); outline-offset: -3px; }
 .sortbar select.small { width: auto; }
 /* F12: amounts of a print entered by hand */
 .ueditor { margin: 8px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; display: grid; gap: 8px; }
@@ -3643,7 +3643,7 @@ body.arranging .sortbar { position: fixed; z-index: 29; top: auto; left: 50%; tr
 .sortbar.preview .grow { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
 .sortbar.preview .tbab button { padding: 4px 12px; }
 .sortbar .iconbtn { min-width: 38px; padding-left: 8px; padding-right: 8px; font-size: 17px; }
-body.sorting .slot.picked { outline: 3px solid var(--accent); outline-offset: 2px; transform: scale(.94); }
+body.sorting .slot.picked { outline: 4px solid var(--ink); outline-offset: -4px; transform: scale(.94); }
 body.sorting .slot.pinned::after { content: "📌"; position: absolute; right: 4px; bottom: 2px; font-size: 13px; }
 /* step 3: one step at a time; the spool to take pulses, its new slot is framed */
 .sortbar.work { display: block; }
@@ -3690,7 +3690,7 @@ body.tidyprev .slot.sorted:not(.blk) { outline: none; }
 body.sorting .slot.blk[data-b="0"] { --bc: #3b82f6; } body.sorting .slot.blk[data-b="1"] { --bc: #f59e0b; }
 body.sorting .slot.blk[data-b="2"] { --bc: #10b981; } body.sorting .slot.blk[data-b="3"] { --bc: #ec4899; }
 body.sorting .slot.blk[data-b="4"] { --bc: #8b5cf6; } body.sorting .slot.blk[data-b="5"] { --bc: #ef4444; }
-body.sorting .slot.blk.picked { outline: 3px solid var(--ink); outline-offset: 1px; }
+body.sorting .slot.blk.picked { outline: 4px solid var(--ink); outline-offset: -4px; }
 
 /* select mode: "Cancel" sits in the bar after "Select all", not in the storage head */
 body.selecting .cabtools .selbtn { display: none; }
@@ -3700,3 +3700,5 @@ body.selecting .cabtools .selbtn { display: none; }
 .tidyset .warnmark { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 6px; border-radius: 50%; vertical-align: -2px;
   background: var(--warn); color: #1a1a1a; font-size: 11px; font-weight: 800; }
 .thlooks .chipbtn:not(.on) { opacity: .75; }
+/* all frames sit inside the tile, so neighbours never overlap; while arranging the AMS has its badge only, blue means "moved" */
+body.arranging .slot.ams:not(.sorted):not(.blk):not(.picked) { outline: none; }
