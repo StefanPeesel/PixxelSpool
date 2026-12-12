@@ -437,6 +437,39 @@ def broadcast(msg: dict) -> None:
 
 
 _batch: dict = {"active": False, "tags": [], "items": []}
+_BATCH_FILE = db.DATA_DIR / "batch.json"     # the spools scanned so far, so a restart does not lose them
+
+
+def _batch_save() -> None:
+    try:
+        if _batch["active"]:
+            tmp = _BATCH_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"active": True, "tags": _batch["tags"]}, ensure_ascii=False, default=str), encoding="utf-8")
+            tmp.replace(_BATCH_FILE)
+        elif _BATCH_FILE.exists():
+            _BATCH_FILE.unlink()
+    except OSError as e:
+        logging.getLogger("batch").warning("Scanned spools not saved: %s", e)
+
+
+def _batch_set(**kw) -> None:
+    """Change the bulk inventory, keep it on disk and tell every open page."""
+    _batch.update(**kw)
+    _batch_save()
+    broadcast({"type": "batch", **_batch_state()})
+
+
+def _batch_load() -> None:
+    try:
+        data = json.loads(_BATCH_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    tags = [t for t in (data.get("tags") or []) if isinstance(t, dict) and t.get("tray_uid")] if isinstance(data, dict) else []
+    if not (isinstance(data, dict) and data.get("active")):
+        return
+    with db.session() as conn:      # read again: the storage may have changed since
+        items = [logic.batch_preview(conn, t) for t in tags]
+    _batch.update(active=True, tags=tags, items=items)
 _ha = None
 _printers: dict = {}      # printer id -> bambu.BambuThread (one connection per printer)
 _job_done: dict = {}      # printer id -> ((state, job name), first time seen finished/failed)
@@ -538,9 +571,7 @@ def on_tag(tag: dict) -> None:
             return
         with db.session() as conn:
             preview = logic.batch_preview(conn, tag)
-        _batch["tags"].append(tag)
-        _batch["items"].append(preview)
-        broadcast({"type": "batch", **_batch_state()})
+        _batch_set(tags=_batch["tags"] + [tag], items=_batch["items"] + [preview])
         return
     with db.session() as conn:
         result = logic.handle_scan(conn, tag, ask_order=True)
@@ -585,6 +616,7 @@ async def startup() -> None:
                              lambda: broadcast({"type": "notices", **notices.unread()}))
     _watch.start()
     wireless_reader.start_watch()
+    _batch_load()
     if host.KIND == "pi":
         threading.Thread(target=_confirm_update, daemon=True, name="update-guard").start()
     from . import power
@@ -1976,18 +2008,21 @@ def reorg(mode: str = "zones"):
 
 @app.get("/api/tidy")
 def tidy(cab: str = "", keep: int = 0, reserve: int = 0, by: str = "", groups: str = "", gap: int = 0,
-         rows: str = "", hue: str = "", pin: str = "", hold: str = "", orders: int = 0):
+         rows: str = "", hue: str = "", pin: str = "", hold: str = "", orders: int = 0, gaps: int = 0, only: str = ""):
     """by: "line", "color" or "mix" (colors with the materials mixed); groups: looks as blocks of their own (comma list); rows/hue: "" = the storage's settings;
-    pin: JSON {spool id: slot} moved by hand in the preview; hold: spool ids that stay (comma list)."""
+    pin: JSON {spool id: slot} moved by hand in the preview; hold: spool ids that stay (comma list);
+    gaps: only the spools waiting in the reserve go to free slots, the storage stays as it is (bulk inventory; only: just
+    these spool ids, comma list)."""
     try:
         pins = {int(k): str(v) for k, v in (json.loads(pin) if pin else {}).items()}
     except (ValueError, AttributeError):
         raise HTTPException(400, "Invalid pin")
     how = {"by": by or "line", "groups": [g for g in groups.split(",") if g in logic.TIDY_GROUPS], "gap": max(0, min(9, gap)),
            "rows": None if rows == "" else rows == "1", "hue": None if hue == "" else hue == "1", "pin": pins,
-           "hold": [int(x) for x in hold.split(",") if x.strip().isdigit()], "orders": bool(orders)}
+           "hold": [int(x) for x in hold.split(",") if x.strip().isdigit()], "orders": bool(orders),
+           "only": [int(x) for x in only.split(",") if x.strip().isdigit()]}
     with db.session() as conn:
-        return logic.tidy_plan(conn, cab, bool(keep), bool(reserve), how)
+        return logic.gaps_plan(conn, how) if gaps else logic.tidy_plan(conn, cab, bool(keep), bool(reserve), how)
 
 
 @app.post("/api/tidy/back")
@@ -2175,7 +2210,7 @@ def patch(spool_id: int, payload: dict = Body(...)):
 
 
 def _batch_state() -> dict:
-    return {"active": _batch["active"], "items": _batch["items"]}
+    return {"active": _batch["active"], "items": _batch["items"], "uids": [t.get("tray_uid") for t in _batch["tags"]]}
 
 
 @app.get("/api/batch")
@@ -2185,27 +2220,40 @@ def batch_get():
 
 @app.post("/api/batch/start")
 def batch_start():
-    _batch.update(active=True, tags=[], items=[])
-    broadcast({"type": "batch", **_batch_state()})
+    if _audit["active"]:
+        raise logic.InventoryError("A stock check is running. Finish or cancel it first.")
+    if not _batch["active"]:        # already running (another page, before a restart): the list stays
+        _batch_set(active=True, tags=[], items=[])
     return _batch_state()
 
 
 @app.post("/api/batch/cancel")
 def batch_cancel():
-    _batch.update(active=False, tags=[], items=[])
-    broadcast({"type": "batch", **_batch_state()})
+    _batch_set(active=False, tags=[], items=[])
+    return _batch_state()
+
+
+@app.post("/api/batch/remove")
+def batch_remove(payload: dict = Body(...)):
+    """Take one scanned spool off the list again (tray_uid)."""
+    uid = str((payload or {}).get("uid") or "")
+    keep = [i for i, t in enumerate(_batch["tags"]) if t.get("tray_uid") != uid]
+    _batch_set(tags=[_batch["tags"][i] for i in keep], items=[_batch["items"][i] for i in keep])
     return _batch_state()
 
 
 @app.post("/api/batch/finish")
 def batch_finish(payload: dict = Body(default={})):
+    """Store the scanned spools. reserve: the new ones go to the reserve first, to be put in their slots from there
+    (falls back to free slots when there is no reserve; "reserve" in the answer says which)."""
+    reserve = bool((payload or {}).get("reserve"))
     db.backup("before-audit")
     with db.session() as conn:
-        result = logic.batch_commit(conn, _batch["tags"], bool((payload or {}).get("reserve")), bool((payload or {}).get("from_order")))
-    _batch.update(active=False, tags=[], items=[])
+        reserve = reserve and logic.has_reserve(conn)
+        result = logic.batch_commit(conn, _batch["tags"], reserve, bool((payload or {}).get("from_order")))
+    _batch_set(active=False, tags=[], items=[])
     broadcast({"type": "changed"})
-    broadcast({"type": "batch", **_batch_state()})
-    return result
+    return {"items": result, "reserve": reserve}
 
 
 @app.post("/api/ha/sync")
@@ -2405,8 +2453,7 @@ def audit_start():
     with db.session() as conn:
         rows = conn.execute("SELECT DISTINCT s.slot_id FROM spools s JOIN slots sl ON sl.id = s.slot_id "
                             "WHERE s.status != 'empty' ORDER BY sl.kind, sl.cabinet, sl.row, sl.pos").fetchall()
-    _batch.update(active=False, tags=[], items=[])
-    broadcast({"type": "batch", **_batch_state()})     # the blue bulk inventory bar must go away on every screen
+    _batch_set(active=False, tags=[], items=[])     # the bulk inventory bar must go away on every screen
     _audit.update(active=True, order=[r[0] for r in rows], idx=0, seen={}, unknown=0, last=None, skipped=[])
     broadcast({"type": "audit", **_audit_state()})
     return _audit_state()

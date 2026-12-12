@@ -3869,6 +3869,8 @@ body.arranging main { padding-bottom: 240px; }
 .tsteps button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .tidyset > .tsteps { margin: 0 0 6px; }
 @media (max-width: 640px) { .tsteps li:not(.on) span { display: none; } .tsteps li + li::before { width: 14px; } .modebar button.link { font-size: 15px; } }
+/* a phone: only the numbers, else the buttons left and right do not fit beside the steps */
+@media (max-width: 420px) { .tsteps li.on span { display: none; } .modebar { gap: 8px; } }
 /* the glass bar at the bottom: preview, moving by hand, and the step card while moving the spools */
 body.arranging .sortbar { position: fixed; z-index: 29; top: auto; left: 50%; transform: translateX(-50%);
   bottom: max(14px, calc(var(--sa-bottom) + 8px)); width: min(820px, calc(100vw - 24px)); box-sizing: border-box; margin: 0;
@@ -3901,6 +3903,17 @@ body.sorting .slot.picked { outline: 4px solid var(--ink); outline-offset: -4px;
 .sortbar.work > .msg { margin-bottom: 10px; }
 @media (max-width: 560px) { .sortbar.work .tcard { grid-template-columns: auto minmax(0, 1fr); }
   .sortbar.work .tpath, .sortbar.work .tcard > button, .sortbar.work .twait { grid-column: 1 / -1; } .sortbar.work .tcard > button { width: 100%; } }
+/* storing many spools: the last scans (the whole list to take one off), the choice in the preview */
+.sortbar.work .bulklist { margin: 8px 0 0; }
+.sortbar.work .bulklist li:last-child { border-bottom: 0; }
+.sortbar.work .tlist .bulklist { margin: 0; max-height: 40vh; overflow: auto; }
+.sortbar .bulklist .iconbtn { flex: none; }
+.sortbar .bgap { color: var(--warn); }
+.sortbar .bmode { flex: 1 1 100%; display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+.sortbar .bmode .seg button { padding: 4px 12px; }
+/* a list printed on its own (where the new spools went), without the page behind it */
+#printonly { display: none; }
+@media print { body.printonly > :not(#printonly) { display: none !important; } body.printonly #printonly { display: block; color: #000; } #printonly .tgl { display: none; } }
 .slot.tfrom { outline: 3px solid var(--warn); outline-offset: -3px; animation: tpulse 1.3s ease-in-out infinite; z-index: 1; }
 .slot.tto { outline: 3px dashed var(--accent); outline-offset: -3px; }
 /* tidying up: the spools to take out first (emptied first), and the ones already where they belong (grey) */

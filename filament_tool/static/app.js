@@ -115,7 +115,7 @@ const I18N = {
     reader: { ready: "Reader ready", simulated: "Simulation", disconnected: "Reader disconnected", missing: "No reader", starting: "Reader starting …" },
     tabTools: "Options", sysTitle: "Raspberry Pi", sysIntro: "Always shut down here before unplugging and wait until the green LED on the Pi is off. A backup is made first.", sysReboot: "Restart", sysPoweroff: "Shut down", sysConfirmPoweroff: "Shut down the Pi now? PixxelSpool will only be reachable again after replugging it.", sysConfirmReboot: "Restart the Pi now? This takes about a minute.", sysDone: "Working …", close: "Close",
     batchTitle: "Bulk inventory", batchStart: "Start bulk inventory", batchFinish: "Done – show slots", batchCancel: "Cancel",
-    batchIntro: "Scan all spools you want to store, one after the other. Nothing is saved yet. When you're done, PixxelSpool assigns all spools to suitable slots and shows you a list sorted by storage and level.",
+    batchIntro: "Scan all new spools one after the other. Then PixxelSpool shows in the storage where they go: only into free slots, or with the whole storage in a new order. To put them away, hold any spool to the reader and PixxelSpool shows its slot. In the storage: Arrange › Store many spools.",
     batchRunning: (n) => Lp(n, "Bulk inventory running · {0} spool scanned · place the next spool", "Bulk inventory running · {0} spools scanned · place the next spool"),
     batchTip: "Bambu Lab spools can also be scanned in their box.", batchLogo: "On Bambu Lab spools the NFC tag usually sits under the logo.",
     batchDup: "This spool is already on the list.", batchDone: (n) => L("{0} spools processed. Here's where they go:", n),
@@ -1379,6 +1379,7 @@ function showView(v) {
   if (v === "reorg") drawReorg();
   if (v === "tools") { resetOpts(); loadRemote(); loadUpdate(); loadBrands(); loadPrices(); loadOrders(); drawBulk(); loadOffsite(); loadPush(); loadBambuCfg(); loadArchive(); }
   if (v === "statsview") loadStatsView();
+  drawBatch();
 }
 async function loadCatalog() { catalogData = await api("api/catalog"); drawCatalog(); }
 function drawCatalog() {
@@ -1656,34 +1657,45 @@ function batchLabel(r) {
   const o = r.product || r.spool;
   return o ? `${sw(o)}<span>${title(o)} <span class="sub">${esc(o.bambu_no ?? "")}</span></span>` : `<span>${esc(r.tag?.detailed_type ?? "?")}</span>`;
 }
+const manyKind = (r, spare) => (spare ? T("bSpare") : { new: T("bNew"), linked: T("bLinked"), known: T("bKnown"), unmapped: T("bUnknown"), duplicate: T("bDuplicate") }[r.kind] || "");
+// Arrange › Store many spools, in the storage: 1 scan them (the server keeps the list, also over a restart), 2 preview:
+// only into free slots or the whole storage in a new order (the new spools are in the reserve by then), 3 put them away:
+// hold any spool to the reader and PixxelSpool shows its slot (tidying up, "empty first"), 4 where everything went
+let MANY_LIST = false;
 function drawBatch() {
-  const bar = $("#batchbar");
-  bar.hidden = !batch.active;
-  document.body.classList.toggle("batching", !!batch.active);
-  $("#batchstart").disabled = batch.active;
-  if (!batch.active) return;
-  const gap = readerGap();
-  bar.innerHTML = `<span class="grow">${T("batchRunning", batch.items.length)}${gap ? `<small class="bgap">${esc(gap.text)} <button data-gap>${esc(gap.go)}</button></small>` : ""}</span>
-    <button id="bfinish" style="background:#fff;color:var(--accent);font-weight:600">${T("batchFinish")}</button>
-    <button id="breserve" style="background:transparent;color:#fff;border-color:#fff8" title="${esc(L("Every spool scanned now goes to the reserve first. Afterwards PixxelSpool sorts them in together with your storage."))}">${L("Sort in later")}</button>
-    <button id="bcancel" style="background:transparent;color:#fff;border-color:#fff8">${T("batchCancel")}</button>`;
-  bar.querySelector("[data-gap]")?.addEventListener("click", () => openOpt("readertool"));
-  $("#bfinish").onclick = () => finishBatch(false);
-  $("#breserve").onclick = () => finishBatch(true);
-  $("#bcancel").onclick = async () => {
-    const n = batch.items.length;
-    if (n && !(await ask(Lp(n, "{0} scanned spool is not stored yet. It is dropped.", "{0} scanned spools are not stored yet. They are dropped."),
-      { title: L("Cancel bulk inventory?"), ok: L("Discard"), cancel: L("Keep scanning"), danger: true }))) return;
-    batch = await api("api/batch/cancel", { method: "POST" }); drawBatch(); };
-  const kind = { new: T("bNew"), linked: T("bLinked"), known: T("bKnown"), unmapped: T("bUnknown"), duplicate: T("bDuplicate") };
-  const seen = new Set();
-  const rows = batch.items.map((r) => {
-    const pid = r.product?.id ?? r.spool?.product_id;
-    const spare = r.kind === "new" && (seen.has(pid) || !r.proposal?.in_cabinet);
+  const bar = $("#batchbar"), away = !!batch.active && view !== "storage";      // on another page: a bar back to it
+  bar.hidden = !away; document.body.classList.toggle("batching", away);
+  if (away) bar.innerHTML = `<span class="grow">${esc(Lp(batch.items.length, "Storing many spools · {0} spool scanned", "Storing many spools · {0} spools scanned"))}</span>
+    <button type="button" data-bopen style="background:#fff;color:var(--accent);font-weight:600">${L("Show")}</button>`;
+  if (overview) drawSortBar();
+}
+// step 1, the card at the bottom: how many, the last ones; the whole list to take one off again
+function manyCard() {
+  const items = batch.items || [], n = items.length, gap = readerGap(), seen = new Set();
+  const rows = items.map((r, i) => {
+    const pid = r.product?.id ?? r.spool?.product_id, spare = r.kind === "new" && (seen.has(pid) || !r.proposal?.in_cabinet);
     if (pid) seen.add(pid);
-    return `<li>${batchLabel(r)}<span class="tag badge">${spare ? T("bSpare") : kind[r.kind]}</span></li>`;
-  });
-  $("#batchresult").innerHTML = `<ul class="batchlist">${rows.reverse().join("")}</ul>`;
+    return `<li>${batchLabel(r)}<span class="tag badge">${esc(manyKind(r, spare))}</span>${MANY_LIST && batch.uids?.[i] ? `<button type="button" class="small iconbtn" data-bremove="${esc(batch.uids[i])}" title="${esc(L("Take off the list"))}" aria-label="${esc(L("Take off the list"))}">×</button>` : ""}</li>`;
+  }).reverse();
+  return `${MANY_LIST && n ? `<div class="tlist"><ul class="batchlist bulklist">${rows.join("")}</ul></div>` : ""}
+    <div class="tcard"><span class="tname"><b>${esc(n ? Lp(n, "{0} spool scanned", "{0} spools scanned") : L("Place the first spool on the reader"))}</b>
+      <span class="sub">${esc(L("Place the spools on the reader one after the other. The list is kept, also over a restart."))}</span>
+      ${gap ? `<span class="sub bgap">${esc(gap.text)} <button type="button" class="small" data-gap>${esc(gap.go)}</button></span>` : ""}</span></div>
+    ${n ? `${MANY_LIST ? "" : `<ul class="batchlist bulklist">${rows.slice(0, 3).join("")}</ul>`}
+    <div class="tnav"><span class="tprog"></span><button type="button" class="small${MANY_LIST ? " on" : ""}" data-blist aria-expanded="${MANY_LIST}">${L("List")} (${n})</button></div>` : ""}`;
+}
+async function manyStart() {
+  if (TIDY) { toast(L("First put away the spools of the last tidy-up.")); return tidyOpen(); }
+  if (SORT.on) { if (!SORT.target && sortMoved().length) return toast(L("Apply or discard your changes first.")); await sortEnd(false); }
+  try { batch = await api("api/batch/start", { method: "POST" }); } catch (e) { return toast(tr(e.message)); }
+  MANY_LIST = false; panel = null; render(); if (view !== "storage") showView("storage"); drawBatch();
+}
+async function manyCancel() {
+  const n = batch.items.length;
+  if (n && !(await ask(Lp(n, "{0} scanned spool is not stored yet. It is dropped.", "{0} scanned spools are not stored yet. They are dropped."),
+    { title: L("Cancel bulk inventory?"), ok: L("Discard"), cancel: L("Keep scanning"), danger: true }))) return;
+  try { batch = await api("api/batch/cancel", { method: "POST" }); } catch (e) { return toast(tr(e.message)); }
+  drawBatch();
 }
 // new spools in the result list can be marked as refill right away (only corrects the entry, empty spools stay as they are)
 const batchRefill = (sp) => `<label class="tgl" title="${esc(L("Refill: filament without its own spool"))}"><input type="checkbox" role="switch" data-brefill="${sp.id}" ${sp.is_refill ? "checked" : ""}><span class="tglui" aria-hidden="true"></span>${T("refill")}</label>`;
@@ -1694,9 +1706,9 @@ document.addEventListener("change", async (e) => {
   try { await api(`api/spools/${id}`, { method: "PATCH", body: { is_refill: on ? 1 : 0 } }); refresh(); }
   catch (err) { toast(tr(err.message)); document.querySelectorAll(`[data-brefill="${id}"]`).forEach((c) => (c.checked = !on)); }
 });
-async function finishBatch(reserve) {
-  let res, from = false;
-  // colors on their way among the new spools: older stock must not tick off the order
+// step 1 → 2: the scanned spools are stored, the new ones in the reserve for now (colors on their way: from the order?)
+async function manyNext() {
+  let from = false;
   if (!insights) { try { insights = await api("api/insights"); } catch (e) { /* no question */ } }
   const ord = [...new Map(batch.items.filter((r) => r.kind === "new" || r.kind === "linked").map((r) => [r.product?.id ?? r.spool?.product_id, r])).keys()]
     .map((id) => ordersOf(id)[0]).filter(Boolean);
@@ -1707,17 +1719,65 @@ async function finishBatch(reserve) {
     if (a !== true && a !== "had") return;
     from = a === true;
   }
-  try { res = await api("api/batch/finish", { method: "POST", body: { reserve: !!reserve, from_order: from } }); } catch (e) { toast(tr(e.message)); return; }
-  batch = { active: false, items: [] }; drawBatch(); showView("tools");
-  const lbl = { new: T("bNew"), linked: T("bLinked"), known: T("bKnown"), unknown: T("bUnknown"), duplicate: T("bDuplicate") };
-  const list = `<ul class="batchlist">${res.map((x) => `<li><span class="where2">${esc(x.spool?.slot_id ?? "–")}</span>
-      ${x.spool ? batchLabel({ spool: x.spool }) : batchLabel({ tag: x.tag })}<span class="tag badge">${lbl[x.action]}</span>${x.action === "new" && x.spool ? batchRefill(x.spool) : ""}</li>`).join("")}</ul>`;
-  $("#batchresult").innerHTML = `<p><b>${T("batchDone", res.length)}</b> <button id="bprint">${T("bPrint")}</button></p>${list}`;
-  $("#bprint").onclick = () => window.print();
-  if (res.length) ask(`<p>${T("batchDone", res.length)}</p>${list}`,
-    { block: true, noCancel: true, title: L("Where the spools go"), ok: L("Got it"), extra: reserve ? [{ label: L("Suggest order"), value: "sort" }] : [] }).then((v) => { if (v === "sort") sortIn(); });
+  let r; try { r = await api("api/batch/finish", { method: "POST", body: { reserve: true, from_order: from } }); } catch (e) { toast(tr(e.message)); return; }
+  const info = { items: r.items, ids: r.items.filter((x) => x.action === "new" && x.spool).map((x) => x.spool.id), from };
+  batch = { active: false, items: [] }; MANY_LIST = false;
+  if (info.ids.length && r.reserve) {
+    // straight to the preview (no bar in between): where the spools are now, the new ones in the reserve
+    Object.assign(SORT, { on: true, ops: [], noRes: false, cab: "", target: {}, batch: info,
+      start: new Map([...overview.slots.flatMap((sl) => sl.spools.map((x) => [x.id, sl.id])), ...r.items.filter((x) => x.spool?.slot_id).map((x) => [x.spool.id, x.spool.slot_id])]) });
+    drawBatch(); return manyPlan("gaps");
+  }
+  await refresh(); drawBatch();
+  if (!info.ids.length) return manyDone(info);
+  manyPutAway(info);
 }
-$("#batchstart").onclick = async () => { batch = await api("api/batch/start", { method: "POST" }); $("#batchresult").innerHTML = ""; drawBatch(); };
+// step 2: only into free slots (the storage stays as it is) or the whole storage in a new order, as in Reorder
+async function manyPlan(mode) {
+  if (!SORT.batch) return;
+  SORT.batch.mode = mode; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.before = false;
+  await tidySuggest("", mode === "gaps" ? { gaps: true, only: SORT.batch.ids } : null);
+}
+// no reserve: the new spools have their slots already, putting them away only ticks them off
+function manyPutAway(info) {
+  const fin = info.ids.map((id) => { const sl = slotOf(id), sp = allSpools().find((x) => x.id === id); return sl && sp && { id, to: sl.id, sp: tidySp(sp), ams: false, park: null, out: false }; }).filter(Boolean);
+  if (!fin.length) return manyDone(info);
+  TIDY = { steps: [], done: [], mode: "empty", phase: "in", fin, placed: [], batch: info }; tidySave(); tidyOpen();
+}
+// step 4: where everything went, as a list to print
+async function manyDone(info) {
+  await refresh();
+  const lbl = { new: T("bNew"), linked: T("bLinked"), known: T("bKnown"), unknown: T("bUnknown"), duplicate: T("bDuplicate") };
+  const idx = new Map(overview.slots.map((sl, i) => [sl.id, i])), at = (x) => (x.spool ? slotOf(x.spool.id) : null);
+  const name = (sl) => (!sl ? "–" : sl.kind === "cabinet" ? sl.id : T("shelf", sl.cabinet, sl.row));
+  const rows = [...info.items].sort((a, b) => (idx.get(at(a)?.id) ?? 1e9) - (idx.get(at(b)?.id) ?? 1e9)).map((x) => `<li><span class="where2">${esc(name(at(x)))}</span>
+      ${x.spool ? batchLabel({ spool: x.spool }) : batchLabel({ tag: x.tag })}<span class="tag badge">${esc(lbl[x.action] || "")}</span>${x.action === "new" && x.spool ? batchRefill(x.spool) : ""}</li>`);
+  const n = info.ids.length, list = `<ul class="batchlist">${rows.join("")}</ul>`;
+  const head = `<p>${esc(n ? Lp(n, "{0} new spool is stored.", "{0} new spools are stored.") : L("No new spool to store."))}${info.from && n ? " " + esc(L("Those from your order are ticked off there, with their price.")) : ""}</p>`;
+  while ((await ask(head + list, { block: true, noCancel: true, title: L("Where the spools go"), ok: L("Done"), extra: [{ label: L("Print list"), value: "print" }] })) === "print")
+    printList(L("Where the spools go"), list);
+}
+// print only this list (not the page behind it)
+function printList(head, html) {
+  $("#printonly")?.remove();
+  const box = document.createElement("div"); box.id = "printonly"; box.innerHTML = `<h2>${esc(head)}</h2>${html}`;
+  document.body.append(box); document.body.classList.add("printonly");
+  addEventListener("afterprint", () => { box.remove(); document.body.classList.remove("printonly"); }, { once: true });
+  window.print();
+}
+$("#batchstart").onclick = () => manyStart();
+document.addEventListener("click", async (e) => {
+  if (e.target.closest("#bulkmode")) return manyStart();
+  if (e.target.closest("[data-bopen]")) { showView("storage"); return; }
+  if (e.target.closest("[data-bcancel]")) return manyCancel();
+  if (e.target.closest("[data-bnext]")) { e.target.closest("button").disabled = true; return manyNext().finally(() => drawSortBar()); }
+  if (e.target.closest("[data-blist]")) { MANY_LIST = !MANY_LIST; return drawSortBar(); }
+  if (e.target.closest("#sortbar [data-gap]")) return openOpt("readertool");
+  const rm = e.target.closest("[data-bremove]");
+  if (rm) { try { batch = await api("api/batch/remove", { method: "POST", body: { uid: rm.dataset.bremove } }); } catch (err) { return toast(tr(err.message)); } return drawBatch(); }
+  const md = e.target.closest("[data-bmode]"); if (md && SORT.batch && SORT.batch.mode !== md.dataset.bmode) return manyPlan(md.dataset.bmode);
+  if (e.target.closest("[data-bdone]")) { const b = SORT.batch; SORT.batch = null; await sortEnd(false); return manyDone(b); }
+});
 $("#resetword").addEventListener("input", (e) => ($("#resetbtn").disabled = e.target.value.trim() !== "RESET"));
 $("#factorybtn").onclick = async () => {
   const ok = await ask(`<p><b>${esc(L("Everything is deleted: storage, history, statistics, settings, printer, Home Assistant, password and push."))}</b></p>
@@ -2936,6 +2996,7 @@ function ordMenu(off) {
   m.hidden = off;
   if (!m.firstChild) m.innerHTML = `<button type="button" class="morebtn small" aria-haspopup="menu">${L("Arrange")} ▾</button><div class="menu" role="menu" hidden>
     <button type="button" id="tidymode" role="menuitem">${L("Reorder")}<small>${L("PixxelSpool suggests a new order for the storage")}</small></button>
+    <button type="button" id="bulkmode" role="menuitem">${L("Store many spools")}<small>${L("Scan new spools, PixxelSpool finds their slots")}</small></button>
     <button type="button" id="sortmode" role="menuitem">${L("Move")}</button>
     <button type="button" id="lockview" role="menuitemcheckbox" aria-checked="false">${L("Highlight locked slots")}</button></div>`;
 }
@@ -2947,13 +3008,15 @@ function markLocks() {
   const b = $("#lockview"); if (b) { b.setAttribute("aria-checked", on); b.classList.toggle("on", on); }
 }
 // one mode for arranging, the storage stays the work surface: 2 = preview, 3 = moving the spools, "move" = by hand
-const tidyMode = () => (SORT.on ? (SORT.target ? 2 : "move") : TIDY && TIDY_OPEN ? 3 : 0);
+// 1 = scanning many spools (Store many spools)
+const tidyMode = () => (batch.active && view === "storage" ? 1 : SORT.on ? (SORT.target ? 2 : "move") : TIDY && TIDY_OPEN ? 3 : 0);
 let TIDY_OPEN = false, TIDY_LIST = false;
 function tidySteps(cur) {
-  const st = [[1, L("Arrangement")], [2, L("Preview")], [3, L("Move the spools")]];
+  const bulk = cur === 1 || !!SORT.batch || !!TIDY?.batch;     // storing many spools: the same steps, the first is scanning
+  const st = bulk ? [[1, L("Scan")], [2, L("Preview")], [3, L("Put them away")]] : [[1, L("Arrangement")], [2, L("Preview")], [3, L("Move the spools")]];
   return `<ol class="tsteps" aria-label="${esc(L("Step {0} of {1}", cur, 3))}">${st.map(([k, t]) => {
     const inner = `<i>${k < cur ? "✓" : k}</i><span>${esc(t)}</span>`;
-    return `<li class="${k === cur ? "on" : k < cur ? "done" : ""}"${k === cur ? ' aria-current="step"' : ""}>${k === 1 && cur === 2 ? `<button type="button" data-thset title="${esc(L("Settings"))}">${inner}</button>` : inner}</li>`;
+    return `<li class="${k === cur ? "on" : k < cur ? "done" : ""}"${k === cur ? ' aria-current="step"' : ""}>${k === 1 && cur === 2 && !bulk ? `<button type="button" data-thset title="${esc(L("Settings"))}">${inner}</button>` : inner}</li>`;
   }).join("")}</ol>`;
 }
 // a bar that is no longer needed fades out instead of vanishing at once (then: when it is gone)
@@ -3030,10 +3093,11 @@ function drawModeBar() {
   const n = sortMoved().length;
   const btn = ([k, t, cls = ""]) => `<button type="button" class="${cls}" ${k}>${esc(t)}</button>`;
   if (!surface) fadeHide(bar, () => { bar.innerHTML = ""; bar._html = ""; });
-  else { fadeShow(bar); barSet(bar, `<span class="ml">${btn(m === 3 ? ["data-tidyend", L("Stop tidying"), "link"] : ["data-sortx", L("Cancel"), "link"])}</span>
+  else { const bulk = !!SORT.batch; fadeShow(bar); barSet(bar, `<span class="ml">${btn(m === 3 ? ["data-tidyend", TIDY?.batch ? L("Stop putting away") : L("Stop tidying"), "link"] : m === 1 ? ["data-bcancel", L("Cancel"), "link"] : ["data-sortx", bulk ? L("Later") : L("Cancel"), "link"])}</span>
     <span class="mm">${m === "move" ? `<b>${esc(L("Move"))}</b>` : tidySteps(m)}</span>
-    <span class="mr">${btn(m === 3 ? ["data-tidyclose", L("Later"), "link"]
-      : m === 2 ? (n ? ["data-tidygo", L("Move the spools"), "primary"] : ["data-sortx", L("Done"), "link strong"])
+    <span class="mr">${m === 1 ? (batch.items.length ? btn(["data-bnext", L("Next"), "primary"]) : "")
+      : btn(m === 3 ? ["data-tidyclose", L("Later"), "link"]
+      : m === 2 ? (n ? ["data-tidygo", bulk ? L("Put them away") : L("Move the spools"), "primary"] : bulk ? ["data-bdone", L("Done"), "link strong"] : ["data-sortx", L("Done"), "link strong"])
       : n ? ["data-sortok", L("Apply"), "primary"] : ["data-sortx", L("Done"), "link strong"])}</span>`); }
   // tidying up was left for later: a small pill brings you back
   let pill = $("#tidypill");
@@ -3050,8 +3114,9 @@ function drawSortBar() {
   if (!m) { fadeHide(bar, () => { bar.innerHTML = ""; bar._html = ""; bar.classList.remove("preview", "work"); }); return; }
   fadeShow(bar);
   // from the preview to moving the spools: the bar changes its look, its new content fades in
-  if (bar.classList.contains("work") !== (m === 3)) bar._html = "";
-  bar.classList.toggle("preview", m === 2); bar.classList.toggle("work", m === 3);
+  if (bar.classList.contains("work") !== (m === 3 || m === 1)) bar._html = "";
+  bar.classList.toggle("preview", m === 2); bar.classList.toggle("work", m === 3 || m === 1);
+  if (m === 1) { barSet(bar, manyCard()); return; }
   if (m === 3) { barSet(bar, tidyCard()); return; }
   const n = sortMoved().length;
   const selSp = SORT.sel != null && overview.slots.flatMap((x) => x.spools).find((x) => x.id === SORT.sel);
@@ -3064,21 +3129,31 @@ function drawSortBar() {
     return;
   }
   const fixedN = Object.keys(SORT.pin || {}).length + (SORT.hold || []).length, tightNames = (SORT.tight || []).join(", ");
+  // storing many spools: how many new ones go to a slot, how many of the storage move along, how many stay in the reserve
+  const bulk = SORT.batch, moving = new Set(sortMoved().map((x) => x.id)), newN = bulk ? bulk.ids.filter((id) => moving.has(id)).length : 0;
+  const along = bulk ? moving.size - newN : 0, stay = bulk ? bulk.ids.length - newN : 0, gapsMode = bulk?.mode === "gaps";
   const notes = [
     selSp ? `<b>${esc(cname(selSp))}</b> ${esc(L("selected: tap the slot where it should go."))}` : "",
     !selSp && !SORT.before && fixedN ? esc(Lp(fixedN, "{0} spool placed by you.", "{0} spools placed by you.")) : "",
     SORT.tight?.length && !SORT.step1 ? esc((SORT.how?.by || "line") === "line" ? L("{0}: not enough levels for one line each, lines share levels there.", tightNames)
       : L("{0}: not enough levels for one block each, blocks share levels there.", tightNames)) : "",
-    SORT.res && !SORT.step1 ? esc(Lp(SORT.res, "{0} of them comes from the reserve.", "{0} of them come from the reserve.")) : "",
+    SORT.res && !SORT.step1 && !bulk ? esc(Lp(SORT.res, "{0} of them comes from the reserve.", "{0} of them come from the reserve.")) : "",
+    bulk && stay ? esc(Lp(stay, "{0} new spool stays in the reserve.", "{0} new spools stay in the reserve.")) : "",
   ].filter(Boolean);
-  barSet(bar, `${notes.length ? `<div class="gnotes sub">${notes.join("<br>")}</div>` : ""}
+  const head = bulk ? (newN || along ? [newN ? Lp(newN, "{0} new spool goes to its slot.", "{0} new spools go to their slots.") : "",
+    along ? Lp(along, "{0} spool of the storage moves along.", "{0} spools of the storage move along.") : ""].filter(Boolean).join(" ") : L("Everything is already in order."))
+    : n ? Lp(n, "{0} spool moves.", "{0} spools move.") : L("Everything is already in order.");
+  barSet(bar, `${bulk ? `<div class="bmode"><span class="seg on-always" role="group"><button type="button" data-bmode="gaps" class="${gapsMode ? "on" : ""}">${L("Only into free slots")}</button><button type="button" data-bmode="all" class="${gapsMode ? "" : "on"}">${L("Order anew")}</button></span>
+      <span class="sub">${esc(gapsMode ? L("The storage stays as it is.") : L("The whole storage in order, as in Reorder."))}</span></div>` : ""}
+    ${notes.length ? `<div class="gnotes sub">${notes.join("<br>")}</div>` : ""}
     <span class="seg on-always tbab" role="group"><button type="button" data-thab="1" class="${SORT.before ? "on" : ""}">${L("Before")}</button><button type="button" data-thab="0" class="${SORT.before ? "" : "on"}">${L("After")}</button></span>
-    <span class="grow"><b>${n ? esc(Lp(n, "{0} spool moves.", "{0} spools move.")) : esc(L("Everything is already in order."))}</b>
+    <span class="grow"><b>${esc(head)}</b>
       <span class="sub">${esc(SORT.before ? L("This is how it looks now.") : L("Not quite right? Tap a spool, then the slot where it should go."))}</span></span>
     ${selSp ? tidySelBtn(selSp) : ""}
-    <button type="button" class="small iconbtn" data-thset title="${esc(L("Settings"))}" aria-label="${esc(L("Settings"))}">${GEAR_SVG}</button>`);
+    ${gapsMode ? "" : `<button type="button" class="small iconbtn" data-thset title="${esc(L("Settings"))}" aria-label="${esc(L("Settings"))}">${GEAR_SVG}</button>`}`);
 }
 async function sortEnd(apply) {
+  if (SORT.batch) { SORT.batch = null; toast(L("The new spools wait in the reserve. Arrange › Reorder puts them in their slots.")); }
   const ops = sortMoved().length ? SORT.ops : [], n = sortMoved().length, said = sortSummary(); SORT.on = false; SORT.ops = []; SORT.target = null;
   SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.before = false; SORT.step1 = false;
   if (apply && ops.length) {
@@ -3238,7 +3313,7 @@ const TIDY_DEMO = [["PLA Basic", 10100, "#FFFFFF", "Jade White"], ["PLA Basic", 
   ["PLA Basic", 10601, "#0A2989", "Blue"], ["PLA Basic", 10700, "#5E43B7", "Purple"], ["PLA Matte", 11100, "#FFFFFF", "Ivory White"], ["PLA Matte", 11101, "#000000", "Charcoal"],
   ["PLA Matte", 11200, "#DE4343", "Scarlet Red"], ["PLA Matte", 11500, "#61C680", "Grass Green"], ["PLA Matte", 11600, "#0078BF", "Marine Blue"], ["PLA Silk+", 13201, "#F7ADA6", "Rose Gold"],
   ["PLA Silk+", 13507, "#96DCB9", "Mint"], ["PLA Silk+", 13604, "#008BDA", "Blue"]].map(([line, no, hex, name], i) => ({ line, bambu_no: String(no), hex, name_en: name, color_name: name, product_id: -1 - i, kind: "single" }));
-const tidyQuery = (cab, h, fresh = false) => `api/tidy?cab=${encodeURIComponent(cab || "")}${h.keep ? "&keep=1" : ""}${h.res ? "&reserve=1" : ""}&by=${h.by || "line"}`
+const tidyQuery = (cab, h, fresh = false) => `api/tidy?cab=${encodeURIComponent(cab || "")}${h.gaps ? "&gaps=1" : ""}${h.only?.length ? "&only=" + h.only.join(",") : ""}${h.keep ? "&keep=1" : ""}${h.res ? "&reserve=1" : ""}&by=${h.by || "line"}`
   + `&groups=${(h.groups || []).join(",")}&gap=${+h.gap || 0}&rows=${h.rows == null ? "" : h.rows ? 1 : 0}&hue=${h.hue == null ? "" : h.hue ? 1 : 0}`
   + `${h.orders ? "&orders=1" : ""}&pin=${encodeURIComponent(JSON.stringify(fresh ? {} : SORT.pin || {}))}&hold=${fresh ? "" : (SORT.hold || []).join(",")}`;
 async function tidySuggest(cab, h = SORT.how) {
@@ -3540,21 +3615,23 @@ document.addEventListener("click", (e) => {
   SORT.sel = SORT.sel === id ? null : id; drawStorage(); drawSortBar();
 }, true);
 // the steps of the server's plan as the page keeps them
-const tidyStepsOf = (plan) => (plan || []).map((st) => ({ id: st.spool.id, from: st.from, to: st.to, hold: !!st.hold, park: st.park || null, ams: !!st.ams,
-  sp: { id: st.spool.id, line: st.spool.line, color_name: st.spool.color_name, name_en: st.spool.name_en, name_de: st.spool.name_de,
-    hex: st.spool.hex, colors: st.spool.colors, swatch: st.spool.swatch, kind: st.spool.kind, bambu_no: st.spool.bambu_no } }));
+const tidySp = (s) => ({ id: s.id, line: s.line, color_name: s.color_name, name_en: s.name_en, name_de: s.name_de, hex: s.hex, colors: s.colors, swatch: s.swatch, kind: s.kind, bambu_no: s.bambu_no });
+const tidyStepsOf = (plan) => (plan || []).map((st) => ({ id: st.spool.id, from: st.from, to: st.to, hold: !!st.hold, park: st.park || null, ams: !!st.ams, sp: tidySp(st.spool) }));
 // done: the message, and for a run that took the spools back another one
 function tidyFinished() {
-  const back = TIDY?.undo; TIDY = null; TIDY_OPEN = TIDY_LIST = false;
+  const back = TIDY?.undo, bulk = TIDY?.batch; TIDY = null; TIDY_OPEN = TIDY_LIST = false;
+  if (bulk) { setTimeout(() => manyDone(bulk)); return; }      // after the caller has saved
   toast(back ? L("Everything is back where it was.") : L("Storage tidied up."));
 }
 async function tidyGo() {
   const steps = tidyStepsOf(SORT.plan);
   // how to work: in the filled storage (along the list, spools in each other's way held in the hand) or first take out
   // all spools that move and put them back one by one (on the reader PixxelSpool shows the slot); recommended when many move
-  const ids = [...new Set(steps.map((s) => s.id))];
+  const ids = [...new Set(steps.map((s) => s.id))], bulk = SORT.batch;
   let mode = "live";
-  if (ids.length) {
+  // storing many spools and only new ones move (from the reserve): the pile is out already, scanning shows each slot
+  if (bulk && ids.length && ids.every((id) => slotById(SORT.start.get(id))?.kind !== "cabinet")) mode = "empty";
+  else if (ids.length) {
     const all = overview.slots.filter((x) => x.kind === "cabinet" && (!SORT.cab || x.cabinet === SORT.cab)).reduce((n, x) => n + x.spools.length, 0);
     const many = ids.length > 30 || ids.length * 3 > all;
     const v = await ask(Lp(ids.length, "{0} spool moves.", "{0} spools move."), { title: L("How do you want to tidy up?"), cls: "stack", choices: [
@@ -3576,11 +3653,18 @@ async function tidyGo() {
         out: !ams && overview.slots.find((x) => x.id === mine[0].from)?.kind === "cabinet" };
     }).filter(Boolean);
     Object.assign(TIDY, { mode: "empty", phase: "out", fin, placed: [] });
+    // new spools that stay in the reserve are in the pile too: scanned, they show the reserve
+    if (bulk) for (const id of bulk.ids) {
+      const sl = slotOf(id), sp = allSpools().find((x) => x.id === id);
+      if (sl && sp && !fin.some((x) => x.id === id)) fin.push({ id, to: sl.id, sp: tidySp(sp), ams: false, park: null, out: false });
+    }
   }
+  if (TIDY && bulk) TIDY.batch = { items: bulk.items, ids: bulk.ids, from: bulk.from };
   // spools in the AMS are out of the storage already: their first step ("take it out") is done by itself
   if (TIDY && TIDY.mode !== "empty") steps.forEach((st, i) => { if (st.ams && st.hold) { TIDY.done.push(i); TIDY.held = [...(TIDY.held || []), st.id]; } });
   tidySave();
-  SORT.on = false; SORT.ops = []; SORT.target = null; SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.sel = null; drawSortBar();
+  SORT.on = false; SORT.ops = []; SORT.target = null; SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.sel = null; SORT.batch = null; drawSortBar();
+  if (!TIDY && bulk) return manyDone(bulk);
   TIDY_OPEN = !!TIDY; TIDY_LIST = false; await refresh(); if (TIDY) { drawStorage(); drawSortBar(); tidyShow(); }
   if (TIDY?.mode === "empty" && !TIDY.fin.some((x) => x.out)) await tidyOut();      // nothing to take out (from the reserve, the AMS)
 }
@@ -3682,6 +3766,8 @@ function tidyShow() {       // the spool to take, in view above the card
   if (r.top < (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--headh")) || 64) + 10 || r.bottom > bottom)
     t.scrollIntoView({ block: "center", behavior: CALM.matches ? "auto" : "smooth" });
 }
+// a reserve by its name, a storage slot by its code
+const tidyTo = (id) => { const sl = slotById(id); return sl && sl.kind !== "cabinet" ? T("shelf", sl.cabinet, sl.row) : id; };
 // emptied first: take out the marked spools ("Emptied"), then put them back one by one; a scanned spool shows its slot
 function tidyCardEmpty() {
   const f = TIDY.fin, left = f.filter((x) => !TIDY.placed.includes(x.id)), d = f.length - left.length;
@@ -3692,12 +3778,12 @@ function tidyCardEmpty() {
   }
   const cur = left.find((x) => x.id === TIDY.focus);
   const card = cur ? `<div class="tcard">${sw(cur.sp)}<span class="tname"><b>${title(cur.sp)}</b><span class="sub">${esc(cur.sp.bambu_no ?? "")}</span></span>
-      <span class="tpath"><span class="arr">→</span><b>${esc(cur.to)}</b></span><button class="primary" data-tidyput="${cur.id}">${L("Put away")}</button></div>`
+      <span class="tpath"><span class="arr">→</span><b>${esc(tidyTo(cur.to))}</b></span><button class="primary" data-tidyput="${cur.id}">${L("Put away")}</button></div>`
     : `<div class="tcard"><span class="tname"><span class="sub">${esc(L("Hold a spool to the reader or pick it in the list."))}</span></span></div>`;
   const list = TIDY_LIST ? `<div class="tlist"><p class="sub">${esc(L("Still out: tap one to see its slot."))}</p>
       <div class="actions"><button class="small" data-tidyall>${L("All done")}</button></div>
       <ol class="reorg tidylist">${left.map((x) => `<li data-tfocus="${x.id}" class="${x.id === TIDY.focus ? "cur" : ""}">${sw(x.sp)}<span>${title(x.sp)}<br><span class="sub">${esc(x.sp.bambu_no ?? "")}${x.out ? "" : " · " + esc(L("from the reserve"))}</span></span>
-        <span class="path">→ ${esc(x.to)}</span><button class="primary small" data-tidyput="${x.id}">${L("Put away")}</button></li>`).join("")}</ol></div>` : "";
+        <span class="path">→ ${esc(tidyTo(x.to))}</span><button class="primary small" data-tidyput="${x.id}">${L("Put away")}</button></li>`).join("")}</ol></div>` : "";
   return `${list}${card}
     <div class="tnav"><span class="tprog"><span class="dbar"><i style="width:${Math.round(d / f.length * 100)}%"></i></span><span class="sub">${esc(L("{0} of {1} put away", d, f.length))}</span></span>
       <button type="button" class="small${TIDY_LIST ? " on" : ""}" data-tlist aria-expanded="${TIDY_LIST}">${L("List")}</button></div>`;
@@ -3715,7 +3801,7 @@ async function tidyOut() {
 // one spool is in its slot (quiet: when the next one is scanned)
 async function tidyPut(id, quiet = false) {
   const f = TIDY?.fin?.find((x) => x.id === id); if (!f || TIDY.placed.includes(id)) return;
-  try { await api(`api/spools/${id}/move`, { method: "POST", body: { slot_id: f.to } }); } catch (err) { toast(tr(err.message)); return; }
+  if (slotOf(id)?.id !== f.to) try { await api(`api/spools/${id}/move`, { method: "POST", body: { slot_id: f.to } }); } catch (err) { toast(tr(err.message)); return; }
   TIDY.placed.push(id); if (TIDY.focus === id) TIDY.focus = null;
   if (TIDY.placed.length >= TIDY.fin.length) { tidyFinished(); }
   else if (!quiet) toast(T("movedTo", f.to));
@@ -3767,7 +3853,8 @@ async function tidyAll() {
     if (TIDY.phase !== "in" || !left.length || !await ask(L("Have you put all spools where the list says? PixxelSpool then notes the new places."),
       { title: L("Everything done?"), ok: L("Yes, all done"), cancel: L("Not yet") })) return;
     try {
-      await api("api/spools/moves", { method: "POST", body: { moves: left.map((x) => ({ id: x.id, slot_id: x.to })) } });
+      const moves = left.filter((x) => slotOf(x.id)?.id !== x.to).map((x) => ({ id: x.id, slot_id: x.to }));
+      if (moves.length) await api("api/spools/moves", { method: "POST", body: { moves } });
       tidyFinished();
     } catch (err) { toast(tr(err.message)); }
     tidySave(); await refresh(); return;
@@ -10708,7 +10795,7 @@ async function batchHint() {
     <p class="sub bhlater">${L("You find it later under Options › Bulk inventory.")}</p>
     ${allSpools().length ? "" : `<p class="sub bhimp">${L("Already listed in another program?")} <button type="button" class="linkbtn" data-dx="0">${L("Import data")}</button></p>`}</div>`,
     { block: true, ok: T("batchStart"), cancel: L("Later"), extra: [{ label: L("Import data"), value: "import", hidden: true }] });
-  if (r === true) openOpt("batchtool");
+  if (r === true) manyStart();
   if (r === "import") openOpt("spoolmantool");
 }
 $("#touropen").onclick = () => startTour();

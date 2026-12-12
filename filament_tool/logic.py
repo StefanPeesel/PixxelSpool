@@ -588,6 +588,58 @@ def tidy_plan(conn: sqlite3.Connection, cab: str = "", keep_manual: bool = False
             "line_order": db.LINE_ORDER}
 
 
+def has_reserve(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM slots WHERE kind = 'overflow' LIMIT 1").fetchone() is not None
+
+
+def gaps_plan(conn: sqlite3.Connection, how: Optional[dict] = None) -> dict:
+    """Bulk inventory, "only into gaps": the spools waiting in the reserve go to free slots (where a new spool of their
+    color would go, see propose_slot), everything else stays where it is. Same answer as tidy_plan.
+    how: "pin" {spool id: slot} put on a free slot by hand in the preview, "hold" spool ids left in the reserve,
+    "only" spool ids: just these (the spools scanned now)."""
+    how = how or {}
+    pin = {int(k): str(v) for k, v in (how.get("pin") or {}).items()}
+    hold = {int(x) for x in how.get("hold") or ()}
+    only = {int(x) for x in how.get("only") or ()}
+    if only:        # only the spools just scanned (one per color without a place yet), not what waited in the reserve before
+        has = {r[0] for r in conn.execute("SELECT product_id FROM spools WHERE in_cabinet = 1 OR status = 'in_use' OR ams_slot IS NOT NULL")}
+        waiting, seen = [], set()
+        for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 0 AND s.status = 'stored' AND s.slot_id IS NOT NULL ORDER BY s.id"):
+            if r["id"] in only and r["product_id"] not in has and r["product_id"] not in seen:
+                seen.add(r["product_id"])
+                waiting.append(dict(r))
+    else:
+        waiting = _waiting(conn)
+    waiting.sort(key=lambda r: db.sort_key(r["line"] or "", r["bambu_no"]))
+    ids = {w["id"] for w in waiting}
+    target: dict = {}
+    left = 0
+    conn.execute("SAVEPOINT gaps")      # each spool takes its slot, so the next one sees it taken; undone at the end
+    try:
+        free = set(free_cabinet_slots(conn))
+        for sid, slot in pin.items():
+            if sid in ids and sid not in hold and slot in free:
+                conn.execute("UPDATE spools SET slot_id = ?, in_cabinet = 1 WHERE id = ?", (slot, sid))
+                free.discard(slot)
+                target[sid] = slot
+        for w in waiting:
+            if w["id"] in target or w["id"] in hold:
+                continue
+            slot, in_cab = propose_slot(conn, w["product_id"])
+            if not in_cab:
+                left += 1
+                continue
+            conn.execute("UPDATE spools SET slot_id = ?, in_cabinet = 1 WHERE id = ?", (slot, w["id"]))
+            target[w["id"]] = slot
+    finally:
+        conn.execute("ROLLBACK TO gaps")
+        conn.execute("RELEASE gaps")
+    steps, _spools = tidy_steps(conn, target)
+    return {"steps": steps, "target": {str(k): v for k, v in target.items()}, "tight": [], "manual": 0, "ordered": {},
+            "on_order": 0, "reserve": len(target), "left": left, "waiting": len(waiting), "waiting_home": {},
+            "line_order": db.LINE_ORDER}
+
+
 def tidy_steps(conn: sqlite3.Connection, target: dict) -> tuple:
     """The moves, one after another, that bring spools to the slots in target {spool id: slot}: a spool goes where
     the slot is free; a ring (each spool waits for the next one's slot) is opened by holding one spool in the hand.
