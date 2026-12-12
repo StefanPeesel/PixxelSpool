@@ -139,6 +139,7 @@
  "All slot codes get the new letters, e.g. {0}. Spools and history move along, a backup is made first. Labels you have printed still show the old codes: print them again afterwards.": "Alle Platz-Codes bekommen die neuen Buchstaben, z. B. {0}. Rollen und Verlauf ziehen mit, vorher wird ein Backup gemacht. Gedruckte Etiketten zeigen noch die alten Codes: druck sie danach neu.",
  "All slots checked.": "Alle Plätze geprüft.",
  "All spools": "Alle Rollen",
+ "All spools are scanned.": "Alle Rollen sind gescannt.",
  "All spools in storage already have a tag.": "Alle Rollen im Lager haben schon einen Tag.",
  "All spools of this color, at your usage of the last {0} days": "Alle Rollen dieser Farbe, bei deinem Verbrauch der letzten {0} Tage",
  "All spools of this delivery are in. Nice!": "Alle Rollen dieser Lieferung sind drin. Super!",

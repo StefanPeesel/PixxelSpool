@@ -139,6 +139,7 @@
  "All slot codes get the new letters, e.g. {0}. Spools and history move along, a backup is made first. Labels you have printed still show the old codes: print them again afterwards.": "Todos los códigos de hueco reciben las nuevas letras, p. ej. {0}. Las bobinas y el historial se actualizan, antes se hace una copia de seguridad. Las etiquetas impresas muestran los códigos antiguos: vuelve a imprimirlas después.",
  "All slots checked.": "Todos los huecos revisados.",
  "All spools": "Todas las bobinas",
+ "All spools are scanned.": "Todas las bobinas están escaneadas.",
  "All spools in storage already have a tag.": "Todas las bobinas del almacén ya tienen una etiqueta.",
  "All spools of this color, at your usage of the last {0} days": "Todas las bobinas de este color, según tu consumo de los últimos {0} días",
  "All spools of this delivery are in. Nice!": "Todas las bobinas de esta entrega están dentro. ¡Genial!",

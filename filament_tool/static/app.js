@@ -1661,7 +1661,6 @@ const manyKind = (r, spare) => (spare ? T("bSpare") : { new: T("bNew"), linked: 
 // Arrange › Store many spools, in the storage: 1 scan them (the server keeps the list, also over a restart), 2 preview:
 // only into free slots or the whole storage in a new order (the new spools are in the reserve by then), 3 put them away:
 // hold any spool to the reader and PixxelSpool shows its slot (tidying up, "empty first"), 4 where everything went
-let MANY_LIST = false;
 function drawBatch() {
   const bar = $("#batchbar"), away = !!batch.active && view !== "storage";      // on another page: a bar back to it
   bar.hidden = !away; document.body.classList.toggle("batching", away);
@@ -1675,20 +1674,18 @@ function manyCard() {
   const rows = items.map((r, i) => {
     const pid = r.product?.id ?? r.spool?.product_id, spare = r.kind === "new" && (seen.has(pid) || !r.proposal?.in_cabinet);
     if (pid) seen.add(pid);
-    return `<li>${batchLabel(r)}<span class="tag badge">${esc(manyKind(r, spare))}</span>${MANY_LIST && batch.uids?.[i] ? `<button type="button" class="small iconbtn" data-bremove="${esc(batch.uids[i])}" title="${esc(L("Take off the list"))}" aria-label="${esc(L("Take off the list"))}">×</button>` : ""}</li>`;
-  }).reverse();
-  return `${MANY_LIST && n ? `<div class="tlist"><ul class="batchlist bulklist">${rows.join("")}</ul></div>` : ""}
-    <div class="tcard"><span class="tname"><b>${esc(n ? Lp(n, "{0} spool scanned", "{0} spools scanned") : L("Place the first spool on the reader"))}</b>
+    return `<li>${batchLabel(r)}<span class="tag badge">${esc(manyKind(r, spare))}</span>${batch.uids?.[i] ? `<button type="button" class="small iconbtn" data-bremove="${esc(batch.uids[i])}" title="${esc(L("Take off the list"))}" aria-label="${esc(L("Take off the list"))}">×</button>` : ""}</li>`;
+  }).reverse();      // all of them, the newest on top; a long list scrolls
+  return `<div class="tcard"><span class="tname"><b>${esc(n ? Lp(n, "{0} spool scanned", "{0} spools scanned") : L("Place the first spool on the reader"))}</b>
       <span class="sub">${esc(L("Place the spools on the reader one after the other. The list is kept, also over a restart."))}</span>
       ${gap ? `<span class="sub bgap">${esc(gap.text)} <button type="button" class="small" data-gap>${esc(gap.go)}</button></span>` : ""}</span></div>
-    ${n ? `${MANY_LIST ? "" : `<ul class="batchlist bulklist">${rows.slice(0, 3).join("")}</ul>`}
-    <div class="tnav"><span class="tprog"></span><button type="button" class="small${MANY_LIST ? " on" : ""}" data-blist aria-expanded="${MANY_LIST}">${L("List")} (${n})</button></div>` : ""}`;
+    ${n ? `<ul class="batchlist bulklist">${rows.join("")}</ul>` : ""}`;
 }
 async function manyStart() {
   if (TIDY) { toast(L("First put away the spools of the last tidy-up.")); return tidyOpen(); }
   if (SORT.on) { if (!SORT.target && sortMoved().length) return toast(L("Apply or discard your changes first.")); await sortEnd(false); }
   try { batch = await api("api/batch/start", { method: "POST" }); } catch (e) { return toast(tr(e.message)); }
-  MANY_LIST = false; panel = null; render(); if (view !== "storage") showView("storage"); drawBatch();
+  panel = null; render(); if (view !== "storage") showView("storage"); drawBatch();
 }
 async function manyCancel() {
   const n = batch.items.length;
@@ -1721,7 +1718,7 @@ async function manyNext() {
   }
   let r; try { r = await api("api/batch/finish", { method: "POST", body: { reserve: true, from_order: from } }); } catch (e) { toast(tr(e.message)); return; }
   const info = { items: r.items, ids: r.items.filter((x) => x.action === "new" && x.spool).map((x) => x.spool.id), from };
-  batch = { active: false, items: [] }; MANY_LIST = false;
+  batch = { active: false, items: [] };
   if (info.ids.length && r.reserve) {
     // straight to the preview (no bar in between): where the spools are now, the new ones in the reserve
     Object.assign(SORT, { on: true, ops: [], noRes: false, cab: "", target: {}, batch: info,
@@ -1786,10 +1783,13 @@ document.addEventListener("click", async (e) => {
   if (e.target.closest("[data-bopen]")) { showView("storage"); return; }
   if (e.target.closest("[data-bcancel]")) return manyCancel();
   if (e.target.closest("[data-bnext]")) { e.target.closest("button").disabled = true; return manyNext().finally(() => drawSortBar()); }
-  if (e.target.closest("[data-blist]")) { MANY_LIST = !MANY_LIST; return drawSortBar(); }
   if (e.target.closest("#sortbar [data-gap]")) return openOpt("readertool");
   const rm = e.target.closest("[data-bremove]");
-  if (rm) { try { batch = await api("api/batch/remove", { method: "POST", body: { uid: rm.dataset.bremove } }); } catch (err) { return toast(tr(err.message)); } return drawBatch(); }
+  if (rm) {
+    const top = rm.closest(".bulklist")?.scrollTop || 0;      // the list stays where it was scrolled to
+    try { batch = await api("api/batch/remove", { method: "POST", body: { uid: rm.dataset.bremove } }); } catch (err) { return toast(tr(err.message)); }
+    drawBatch(); const l = $("#sortbar .bulklist"); if (l) l.scrollTop = top; return;
+  }
   const md = e.target.closest("[data-bmode]"); if (md && SORT.batch && SORT.batch.mode !== md.dataset.bmode) return manyPlan(md.dataset.bmode);
   if (e.target.closest("[data-bdone]")) { const b = SORT.batch; SORT.batch = null; manyForget(); await sortEnd(false); return manyDone(b); }
 });
@@ -2120,24 +2120,47 @@ function verRow() {
   return `<div class="verrow"><span class="grow"><a class="verlink" translate="no" href="${esc(document.querySelector('a.btn[href^="https://github.com/"]')?.getAttribute("href") || "https://github.com")}" target="_blank" rel="noopener">PixxelSpool ${esc(updSt.current)}</a>${what ? ` · ${what}` : ""}</span>
     ${overview?.host?.kind === "haapp" ? "" : `<button class="verchk${verChecking ? " spin" : ""}" data-vercheck title="${esc(L("Check for updates"))}" aria-label="${esc(L("Check for updates"))}">${RELOAD_SVG}</button>`}</div>`;
 }
-// "n spools not scanned yet": one opens its card, several blink in the storage view
-async function showUnscanned() {
-  $("#stats").classList.remove("open"); closeNav();
-  const list = [...overview.slots.flatMap((sl) => sl.spools.map((sp) => ({ sp, sl }))), ...(overview.loose || []).map((sp) => ({ sp }))].filter(({ sp }) => !sp.tray_uid);
-  if (!list.length) return;
+// "n spools not scanned yet" (status, Arrange menu): these stand out in the storage, all others fade, until "Hide";
+// a spool scanned meanwhile drops out by itself. Only one spool: its card opens.
+let UNSCAN = false;
+const unscannedOf = () => [...overview.slots.flatMap((sl) => sl.spools.map((sp) => ({ sp, sl }))), ...(overview.loose || []).map((sp) => ({ sp }))].filter(({ sp }) => !sp.tray_uid);
+const unscanLabel = (n) => Lp(n, "{0} spool not scanned yet", "{0} spools not scanned yet");
+function markUnscanned() {
+  const ids = new Set(overview ? unscannedOf().map(({ sp }) => sp.id) : []);
+  if (UNSCAN && !ids.size) { UNSCAN = false; toast(L("All spools are scanned.")); }
+  if (UNSCAN && tidyMode()) UNSCAN = false;      // off while arranging: there the storage shows the new order
+  document.body.classList.toggle("unscanview", UNSCAN);
+  document.querySelectorAll("#storage [data-spool]").forEach((e) => e.classList.toggle("us", UNSCAN && ids.has(+e.dataset.spool)));
+  const b = $("#unscanview");
+  if (b) { b.hidden = !ids.size; b.textContent = unscanLabel(ids.size); b.setAttribute("aria-checked", UNSCAN); b.classList.toggle("on", UNSCAN); }
+  const bar = $("#unscanbar");
+  if (UNSCAN) { bar.innerHTML = `<b>${esc(unscanLabel(ids.size))}</b><button type="button" data-unscanoff>${esc(L("Hide"))}</button>`; if (bar.hidden) fadeShow(bar); }
+  else if (!bar.hidden) fadeHide(bar);
+}
+function unscanOn(on) {
+  UNSCAN = on;
+  if (on && document.body.classList.contains("lockview")) { document.body.classList.remove("lockview"); markLocks(); }   // one highlight at a time
+  if (!on) return markUnscanned();
   if (view !== "storage") showView("storage");
-  if (list.length === 1) return showSpool(await api(`api/spools/${list[0].sp.id}`));
+  const list = unscannedOf();
   let unfold = false;      // folded cabinets / reserve shelves holding one of them open up
   list.forEach(({ sl }) => { if (!sl) return; const k = sl.kind === "overflow" ? "overflow" : sl.cabinet; if (cabClosed.delete(k)) unfold = true; });
-  if (unfold) { setPref("cabClosed", JSON.stringify([...cabClosed])); drawStorage(); }
-  const els = list.flatMap(({ sp }) => [...document.querySelectorAll(`#storage [data-spool="${sp.id}"]`)]).filter((el) => el.offsetParent);
-  els[0]?.scrollIntoView({ behavior: "smooth", block: "center" });
-  els.forEach((el) => { el.classList.remove("blink"); void el.offsetWidth; el.classList.add("blink"); });
-  setTimeout(() => els.forEach((el) => el.classList.remove("blink")), 4200);
-  toast(Lp(list.length, "{0} spool not scanned yet", "{0} spools not scanned yet"));
+  if (unfold) setPref("cabClosed", JSON.stringify([...cabClosed]));
+  drawStorage();
+  list.flatMap(({ sp }) => [...document.querySelectorAll(`#storage [data-spool="${sp.id}"]`)]).find((el) => el.offsetParent)?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+async function showUnscanned() {
+  $("#stats").classList.remove("open"); closeNav();
+  const list = unscannedOf();
+  if (!list.length) return;
+  if (list.length === 1) { if (view !== "storage") showView("storage"); return showSpool(await api(`api/spools/${list[0].sp.id}`)); }
+  if (tidyMode()) return toast(unscanLabel(list.length));
+  unscanOn(true);
 }
 document.addEventListener("click", async (e) => {
   if (e.target.closest("[data-unscanned]")) { e.preventDefault(); e.stopPropagation(); return showUnscanned(); }
+  if (e.target.closest("#unscanview")) { if (tidyMode()) return; return unscanOn(!UNSCAN); }
+  if (e.target.closest("[data-unscanoff]")) return unscanOn(false);
   if (e.target.closest("[data-goupd]")) { e.preventDefault(); $("#stats").classList.remove("open"); closeNav(); showView("tools"); openOpt("updatetool"); return; }
   if (!e.target.closest("[data-vercheck]") || verChecking) return;
   e.stopPropagation();
@@ -3013,7 +3036,8 @@ function ordMenu(off) {
     <button type="button" id="tidymode" role="menuitem">${L("Reorder")}<small>${L("PixxelSpool suggests a new order for the storage")}</small></button>
     <button type="button" id="bulkmode" role="menuitem">${L("Store many spools")}<small>${L("Scan new spools, PixxelSpool finds their slots")}</small></button>
     <button type="button" id="sortmode" role="menuitem">${L("Move")}</button>
-    <button type="button" id="lockview" role="menuitemcheckbox" aria-checked="false">${L("Highlight locked slots")}</button></div>`;
+    <button type="button" id="lockview" role="menuitemcheckbox" aria-checked="false">${L("Highlight locked slots")}</button>
+    <button type="button" id="unscanview" role="menuitemcheckbox" aria-checked="false" hidden></button></div>`;
 }
 // Arrange › Show locked slots: the locked ones stand out, all others fade (until switched off again)
 function markLocks() {
@@ -3192,6 +3216,7 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("#lockview")) {
     const n = overview.slots.filter((x) => x.lock).length, on = !document.body.classList.contains("lockview");
     if (on && !n) { toast(L("No slot is locked.")); return; }
+    if (on && UNSCAN) unscanOn(false);      // one highlight at a time
     document.body.classList.toggle("lockview", on); markLocks();
     if (on) toast(Lp(n, "{0} slot is locked", "{0} slots are locked"), { label: L("Hide"), run: () => { document.body.classList.remove("lockview"); markLocks(); } });
     return;
@@ -4158,21 +4183,24 @@ function drawStorage() {
   $("#ovhead .selbtn").hidden = cabClosed.has("overflow");
   markPick(); markSel();
   if (panel?.kind === "spool") highlight(panel.spool.slot_id, false, panel.spool.id);
-  fitCabs(); markBlocks(); markTidy(); markLocks();
+  fitCabs(); markBlocks(); markTidy(); markLocks(); markUnscanned();
 }
 // the preview of tidying up: where each block (a line, or a material with its look) starts and ends: every tile of a
 // block gets a frame in the block's color (six colors taking turns), its name is in the tooltip.
 // Storing many spools only into free slots orders nothing: there just the new spools get a frame.
 function markBlocks() {
-  const on = SORT.on && SORT.target && !SORT.before;
+  const on = SORT.on && SORT.target && !SORT.before, gaps = on && SORT.batch?.mode === "gaps";
   document.querySelectorAll("#storage .slot.blk").forEach((t) => { t.classList.remove("blk"); t.removeAttribute("data-b"); });
+  document.querySelectorAll("#overflow .chip.nw").forEach((t) => t.classList.remove("nw"));
+  document.body.classList.toggle("newonly", !!gaps && SORT.sel == null);      // the rest fades; while placing a spool by hand all slots show
   if (!on) return;
-  if (SORT.batch?.mode === "gaps") {
+  if (gaps) {
     const ids = new Set(SORT.batch.ids || []), bySlot = new Map(overview.slots.map((x) => [x.id, x]));
     document.querySelectorAll("#storage .slot[data-slot]").forEach((t) => {
       const sp = bySlot.get(t.dataset.slot)?.spools?.[0];
       if (sp && ids.has(sp.id)) { t.classList.add("blk"); t.dataset.b = "new"; }
     });
+    document.querySelectorAll("#overflow .chip[data-spool]").forEach((t) => t.classList.toggle("nw", ids.has(+t.dataset.spool)));   // spares staying in the reserve
     return;
   }
   const looks = Object.fromEntries(tidyLooks()), byColor = SORT.how?.by === "color" || SORT.how?.by === "mix", mix = SORT.how?.by === "mix", groups = new Set(SORT.how?.groups || []);
@@ -4305,6 +4333,7 @@ function drawSpoolList() {
   const c = $("#spoollist [data-lclear]"); if (c) c.onclick = () => { listFilter = { mat: [], flags: [] }; saveFilter(); };
   if ($("#listsort")) $("#listsort").scrollLeft = sortScroll;
   if (panel?.kind === "spool") $("#spoollist").querySelector(`[data-spool="${panel.spool.id}"]`)?.classList.add("hl");
+  markUnscanned();
 }
 document.addEventListener("click", (e) => {
   const h = e.target.closest("#storage .cabfold"); if (!h || e.target.closest("button, a, .climchip")) return;

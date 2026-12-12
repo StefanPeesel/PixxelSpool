@@ -3904,10 +3904,11 @@ body.sorting .slot.picked { outline: 4px solid var(--ink); outline-offset: -4px;
 @media (max-width: 560px) { .sortbar.work .tcard { grid-template-columns: auto minmax(0, 1fr); }
   .sortbar.work .tpath, .sortbar.work .tcard > button, .sortbar.work .twait { grid-column: 1 / -1; } .sortbar.work .tcard > button { width: 100%; } }
 /* storing many spools: the last scans (the whole list to take one off), the choice in the preview */
-.sortbar.work .bulklist { margin: 8px 0 0; }
+.sortbar.work .bulklist { margin: 8px 0 0; max-height: 34vh; overflow: auto; overscroll-behavior: contain; }
 .sortbar.work .bulklist li:last-child { border-bottom: 0; }
-.sortbar.work .tlist .bulklist { margin: 0; max-height: 40vh; overflow: auto; }
-.sortbar .bulklist .iconbtn { flex: none; }
+.sortbar .bulklist .iconbtn { flex: none; opacity: .55; }
+.sortbar .bulklist .iconbtn:hover, .sortbar .bulklist .iconbtn:focus-visible { opacity: 1; }
+@media (hover: none) { .sortbar .bulklist .iconbtn { opacity: .8; } }
 .sortbar .bgap { color: var(--warn); }
 .sortbar .bmode { flex: 1 1 100%; display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
 .sortbar .bmode .seg button { padding: 4px 12px; }
@@ -3942,7 +3943,9 @@ body.tidyprev .slot.sorted:not(.blk) { outline: none; }
 body.sorting .slot.blk[data-b="0"] { --bc: #3b82f6; } body.sorting .slot.blk[data-b="1"] { --bc: #f59e0b; }
 body.sorting .slot.blk[data-b="2"] { --bc: #10b981; } body.sorting .slot.blk[data-b="3"] { --bc: #ec4899; }
 body.sorting .slot.blk[data-b="4"] { --bc: #8b5cf6; } body.sorting .slot.blk[data-b="5"] { --bc: #ef4444; }
-body.sorting .slot.blk[data-b="new"] { --bc: var(--accent); }   /* storing many spools into free slots: the new ones */
+body.sorting .slot.blk[data-b="new"] { --bc: var(--accent); }   /* storing many spools into free slots: the new ones, the rest fades */
+body.newonly #cabs .slot:not(.blk):not(.picked), body.newonly #overflow .chip:not(.nw):not(.picked) { opacity: .22; filter: saturate(.4); }
+body.newonly #overflow .chip.nw { box-shadow: inset 3px 0 0 var(--accent); }
 body.sorting .slot.blk.picked { outline: 4px solid var(--ink); outline-offset: -4px; }
 
 /* select mode: "Cancel" sits in the bar after "Select all", not in the storage head */
@@ -4010,7 +4013,12 @@ body.sorting .slot.pinned::after { background-image: url("data:image/svg+xml,%3C
 body.lockview #cabs .slot:not(.lk) { opacity: .22; filter: saturate(.4); }
 body.lockview #cabs .slot.lk { outline: 3px solid var(--accent); outline-offset: -3px; }
 .menu #lockview.on::after { content: "✓"; position: absolute; right: 14px; top: 12px; color: var(--accent); font-weight: 700; }
-.menu #lockview { position: relative; }
+.menu #lockview, .menu #unscanview { position: relative; }
+/* "n spools not scanned yet": those stand out, all others fade (until "Hide") */
+body.unscanview #cabs .slot:not(.us), body.unscanview #overflow .chip:not(.us), body.unscanview #spoollist .lrow:not(.us) { opacity: .22; filter: saturate(.4); }
+body.unscanview #cabs .slot.us { outline: 3px solid var(--accent); outline-offset: -3px; }
+body.unscanview #overflow .chip.us, body.unscanview #spoollist .lrow.us { box-shadow: inset 3px 0 0 var(--accent); }   /* rows: a line at the left, frames would stack up */
+.menu #unscanview.on::after { content: "✓"; position: absolute; right: 14px; top: 12px; color: var(--accent); font-weight: 700; }
 .sortbar [data-thlock] .lockico { width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; }
 .askdlg .noask { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 10px 0 0; font-size: 13px; color: var(--quiet); cursor: pointer; }
 .askdlg .noask input { width: 16px; height: 16px; margin: 0; }
