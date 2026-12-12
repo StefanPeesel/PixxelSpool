@@ -8940,21 +8940,197 @@ function downloadArchived(sha) {
 }
 // "Print again": printer (only those that can print it now), plate, a slot for each filament (suggested: same
 // material, closest color), bed leveling and timelapse; the build plate has to be empty
+// 3D preview of a print (toolpath.py): every extruded path a thin box, drawn with WebGL2 (one instance per segment).
+// Dragging turns it, pinching or the wheel zooms, two fingers or the right mouse button move it, a double click
+// resets the view; the slider shows the print up to a layer. viewer3d(box) → { load(url), dispose() }.
+function viewer3d(box) {
+  box.innerHTML = `<div class="v3d"><canvas tabindex="0" role="img" aria-label="${esc(L("3D view: drag to turn, scroll or pinch to zoom."))}"></canvas><p class="v3dmsg sub"></p></div>
+    <div class="v3dbar" hidden><input type="range" min="1" step="1" aria-label="${esc(L("Layer"))}"><span class="sub"></span></div>`;
+  const cv = box.querySelector("canvas"), msg = box.querySelector(".v3dmsg"), bar = box.querySelector(".v3dbar"), rng = bar.querySelector("input"), lab = bar.querySelector("span");
+  const say = (t) => { msg.textContent = t || ""; msg.hidden = !t; };
+  const gl = cv.getContext("webgl2", { antialias: true });
+  if (!gl) { say(L("This browser cannot show the 3D view.")); return { load() {}, dispose() {} }; }
+  const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  const program = (vs, fs) => {
+    const p = gl.createProgram(); gl.attachShader(p, shader(gl.VERTEX_SHADER, vs)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  };
+  // corner of the box: along (0 start, 1 end), side (-1/1), up (0 bottom, 1 top), face (0 top, 1 side, 2 bottom, 3 end)
+  const P = program(`#version 300 es
+    layout(location=0) in vec4 c; layout(location=1) in vec4 s; layout(location=2) in vec2 zl; layout(location=3) in vec4 m;
+    uniform mat4 mvp; uniform mat3 rot; uniform vec2 org; uniform vec3 cols[32];
+    out vec3 col; out vec3 nrm;
+    void main() {
+      vec2 a = s.xy * .01 + org, b = s.zw * .01 + org, d = b - a;
+      float l = length(d); d = l > 1e-5 ? d / l : vec2(1., 0.);
+      vec2 n = vec2(-d.y, d.x);
+      float w = max(m.x, 10.) * .01, h = max(m.y, 4.) * .01;
+      vec2 p = mix(a - d * w * .5, b + d * w * .5, c.x) + n * c.y * w * .5;
+      vec3 N = c.w < .5 ? vec3(0., 0., 1.) : c.w < 1.5 ? vec3(n * c.y, 0.) : c.w < 2.5 ? vec3(0., 0., -1.) : vec3(d * (c.x * 2. - 1.), 0.);
+      nrm = rot * N; col = cols[int(min(m.z, 31.))];
+      gl_Position = mvp * vec4(p, zl.x * .01 - h + c.z * h, 1.);
+    }`, `#version 300 es
+    precision mediump float; in vec3 col; in vec3 nrm; out vec4 o;
+    void main() {
+      vec3 N = normalize(nrm), L = normalize(vec3(-.35, .55, .75));
+      float dif = max(dot(N, L), 0.), spec = pow(max(dot(reflect(-L, N), vec3(0., 0., 1.)), 0.), 24.);
+      o = vec4((.08 + .92 * col) * (.32 + .68 * dif) + .12 * spec, 1.);
+    }`);
+  const G = program(`#version 300 es
+    layout(location=0) in vec3 p; uniform mat4 mvp; void main() { gl_Position = mvp * vec4(p, 1.); }`, `#version 300 es
+    precision mediump float; uniform vec4 k; out vec4 o; void main() { o = k; }`);
+  const u = (p, n) => gl.getUniformLocation(p, n);
+  const uP = { mvp: u(P, "mvp"), rot: u(P, "rot"), org: u(P, "org"), cols: u(P, "cols") }, uG = { mvp: u(G, "mvp"), k: u(G, "k") };
+  const T = [], I = [];
+  const face = (w, pts) => { const b = T.length / 4; pts.forEach((q) => T.push(q[0], q[1], q[2], w)); I.push(b, b + 1, b + 2, b, b + 2, b + 3); };
+  face(0, [[0, -1, 1], [1, -1, 1], [1, 1, 1], [0, 1, 1]]);
+  face(1, [[0, -1, 0], [1, -1, 0], [1, -1, 1], [0, -1, 1]]);
+  face(1, [[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]]);
+  face(2, [[0, -1, 0], [1, -1, 0], [1, 1, 0], [0, 1, 0]]);
+  face(3, [[0, -1, 0], [0, 1, 0], [0, 1, 1], [0, -1, 1]]);
+  face(3, [[1, -1, 0], [1, 1, 0], [1, 1, 1], [1, -1, 1]]);
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(T), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(I), gl.STATIC_DRAW);
+  const segs = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, segs);
+  [[1, 4, gl.UNSIGNED_SHORT, 0], [2, 2, gl.UNSIGNED_SHORT, 8], [3, 4, gl.UNSIGNED_BYTE, 12]].forEach(([loc, n, type, off]) => {
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, type, false, 16, off); gl.vertexAttribDivisor(loc, 1);
+  });
+  const gvao = gl.createVertexArray(), grid = gl.createBuffer(); gl.bindVertexArray(gvao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, grid); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
+  const mul = (a, b) => { const o = []; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; };
+  const FOV = 0.6;
+  let head = null, upto = 0, gridN = 0, cols = new Float32Array(96), raf = 0, token = 0, dead = false;
+  const cam = { t: [0, 0, 0], d: 100, yaw: -2.1, pitch: 0.55, r: 50 };
+  const reset = () => {
+    const b = head?.box; if (!b) return;
+    cam.t = [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
+    cam.r = Math.max(5, Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2);
+    cam.d = cam.r / Math.sin(FOV / 2) * 1.05; cam.yaw = -2.1; cam.pitch = 0.55;
+  };
+  const view = () => {
+    const cp = Math.cos(cam.pitch), e = [cam.t[0] + cam.d * cp * Math.cos(cam.yaw), cam.t[1] + cam.d * cp * Math.sin(cam.yaw), cam.t[2] + cam.d * Math.sin(cam.pitch)];
+    const z = unit(sub(e, cam.t)), x = unit(cross([0, 0, 1], z)), y = cross(z, x);
+    return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1];
+  };
+  const render = () => {
+    raf = 0; if (dead) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+    if (!w || !h) return;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (!head?.count) return;
+    const v = view(), n = cam.d * 0.02, f = cam.d + cam.r * 6, t = 1 / Math.tan(FOV / 2);
+    const mvp = mul([t * h / w, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0], v);
+    gl.enable(gl.DEPTH_TEST);
+    gl.useProgram(G); gl.uniformMatrix4fv(uG.mvp, false, mvp);
+    const ink = getComputedStyle(box).color.match(/\d+(\.\d+)?/g)?.map(Number) || [128, 128, 128];
+    gl.uniform4f(uG.k, ink[0] / 255, ink[1] / 255, ink[2] / 255, 0.16);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.bindVertexArray(gvao); gl.drawArrays(gl.LINES, 0, gridN); gl.disable(gl.BLEND);
+    gl.useProgram(P); gl.uniformMatrix4fv(uP.mvp, false, mvp);
+    gl.uniformMatrix3fv(uP.rot, false, [v[0], v[1], v[2], v[4], v[5], v[6], v[8], v[9], v[10]]);
+    gl.uniform2f(uP.org, head.origin[0], head.origin[1]); gl.uniform3fv(uP.cols, cols);
+    gl.bindVertexArray(vao); gl.drawElementsInstanced(gl.TRIANGLES, 36, gl.UNSIGNED_BYTE, 0, upto);
+    gl.bindVertexArray(null);
+  };
+  const draw = () => { if (!raf && !dead) raf = requestAnimationFrame(render); };
+  const showLayer = (k) => {
+    const ls = head.layers; k = Math.max(1, Math.min(ls.length, k)); rng.value = k; upto = ls[k - 1] || 0;
+    const z = head.z?.[k - 1];
+    lab.textContent = L("Layer {0}/{1}", k, ls.length) + (z != null ? ` · ${nfix(z, 2)} mm` : "");
+    draw();
+  };
+  rng.oninput = () => showLayer(+rng.value);
+  const ro = new ResizeObserver(draw); ro.observe(cv);
+  // turning, zooming and moving: pointers on the canvas, wheel, keys
+  const pts = new Map();
+  const pan = (dx, dy) => {
+    const v = view(), s = cam.d * 2 * Math.tan(FOV / 2) / (cv.clientHeight || 1);
+    for (let i = 0; i < 3; i++) cam.t[i] += (-dx * v[i * 4] + dy * v[i * 4 + 1]) * s;
+  };
+  const zoom = (k) => { cam.d = Math.max(cam.r * 0.05, Math.min(cam.r * 12, cam.d * k)); };
+  cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey || e.ctrlKey || e.metaKey }); };
+  cv.onpointermove = (e) => {
+    const p = pts.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (pts.size === 1) {
+      if (p.pan) pan(dx, dy); else { cam.yaw -= dx * 0.008; cam.pitch = Math.max(-1.5, Math.min(1.5, cam.pitch + dy * 0.008)); }
+    } else {
+      const o = [...pts].find(([id]) => id !== e.pointerId)[1];
+      const d0 = Math.hypot(p.x - o.x, p.y - o.y), d1 = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+      if (d0 > 0 && d1 > 0) zoom(d0 / d1);
+      pan(dx / 2, dy / 2);
+    }
+    p.x = e.clientX; p.y = e.clientY; draw();
+  };
+  cv.onpointerup = cv.onpointercancel = (e) => pts.delete(e.pointerId);
+  cv.oncontextmenu = (e) => e.preventDefault();
+  cv.ondblclick = () => { reset(); draw(); };
+  cv.addEventListener("wheel", (e) => { e.preventDefault(); zoom(Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.0015))); draw(); }, { passive: false });
+  cv.onkeydown = (e) => {
+    const k = { ArrowLeft: () => (cam.yaw += 0.15), ArrowRight: () => (cam.yaw -= 0.15), ArrowUp: () => (cam.pitch = Math.min(1.5, cam.pitch + 0.15)),
+      ArrowDown: () => (cam.pitch = Math.max(-1.5, cam.pitch - 0.15)), "+": () => zoom(0.85), "=": () => zoom(0.85), "-": () => zoom(1.18), 0: reset }[e.key];
+    if (k) { e.preventDefault(); e.stopPropagation(); k(); draw(); }
+  };
+  async function load(url) {
+    const my = ++token; head = null; bar.hidden = true; say(L("Loading the 3D view …")); draw();
+    try {
+      const gz = typeof DecompressionStream === "function";
+      const res = await fetch(url + (url.includes("?") ? "&" : "?") + (gz ? "gz=1" : "gz=0"));
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(tr(d.error || d.detail || "") || L("The 3D view could not be loaded.")); }
+      const buf = gz ? await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer() : await res.arrayBuffer();
+      if (my !== token || dead) return;
+      const hl = new DataView(buf).getUint32(0, true), hd = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
+      if (!hd.count) { say(L("No paths found in this print file.")); return; }
+      gl.bindBuffer(gl.ARRAY_BUFFER, segs); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buf, 4 + hl), gl.STATIC_DRAW);
+      cols = new Float32Array(96).fill(0.6);
+      (hd.colors || []).slice(0, 32).forEach((c, i) => { const m = /^#?([0-9a-f]{6})/i.exec(c || ""); if (m) for (let j = 0; j < 3; j++) cols[i * 3 + j] = parseInt(m[1].slice(j * 2, j * 2 + 2), 16) / 255; });
+      // the grid under the print: every 10 mm, a little past it
+      const b = hd.box, g = [], x0 = Math.floor((b[0] - 10) / 10) * 10, x1 = Math.ceil((b[3] + 10) / 10) * 10, y0 = Math.floor((b[1] - 10) / 10) * 10, y1 = Math.ceil((b[4] + 10) / 10) * 10;
+      for (let x = x0; x <= x1; x += 10) g.push(x, y0, -0.05, x, y1, -0.05);
+      for (let y = y0; y <= y1; y += 10) g.push(x0, y, -0.05, x1, y, -0.05);
+      gl.bindBuffer(gl.ARRAY_BUFFER, grid); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(g), gl.STATIC_DRAW); gridN = g.length / 3;
+      head = hd; reset(); say("");
+      rng.max = hd.layers.length; bar.hidden = hd.layers.length < 2; showLayer(hd.layers.length);
+    } catch (e) { if (my === token && !dead) say(e.message || L("The 3D view could not be loaded.")); }
+  }
+  return { load, dispose() { dead = true; token++; ro.disconnect(); gl.getExtension("WEBGL_lose_context")?.loseContext(); } };
+}
 async function printAgain(sha, pre = {}) {
   let plan; try { plan = await api(`api/archive/${sha}/plan`); } catch (e) { toast(tr(e.message)); return; }
   const can = plan.printers.filter((p) => !p.why), plates = plan.plates || [];
   const st = { printer: (can.find((p) => p.name === pre.printer) || can[0])?.id || "", plate: plates.some((x) => x.plate === pre.plate) ? pre.plate : plates[0]?.plate,
     slots: {}, level: true, lapse: false, empty: false };
   const name = fileStem(plan.name);
-  const pr = ask(`<div class="reprint"><div class="pshot"><img data-rpimg alt="${esc(name)}"></div><div data-rpbody></div></div>`,
+  const pr = ask(`<div class="reprint"><div class="pshot"><img data-rpimg alt="${esc(name)}"><div class="v3dhost" hidden></div>
+    <button class="v3dbtn" data-rp3d aria-pressed="false" aria-label="${esc(L("Show in 3D"))}">3D</button></div><div data-rpbody></div></div>`,
     { block: true, title: name, ok: L("Start print"), cls: "reprintdlg", extra: [{ label: L("Download"), value: "dl" }, { label: L("Remove"), value: "rm", danger: true }] });
   const dlg = [...document.querySelectorAll(".reprintdlg")].pop(), body = dlg.querySelector("[data-rpbody]"), okBtn = dlg.querySelector("[data-dok]");
   const pl = () => plates.find((x) => x.plate === st.plate), prn = () => plan.printers.find((x) => x.id === st.printer);
   const ready = () => { okBtn.disabled = !prn() || !st.empty || (pl()?.filaments || []).some((fe) => st.slots[fe.id] === "" || st.slots[fe.id] == null); };
   const slotSw = (p, gid) => { const s = p.slots.find((x) => String(x.gid) === String(gid)); return s ? sw(s.color) : sw("transparent", "none"); };
+  // the picture, or the print in 3D (viewer3d) for the chosen plate
+  const shot = dlg.querySelector(".pshot"), b3d = dlg.querySelector("[data-rp3d]");
+  let v3d = null, v3dPlate = null;
+  const show3d = () => {
+    shot.classList.toggle("is3d", !!st.d3); b3d.setAttribute("aria-pressed", String(!!st.d3)); shot.querySelector(".v3dhost").hidden = !st.d3;
+    if (!st.d3) return;
+    v3d ||= viewer3d(shot.querySelector(".v3dhost"));
+    if (v3dPlate !== st.plate) { v3dPlate = st.plate; v3d.load(`api/archive/${sha}/toolpath?plate=${st.plate}`); }
+  };
+  b3d.onclick = () => { st.d3 = !st.d3; show3d(); };
   const draw = () => {
     const p = prn(), plate = pl(), pick = (p?.pick || {})[st.plate] || {};
     dlg.querySelector("[data-rpimg]").src = `api/archive/${sha}/thumb?plate=${st.plate}&big=1`;
+    if (st.d3) show3d();
     for (const fe of plate?.filaments || []) if (!(fe.id in st.slots)) st.slots[fe.id] = pick[fe.id] ?? "";
     const why = !plan.printers.length ? L("No printer is set up.") : !p ? tr(plan.printers[0].why) : "";
     body.innerHTML = `<p class="sub">${esc([String(plan.model || "").replace(/^Bambu Lab /, ""), plate ? gkg(plate.grams) : "", plate?.minutes ? fmtMin(plate.minutes) : ""].filter(Boolean).join(" · "))}</p>
@@ -8978,6 +9154,7 @@ async function printAgain(sha, pre = {}) {
   };
   draw();
   const v = await pr;
+  v3d?.dispose();
   if (v === "dl") return downloadArchived(sha);
   if (v === "rm") {
     if (!await askConfirm(L("Remove “{0}” from the archive? The print and its picture stay in the statistics.", name), { ok: L("Remove"), danger: true })) return;

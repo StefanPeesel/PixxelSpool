@@ -1,7 +1,7 @@
 """Print archive: the print files (.3mf) of recorded prints, kept to print them again or to download them.
 
 One copy per file, named by its SHA-256; beside it a small .json with its name, the printer model it was sliced for,
-its plates and when it was last printed. Past the size limit (option "archive_gb") the files printed longest ago go
+its plates and when it was last printed, and the 3D previews of its plates once opened (toolpath.py). Past the size limit (option "archive_gb") the files printed longest ago go
 first, and the disk always keeps MIN_FREE free. In the Home Assistant app the folder decides whether Home Assistant's
 backups take the files (option "archive_backup"): "archive" is left out of them (backup_exclude), "archive-backup" not.
 """
@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from . import db, host, settings
+from . import db, host, settings, toolpath
 
 log = logging.getLogger("archive")
 OUT, IN = db.DATA_DIR / "archive", db.DATA_DIR / "archive-backup"
@@ -205,6 +205,8 @@ def remove(sha: str) -> bool:
             return False
         f.unlink(missing_ok=True)
         _meta_path(f).unlink(missing_ok=True)
+        for x in f.parent.glob(f"{sha}.p*.bin"):      # its 3D previews (toolpath.py)
+            x.unlink(missing_ok=True)
         return True
 
 
@@ -251,7 +253,9 @@ def settle() -> None:
             except OSError:
                 pass
         for x in (d.iterdir() if d.is_dir() else []):
-            if x.suffix == ".tmp" or x.suffix == ".3mf" and not _meta_path(x).exists() or x.suffix == ".json" and not x.with_suffix(".3mf").exists():
+            orphan = not (d / (x.name.split(".")[0] + ".3mf")).exists()
+            if x.suffix == ".tmp" or x.suffix == ".3mf" and not _meta_path(x).exists() or x.suffix in (".json", ".bin") and orphan \
+                    or x.suffix == ".bin" and not x.name.endswith(f".v{toolpath.VERSION}.bin"):
                 x.unlink(missing_ok=True)
         _prune()
 

@@ -1351,6 +1351,22 @@ def archive_thumb(sha: str, plate: int = 0, big: int = 0):
     return Response(data, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
 
+@app.get("/api/archive/{sha}/toolpath")
+def archive_toolpath(sha: str, plate: int = 0, gz: int = 0):
+    """The 3D preview of a plate (toolpath.py); gz=1: gzip-compressed as kept, the browser unpacks it."""
+    import gzip
+    import zipfile
+    from fastapi.responses import Response
+    from . import toolpath
+    m = _archived(sha)
+    try:
+        data = toolpath.cached(archive.path(sha), plate or (m["plates"][0]["plate"] if m.get("plates") else 1))
+    except (KeyError, OSError, zipfile.BadZipFile):
+        raise logic.InventoryError("The print file has no paths for this plate")
+    return Response(data if gz else gzip.decompress(data), media_type="application/octet-stream",
+                    headers={"Cache-Control": "no-cache"})
+
+
 @app.delete("/api/archive/{sha}")
 def archive_remove(sha: str):
     _archived(sha)

@@ -3152,7 +3152,21 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 #print > #project, #print > #tmf, #print > #imgpick, #print > #arctool { display: none !important; }
 /* print archive: the list, "Print again" */
 #arclist .grow .sub { display: block; }
-.reprint .pshot { margin: 0 0 8px; }
+.reprint .pshot { margin: 0 0 8px; position: relative; flex-direction: column; align-items: center; }
+.reprint .pshot.is3d img { display: none; }
+.v3dhost { width: 100%; }
+.v3dbtn { position: absolute; top: 8px; right: 8px; min-height: 0; padding: 3px 10px; font-size: 13px; font-weight: 600; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--ink); }
+.v3dbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.v3d { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 55vh; }
+.v3d canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; border-radius: 14px; }
+.v3d canvas:active { cursor: grabbing; }
+.v3d canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.v3dmsg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; margin: 0; pointer-events: none; }
+.v3dmsg[hidden] { display: none; }
+.v3dbar { display: flex; flex-direction: column; gap: 0; padding: 0 12px 8px; }
+.v3dbar[hidden] { display: none; }
+.v3dbar input { width: 100%; margin: 0; accent-color: var(--accent); }
+.v3dbar .sub { text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
 .reprint .pshot img { max-width: 200px; }
 .reprint .optrow { gap: 10px; }
 .reprint .rpfil { flex-wrap: nowrap; }
