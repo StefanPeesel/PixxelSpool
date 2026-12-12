@@ -4493,7 +4493,17 @@ async function spoolAction(s, act, sure = false) {
     showSpool(res); toast(act === "take" ? T("taken") : act === "dried" ? L("Marked as dried") : T("putBack"));
   } catch (e) { toast(e.message); }
 }
-function showSpool(spool, tag = null, msg = "", note = "") { panel = { kind: "spool", spool, tag, msg, note }; render(); }
+function showSpool(spool, tag = null, msg = "", note = "") { panel = { kind: "spool", spool, tag, msg, note }; render(); revealPanel(); }
+// the spool info sits at the top of the left column: bring it into view when the column was scrolled down
+// (Mac: the column scrolls on its own; touch with two columns: it moves with the page)
+function revealPanel() {
+  const el = $("#panel"), side = el?.closest(".side");
+  if (!side || !el.getClientRects().length) return;
+  const behavior = CALM.matches ? "auto" : "smooth";
+  if (/auto|scroll/.test(getComputedStyle(side).overflowY) && side.scrollHeight > side.clientHeight) { if (side.scrollTop > 0) side.scrollTo({ top: 0, behavior }); return; }
+  const top = el.getBoundingClientRect().top, head = $("header")?.getBoundingClientRect().bottom || 0;
+  if (top < head) window.scrollBy({ top: top - head - 8, behavior });
+}
 
 const lastTyped = {};   // last price typed per line (for several spools of one delivery in a row)
 function renderNew(el, p) {
