@@ -577,7 +577,23 @@ def tidy_plan(conn: sqlite3.Connection, cab: str = "", keep_manual: bool = False
                                        "JOIN lines l ON l.id = p.line_id WHERE p.id = ?", (-sid,)).fetchone())
                for sid, slot in target.items() if sid < 0}       # slots kept free for colors on the way
     target = {sid: slot for sid, slot in target.items() if sid > 0}
+    steps, spools = tidy_steps(conn, target)
+    # spools put on their slot by hand that would move: the page asks whether they move along
+    manual = sum(1 for sid, t in target.items() if spools.get(sid, {}).get("manual_place") and spools[sid]["slot_id"] != t)
+    return {"steps": steps, "target": {str(k): v for k, v in target.items()}, "tight": tight, "manual": manual,
+            "ordered": ordered, "on_order": len(_on_order(conn)),
+            "reserve": sum(1 for sid in target if not spools[sid]["in_cabinet"]), "left": len(left),
+            "waiting": len(_waiting(conn)),
+            "waiting_home": {str(w["id"]): db.home_cabinet(w["line"]) for w in _waiting(conn)},
+            "line_order": db.LINE_ORDER}
+
+
+def tidy_steps(conn: sqlite3.Connection, target: dict) -> tuple:
+    """The moves, one after another, that bring spools to the slots in target {spool id: slot}: a spool goes where
+    the slot is free; a ring (each spool waits for the next one's slot) is opened by holding one spool in the hand.
+    Also takes the spools back when tidying up is stopped (target: where they were). (steps, spools by id)"""
     spools = {r["id"]: dict(r) for r in conn.execute(SPOOL_SELECT + " WHERE s.in_cabinet = 1 OR s.slot_id IS NOT NULL")}
+    target = {sid: t for sid, t in target.items() if sid in spools}
     cur = {sid: s["slot_id"] for sid, s in spools.items()}
     order = {x: i for i, x in enumerate(free_slots_ordered(conn))}
     pending = {sid: t for sid, t in target.items() if cur.get(sid) != t}
@@ -614,14 +630,7 @@ def tidy_plan(conn: sqlite3.Connection, cab: str = "", keep_manual: bool = False
             park = next((x for x in order if x not in occ and x not in target.values()), None)
         steps.append({"spool": spools[sid], "from": cur[sid], "to": "hand", "hold": True, "park": park})
         occ.pop(cur[sid], None); cur[sid] = "hand"
-    # spools put on their slot by hand that would move: the page asks whether they move along
-    manual = sum(1 for sid, t in target.items() if spools.get(sid, {}).get("manual_place") and spools[sid]["slot_id"] != t)
-    return {"steps": steps, "target": {str(k): v for k, v in target.items()}, "tight": tight, "manual": manual,
-            "ordered": ordered, "on_order": len(_on_order(conn)),
-            "reserve": sum(1 for sid in target if not spools[sid]["in_cabinet"]), "left": len(left),
-            "waiting": len(_waiting(conn)),
-            "waiting_home": {str(w["id"]): db.home_cabinet(w["line"]) for w in _waiting(conn)},
-            "line_order": db.LINE_ORDER}
+    return steps, spools
 
 
 def _multi_slot(conn: sqlite3.Connection, product_id: int, line: str) -> Optional[str]:

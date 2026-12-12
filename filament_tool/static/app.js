@@ -3440,10 +3440,17 @@ document.addEventListener("click", (e) => {
   }
   SORT.sel = SORT.sel === id ? null : id; drawStorage(); drawSortBar();
 }, true);
+// the steps of the server's plan as the page keeps them
+const tidyStepsOf = (plan) => (plan || []).map((st) => ({ id: st.spool.id, from: st.from, to: st.to, hold: !!st.hold, park: st.park || null, ams: !!st.ams,
+  sp: { id: st.spool.id, line: st.spool.line, color_name: st.spool.color_name, name_en: st.spool.name_en, name_de: st.spool.name_de,
+    hex: st.spool.hex, colors: st.spool.colors, swatch: st.spool.swatch, kind: st.spool.kind, bambu_no: st.spool.bambu_no } }));
+// done: the message, and for a run that took the spools back another one
+function tidyFinished() {
+  const back = TIDY?.undo; TIDY = null; TIDY_OPEN = TIDY_LIST = false;
+  toast(back ? L("Everything is back where it was.") : L("Storage tidied up."));
+}
 async function tidyGo() {
-  const steps = (SORT.plan || []).map((st) => ({ id: st.spool.id, from: st.from, to: st.to, hold: !!st.hold, park: st.park || null, ams: !!st.ams,
-    sp: { id: st.spool.id, line: st.spool.line, color_name: st.spool.color_name, name_en: st.spool.name_en, name_de: st.spool.name_de,
-      hex: st.spool.hex, colors: st.spool.colors, swatch: st.spool.swatch, kind: st.spool.kind, bambu_no: st.spool.bambu_no } }));
+  const steps = tidyStepsOf(SORT.plan);
   // how to work: in the filled storage (along the list, spools in each other's way held in the hand) or first take out
   // all spools that move and put them back one by one (on the reader PixxelSpool shows the slot); recommended when many move
   const ids = [...new Set(steps.map((s) => s.id))];
@@ -3460,6 +3467,8 @@ async function tidyGo() {
     mode = v;
   }
   TIDY = steps.length ? { steps, done: [] } : null;
+  // where each spool was before (its first step starts there): to take them back if tidying up is stopped
+  if (TIDY) { TIDY.orig = {}; for (const st of steps) if (!(st.id in TIDY.orig)) TIDY.orig[st.id] = st.from; }
   if (TIDY && mode === "empty") {
     // per spool: its slot at the end (its last move), whether it comes out of the storage first (out), in the AMS (ams)
     const fin = ids.map((id) => {
@@ -3510,16 +3519,34 @@ async function tidyDo(i) {
   } catch (err) { toast(tr(err.message)); return; }
   TIDY.held = tidyHeld().filter((x) => x !== st.id);
   TIDY.done.push(i); if (TIDY.focus === st.id) TIDY.focus = null;
-  if (TIDY.done.length >= TIDY.steps.length) { TIDY = null; TIDY_OPEN = TIDY_LIST = false; toast(L("Storage tidied up.")); if (panel?.kind === "spool") panel = null; }
+  if (TIDY.done.length >= TIDY.steps.length) { tidyFinished(); if (panel?.kind === "spool") panel = null; }
   else toast(T("movedTo", st.to));
   tidySave(); await refresh(); if (TIDY_OPEN) tidyShow();
   if (panel?.kind === "spool" && panel.spool.id === st.id) { panel.spool = { ...panel.spool, slot_id: st.to }; render(); }
 }
 async function tidyEnd() {
   const emptied = TIDY?.mode === "empty" && TIDY.phase === "in", busy = TIDY && (TIDY.mode === "empty" ? emptied : TIDY.done.length < TIDY.steps.length);
-  if (busy && !await ask(emptied ? L("The spools already put away stay where they are, the others stay in the reserve.") : L("The spools already moved stay where they are, the rest stays as it is."),
-    { title: L("Stop tidying?"), ok: L("Stop tidying"), cancel: L("Go on") })) return;
+  if (busy) {
+    // not done yet: stop and keep what is done, or take the spools back to where they were (step by step, as before)
+    const keep = emptied ? L("The spools already put away stay where they are, the others stay in the reserve.") : L("The spools already moved stay where they are, the rest stays as it is.");
+    const undo = TIDY.orig && !TIDY.undo;
+    const v = await ask("", { title: L("Stop tidying?"), cls: "stack", cancel: L("Go on"), choices: [
+      ...(undo ? [{ label: L("Undo the changes"), value: "undo", sub: L("PixxelSpool shows you step by step where the spools moved so far go back.") }] : []),
+      { label: L("Stop, keep as it is"), value: "stop", sub: keep }] });
+    if (!v) return;
+    if (v === "undo") return tidyBack();
+  }
   TIDY = null; TIDY_OPEN = false; TIDY_LIST = false; tidySave(); drawStorage(); drawSortBar(); refresh();
+}
+// take the spools moved so far back to their old slots: a new run of steps, worked through like tidying up
+async function tidyBack() {
+  const orig = TIDY.orig;
+  let r; try { r = await api("api/tidy/back", { method: "POST", body: { target: orig } }); } catch (err) { toast(tr(err.message)); return; }
+  const steps = tidyStepsOf(r.steps);
+  TIDY = steps.length ? { steps, done: [], undo: true, orig } : null;
+  if (TIDY) steps.forEach((st, i) => { if (st.ams && st.hold) { TIDY.done.push(i); TIDY.held = [...(TIDY.held || []), st.id]; } });
+  TIDY_OPEN = !!TIDY; TIDY_LIST = false; tidySave(); await refresh(); drawStorage(); drawSortBar();
+  if (TIDY) tidyShow(); else toast(L("Everything is back where it was."));
 }
 // step 3 in the storage: one step at a time in the card at the bottom, its spool and target marked in the grid
 function tidyOpenSteps() { return TIDY ? TIDY.steps.map((st, i) => i).filter((i) => !TIDY.done.includes(i)) : []; }
@@ -3583,7 +3610,7 @@ async function tidyOut() {
     ...f.filter((x) => x.ams).map((x) => ({ id: x.id, slot_id: x.to }))];
   try { if (moves.length) await api("api/spools/moves", { method: "POST", body: { moves } }); } catch (err) { toast(tr(err.message)); return; }
   TIDY.phase = "in"; TIDY.placed = f.filter((x) => x.ams).map((x) => x.id); TIDY.focus = null;
-  if (TIDY.placed.length >= f.length) { TIDY = null; TIDY_OPEN = TIDY_LIST = false; toast(L("Storage tidied up.")); }
+  if (TIDY.placed.length >= f.length) { tidyFinished(); }
   tidySave(); await refresh(); drawStorage(); drawSortBar();
 }
 // one spool is in its slot (quiet: when the next one is scanned)
@@ -3591,7 +3618,7 @@ async function tidyPut(id, quiet = false) {
   const f = TIDY?.fin?.find((x) => x.id === id); if (!f || TIDY.placed.includes(id)) return;
   try { await api(`api/spools/${id}/move`, { method: "POST", body: { slot_id: f.to } }); } catch (err) { toast(tr(err.message)); return; }
   TIDY.placed.push(id); if (TIDY.focus === id) TIDY.focus = null;
-  if (TIDY.placed.length >= TIDY.fin.length) { TIDY = null; TIDY_OPEN = TIDY_LIST = false; toast(L("Storage tidied up.")); }
+  if (TIDY.placed.length >= TIDY.fin.length) { tidyFinished(); }
   else if (!quiet) toast(T("movedTo", f.to));
   tidySave();
 }
@@ -3642,7 +3669,7 @@ async function tidyAll() {
       { title: L("Everything done?"), ok: L("Yes, all done"), cancel: L("Not yet") })) return;
     try {
       await api("api/spools/moves", { method: "POST", body: { moves: left.map((x) => ({ id: x.id, slot_id: x.to })) } });
-      TIDY = null; TIDY_OPEN = TIDY_LIST = false; toast(L("Storage tidied up."));
+      tidyFinished();
     } catch (err) { toast(tr(err.message)); }
     tidySave(); await refresh(); return;
   }
@@ -3657,7 +3684,7 @@ async function tidyAll() {
   for (const [st] of open) { if (!st.hold) moves.push({ id: st.id, slot_id: st.to }); else if (st.park) moves.push({ id: st.id, slot_id: st.park }); }
   try {
     if (moves.length) await api("api/spools/moves", { method: "POST", body: { moves } });
-    TIDY = null; TIDY_OPEN = TIDY_LIST = false; toast(L("Storage tidied up."));
+    tidyFinished();
   } catch (err) { toast(tr(err.message)); }
   tidySave(); await refresh();
 }

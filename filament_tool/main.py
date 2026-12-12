@@ -1721,6 +1721,20 @@ def tidy(cab: str = "", keep: int = 0, reserve: int = 0, by: str = "", groups: s
         return logic.tidy_plan(conn, cab, bool(keep), bool(reserve), how)
 
 
+@app.post("/api/tidy/back")
+def tidy_back(payload: dict = Body(...)):
+    """Tidying up stopped halfway: the moves that take the spools back to where they were ({"target": {spool id: slot}})."""
+    raw = payload.get("target")
+    if not isinstance(raw, dict) or len(raw) > 5000:
+        raise HTTPException(400, "Invalid target")
+    try:
+        target = {int(k): str(v) for k, v in raw.items() if v}
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Invalid target")
+    with db.session() as conn:
+        return {"steps": logic.tidy_steps(conn, target)[0]}
+
+
 @app.get("/api/catalog")
 def catalog():
     with db.session() as conn:

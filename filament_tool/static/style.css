@@ -4004,3 +4004,6 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 .slot.hl { outline: 2.5px solid var(--accent); outline-offset: 2px; animation: hlbreath 2.4s ease-in-out infinite; z-index: 1; }
 @keyframes hlbreath { 50% { scale: .94; } }
 @media (prefers-reduced-motion: reduce) { .slot.hl { animation: none; } }
+/* a spool is chosen: the other tiles step back a little */
+#storage:has(.slot.hl) .slot:not(.hl) { filter: brightness(.55) saturate(.8); transition: filter .25s; }
+#storage .slot { transition: filter .25s; }
