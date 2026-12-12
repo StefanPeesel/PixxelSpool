@@ -366,6 +366,17 @@ def _own_power(unit: dict) -> bool:
         return False
 
 
+def _drying(unit: dict):
+    """The AMS dries right now (AMS 2 Pro, AMS HT): {"min": minutes left, "temp": °C, "filament": what for}, else None.
+    Seen on an H2C: dry_time counts down in minutes, dry_setting holds what was set on the printer."""
+    left = _f(unit.get("dry_time"), 0) or 0
+    if left <= 0:
+        return None
+    ds = unit.get("dry_setting") if isinstance(unit.get("dry_setting"), dict) else {}
+    t = _f(ds.get("dry_temperature"))
+    return {"min": int(left), "temp": t if t and t > 0 else None, "filament": ds.get("dry_filament") or ""}
+
+
 def _slot_name(uid: int, tid: int) -> str:
     return f"AMS HT {uid - HT_BASE + 1}" if uid >= HT_BASE else f"AMS {uid + 1} · Slot {tid + 1}"
 
@@ -451,7 +462,7 @@ def ha_trays(state: dict, model: str = "") -> list:
         if unit is not None:
             hum, temp = _unit_climate(unit)
             d.update(humidity=hum, humidity_level=int(_f(unit.get("humidity"), 0)) or None,
-                     ams_temp=temp, own_power=_own_power(unit), measures=_measures(unit, model))
+                     ams_temp=temp, own_power=_own_power(unit), drying=_drying(unit), measures=_measures(unit, model))
             if not d["measures"]:
                 d["remain"] = -1        # an AMS lite says 100 % whatever is left: not known
         return d
@@ -1005,6 +1016,8 @@ class BambuThread(threading.Thread):
             bits = [a.get(k) for k in ("tray_exist_bits", "tray_read_done_bits", "tray_reading_bits", "tray_is_bbl_bits")]
             # an AMS's own power supply plugged in or out later: the slots must be sent again, nothing else changes there
             pwr = [_own_power(u) for u in _units(a)]
+            # drying: on/off and the time left in steps of 5 minutes (not every minute: each change redraws the slots)
+            pwr += [(d["min"] + 4) // 5 if (d := _drying(u)) else 0 for u in _units(a)]
         if bits != self._bits:
             log.debug("AMS bits (exist, read done, reading, bambu): %s", bits)
         if bits != self._bits and self._bits is not None and self._mqtt is not None:

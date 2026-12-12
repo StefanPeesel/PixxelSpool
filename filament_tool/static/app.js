@@ -2340,10 +2340,13 @@ function amsUnits(ts, dflt) {
   return [...new Set(ts.map(unitOf))].map((u) => {
     const us = ts.filter((t) => unitOf(t) === u), key = `${us[0].printer}|${u}`, open = amsUnitOpen[key] ?? dflt;
     const used = us.filter((t) => !isEmptyTray(t)).length;
+    // the AMS dries: rising heat waves, what and how long on hover or tap
+    const dr = us.find((t) => t.drying)?.drying;
+    const dry = dr ? `<span class="amsdry" tabindex="0" role="img" aria-label="${esc(L("Drying"))}" data-tip="${esc([L("Drying"), dr.temp ? Math.round(tconv(dr.temp)) + "°" : "", dr.filament, L("{0} left", fmtMin(dr.min))].filter(Boolean).join(" · "))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20c-2-3 2-5 0-8s2-5 0-8"/><path d="M12 20c-2-3 2-5 0-8s2-5 0-8"/><path d="M17 20c-2-3 2-5 0-8s2-5 0-8"/></svg></span>` : "";
     const dot = (t) => isEmptyTray(t) ? '<span class="swatch none"></span>' : t.spool ? sw(t.spool)
       : t.color && !/^#?0{6}00$/i.test(t.color) ? sw(t.color.slice(0, 7)) : '<span class="swatch unknown"></span>';
     return `<div class="amsunit ${open ? "open" : ""}" data-unit="${esc(key)}">
-      <div class="amsuh" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(tr(u))}</b>${amsHum(us)}<span class="amsgap"></span><span class="amsdots" aria-hidden="true">${us.map(dot).join("")}</span><span class="sub amsn">${T("amsSummary", used)}</span><span class="chev">›</span></div>
+      <div class="amsuh" role="button" tabindex="0" aria-expanded="${open}"><b>${esc(tr(u))}</b>${amsHum(us)}${dry}<span class="amsgap"></span><span class="amsdots" aria-hidden="true">${us.map(dot).join("")}</span><span class="sub amsn">${T("amsSummary", used)}</span><span class="chev">›</span></div>
       <ul>${us.map((t) => amsItem(t, true)).join("")}</ul></div>`;
   }).join("");
 }
@@ -2358,7 +2361,7 @@ function pams(p, cardOpen) {
   return `<div class="ams open pext pextnew pams">${amsUnits(ts, cardOpen)}</div>`;
 }
 document.addEventListener("click", (e) => {
-  const h = e.target.closest(".amsuh"); if (!h) return;
+  const h = e.target.closest(".amsuh"); if (!h || e.target.closest(".amsdry")) return;   // a tap on the drying icon shows its note
   const u = h.parentElement, open = !u.classList.contains("open");
   amsUnitOpen[u.dataset.unit] = open; setPref("amsUnits", JSON.stringify(amsUnitOpen));
   h.setAttribute("aria-expanded", open);
