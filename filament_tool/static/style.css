@@ -3792,8 +3792,13 @@ body.sorting #cabs .slot, body.sorting .shelf .chip { -webkit-touch-callout: non
 .amsdots .swatch.unknown { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--quiet) 60%, transparent) 0 2px, transparent 2px 4px); }
 .amsunit.open .amsdots, .amsunit:not(.open) .amstemp, .amsunit:not(.open) .amsn, .amsunit:not(.open) .pwr { display: none; }   /* folded: the dots say it */
 .ams .amsmisc { border-top: 1px solid var(--line); }
-.ams div.amsprinter { font-weight: 600; font-size: 13px; color: var(--quiet); padding: 12px 0 6px; }
-.ams .foldbody > div.amsprinter:first-child { padding-top: 0; }
+/* AMS card with several printers: a tinted block per printer, headed by its picture and name */
+.amspgrp { background: color-mix(in srgb, var(--ink) 5%, transparent); border-radius: 12px; padding: 0 12px 2px; }
+.amspgrp + .amspgrp { margin-top: 10px; }
+.amsprinter { display: flex; align-items: center; gap: 8px; padding: 10px 0 8px; }
+.amsprinter b { font-size: 15px; font-weight: 700; }
+.amsprinter .sub { margin-left: auto; font-size: 13px; }
+.amsprinter .printerpic { width: 24px; height: 24px; flex: none; color: var(--ink); object-fit: contain; }
 #ams:not(.open) > .foldbody { display: none; }
 #ams .amsext { margin-top: 8px; }
 .pcard .pams { margin-top: 12px; }

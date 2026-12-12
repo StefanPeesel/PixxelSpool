@@ -2389,8 +2389,12 @@ function drawAms() {
   const ams = list.filter((t) => !isExt(t)), ext = list.filter(isExt);
   const extUsed = ext.some((t) => !isEmpty(t));
   el.classList.toggle("open", amsOpen || view === "printerview");
+  // several printers: each in its own tinted block with its picture and name, so they don't run into each other
   const units = groups.map((g) => { const ts = ams.filter((t) => t.printer === g); if (!ts.length) return "";
-    return `${groups.length > 1 ? `<div class="amsprinter">${esc(ts[0].printer_name || "")}</div>` : ""}${amsUnits(ts, true)}${amsSwitch(ts)}`; }).join("");
+    const body = amsUnits(ts, true) + amsSwitch(ts);
+    if (groups.length < 2) return body;
+    const p = (printerData?.printers || []).find((x) => x.id === g);
+    return `<div class="amspgrp"><div class="amsprinter">${printerPic(p)}<b>${esc(ts[0].printer_name || "")}</b><span class="sub">${T("amsSummary", ts.filter((t) => !isEmpty(t)).length)}</span></div>${body}</div>`; }).join("");
   el.innerHTML = `<h3 class="fold" id="amsfold">${T("amsTitle")} <span class="sub foldsum">${T("amsSummary", loaded)}</span><span class="chev">›</span></h3><div class="foldbody">` + units +
     (ext.length ? `<ul class="amsext"><li class="extrow"><details class="extfold" ${extUsed ? "open" : ""}><summary>${T("extTitle", ext.length)}</summary><ul>${byPrinter((ts) => ts.filter(isExt).map(item).join(""))}</ul></details></li></ul>` : "") +
     `</div>`;
