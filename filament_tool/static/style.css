@@ -3958,3 +3958,17 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 .lanst::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .lanst.ok { color: #30d158; background: color-mix(in srgb, #30d158 14%, transparent); }
 .lanst.warn { color: #ff9f0a; background: color-mix(in srgb, #ff9f0a 14%, transparent); }
+/* the control window: live picture on top, X/Y pad with the bed (Z) next to it */
+.ctlcam { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: color-mix(in srgb, var(--ink) 8%, transparent); margin: 2px 0 4px; }
+.ctlcam img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .3s; }
+.ctlcam.live img { opacity: 1; }
+.ctlmove { display: flex; align-items: center; justify-content: center; gap: 22px; flex-wrap: wrap; }
+.ctlmove .jog { margin: 4px 0; }
+.zcol { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 6px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.zcol .dlab { font-size: 11px; color: var(--quiet); margin-bottom: 2px; }
+.zcol button { width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; }
+.zcol button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.zcol button:disabled { opacity: .3; cursor: default; }
+.zcol svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.zcol small { font-size: 10px; color: var(--quiet); line-height: 1; }

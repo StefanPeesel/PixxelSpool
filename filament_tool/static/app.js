@@ -2480,16 +2480,33 @@ function openCtl(pid) {
     <input type="range" min="0" max="100" step="10" value="${f.pct}" style="--v:${f.pct}%" data-ctlfan="${f.id}"></label>`).join("");
   // X and Y on a round pad as in Bambu Studio: inner ring 1 mm, outer ring 10 mm, Home in the middle
   const jb = (ax, s, rot, pos) => `<button type="button" class="j${pos}" data-pmove="${s}" data-axis="${ax}" data-printer="${esc(p.id)}" ${p.home_z ? "" : "disabled"} title="${ax} ${s > 0 ? "+" : "−"}${Math.abs(s)} mm" aria-label="${ax} ${s > 0 ? "+" : "−"}${Math.abs(s)} mm"><svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${rot}deg)"><path d="${MOVE_ICO[Math.abs(s) === 10 ? "up2" : "up"]}"/></svg></button>`;
-  const axes = active ? "" : `<div class="jog">${jb("Y", 10, 0, "t2")}${jb("Y", 1, 0, "t1")}${jb("Y", -1, 180, "b1")}${jb("Y", -10, 180, "b2")}${jb("X", -10, -90, "l2")}${jb("X", -1, -90, "l1")}${jb("X", 1, 90, "r1")}${jb("X", 10, 90, "r2")}
-    <button type="button" class="jhome${p.home_z ? "" : " need"}" data-phome="${esc(p.id)}" title="${esc(L("Home all axes"))}" aria-label="${esc(L("Home all axes"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/></svg></button></div>`
+  const zb = (s, ico) => `<button type="button" data-pmove="${s}" data-axis="Z" data-printer="${esc(p.id)}" ${p.home_z ? "" : "disabled"} title="${esc(L(s < 0 ? "Up {0} mm" : "Down {0} mm", Math.abs(s)))}" aria-label="${esc(L(s < 0 ? "Up {0} mm" : "Down {0} mm", Math.abs(s)))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOVE_ICO[ico]}"/></svg><small>${Math.abs(s)}</small></button>`;
+  const bed = `<div class="zcol"><span class="dlab">${esc(L(p.slinger ? "Z axis" : "Bed"))}</span>${zb(-10, "up2")}${zb(-1, "up")}${zb(1, "dn")}${zb(10, "dn2")}</div>`;
+  const axes = active ? "" : `<div class="ctlmove"><div class="jog">${jb("Y", 10, 0, "t2")}${jb("Y", 1, 0, "t1")}${jb("Y", -1, 180, "b1")}${jb("Y", -10, 180, "b2")}${jb("X", -10, -90, "l2")}${jb("X", -1, -90, "l1")}${jb("X", 1, 90, "r1")}${jb("X", 10, 90, "r2")}
+    <button type="button" class="jhome${p.home_z ? "" : " need"}" data-phome="${esc(p.id)}" title="${esc(L("Home all axes"))}" aria-label="${esc(L("Home all axes"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/></svg></button></div>${bed}</div>`
     + (p.home_z ? "" : `<p class="sub ctlnote">${esc(L("Press Home first so the printer knows where its axes are."))}</p>`);
   const ext = active ? "" : c.heat.filter((h) => h.part === "nozzle").map((h) => {
     const cold = (h.cur ?? 0) < 170, b = (v, ico, t) => `<button type="button" data-ctlext="${v}" data-nozzle="${h.nozzle}" ${cold ? "disabled" : ""} title="${esc(t)}" aria-label="${esc(t)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOVE_ICO[ico]}"/></svg>10 mm</button>`;
     return `<div class="dtile ctltile"><span class="dlab">${esc(tr(h.label))}</span>${cold ? `<small class="sub">${esc(L("at least {0}", fmtT(170)))}</small>` : ""}<span class="ctlpair">${b(-10, "up", L("Retract 10 mm"))}${b(10, "dn", L("Extrude 10 mm"))}</span></div>`;
   }).join("");
   const sec = (t, h, cls = "") => h ? `<h4 class="ctlh">${esc(t)}</h4>${cls ? `<div class="${cls}">${h}</div>` : h}` : "";
-  ask(`<div class="ctldlg" data-printer="${esc(p.id)}">${sec(L("Temperatures"), heat, "ctltiles temps")}${sec(L("Fans"), air + (fans ? `<div class="ctltiles">${fans}</div>` : ""))}${sec(L("Axes"), axes)}${sec(L("Extruder"), ext, "ctltiles")}</div>`,
+  // the live picture on top, the moves right below it: what the printer does is in sight
+  const camOn = (SET().camera || "off") !== "off" && p.connected;
+  const done = ask(`<div class="ctldlg" data-printer="${esc(p.id)}">${camOn ? `<div class="ctlcam"><img alt=""></div>` : ""}${sec(L("Axes"), axes)}${sec(L("Temperatures"), heat, "ctltiles temps")}${sec(L("Fans"), air + (fans ? `<div class="ctltiles">${fans}</div>` : ""))}${sec(L("Extruder"), ext, "ctltiles")}</div>`,
     { block: true, noCancel: true, cls: "ctlwide", title: `${L("Control")} · ${p.printer_name || p.model || ""}`, ok: L("Done") });
+  const img = [...document.querySelectorAll(".ctlwide .ctlcam img")].pop(); if (!img) return;
+  cam.dlg = true; syncCam();   // the card's picture pauses: one stream is enough
+  let ac = null, open = true;
+  const play = () => {   // as the card's picture: Home Assistant's sidebar reads the stream itself; new every 9 minutes (the server ends it after 10)
+    if (!open) return;
+    ac?.abort(); ac = new AbortController();
+    const src = `api/camera/stream?printer=${encodeURIComponent(p.id)}&t=${Date.now()}`;
+    if (INGRESS) camRead(img, src, ac.signal).catch(() => {}); else img.src = src;
+  };
+  img.onload = () => img.parentElement.classList.add("live");
+  img.onerror = () => setTimeout(play, 3000);
+  const again = setInterval(play, 540000); play();
+  done.then(() => { open = false; clearInterval(again); ac?.abort(); img.src = "data:,"; cam.dlg = false; syncCam(); });
 }
 // while printing: pause or resume, cancel, the speed level
 const PRINT_ICO = { pause: "M8 5v14M16 5v14", resume: "M7 4.5v15l12-7.5z", stop: "M6 6h12v12H6z" };
@@ -7621,13 +7638,13 @@ function fmtMin(m) { return m == null ? "" : m >= 60 ? `${Math.floor(m / 60)} h 
 // camera image: its own element so the 10-second redraw does not interrupt the stream
 // shown whenever the printer card is unfolded, unless closed with its × (remembered on this device until opened again)
 const camOff = () => pref("camOff", "") === "1";
-const cam = { want: false, t: null, since: 0, open: !camOff(), pid: "", big: false, box: null };
+const cam = { want: false, t: null, since: 0, open: !camOff(), pid: "", big: false, box: null, dlg: false };
 function syncCam() {
   const box = $("#pcam"); if (!box) return;
   const img = box.querySelector("img");
   const p = shownPrinter();
   const avail = (SET().camera || "off") !== "off" && !!p?.connected && !$("#printer").hidden && $("#printer").getClientRects().length > 0;   // not in a hidden view
-  const want = avail && cam.open && !document.hidden;
+  const want = avail && cam.open && !document.hidden && !cam.dlg;   // the control window shows its own picture meanwhile
   const tg = $("#pcamtoggle");
   if (tg) { tg.hidden = !avail; tg.classList.toggle("open", cam.open); tg.title = L(cam.open ? "Hide camera" : "Show camera"); tg.setAttribute("aria-expanded", cam.open); }
   box.hidden = !want;
@@ -7785,7 +7802,7 @@ function pfull(p) {
   const tiles = [...(p.temps || []).filter((t) => t.cur != null).map((t) => detTile(esc(tr(t.label)), tv(t), { foot: nozFoot(nozOf(t)), tip: nozTip(nozOf(t)) })), p.air ? detTile(L("Air"), esc(tr(p.air))) : "", addonTile(p)].filter(Boolean);
   return `${showJob ? `<div class="pjob pjobnew"><div class="pjobhead"><b class="grow jobname" role="button" tabindex="0" data-file="${esc(p.file || "")}" data-project="${esc(p.project || "")}" title="${esc(L("Tap to rename"))}">${esc(p.name || L("Print job"))}${p.project ? ` <span class="pprojtag">${esc(p.project)}</span>` : ""}</b>${meta ? `<span class="sub">${esc(meta)}</span>` : ""}</div>
     ${active ? jobTiles(p) : ""}</div>` : ""}
-    ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${active ? pprint(p) : pctl(p)}${lanCtl(p.id) && p.ctl ? `<button type="button" class="pctlmore" data-pctlmore="${esc(p.id)}">${CTL_ICO}<span>${esc(L("Control"))}</span><span class="chev">›</span></button>` : ""}${rack.replace('<details class="rack"', '<details class="rack dfold"')}${pext(p)}${pams(p, true)}`;
+    ${msgs}${pcheck(p.id)}${tiles.length ? `<div class="dtiles ptiles">${tiles.join("")}</div>` : ""}${active ? pprint(p) : ""}${lanCtl(p.id) && p.ctl ? `<button type="button" class="pctlmore" data-pctlmore="${esc(p.id)}">${CTL_ICO}<span>${esc(L("Control"))}</span><span class="chev">›</span></button>` : ""}${rack.replace('<details class="rack"', '<details class="rack dfold"')}${pext(p)}${pams(p, true)}`;
 }
 // add-ons as small icons in a tile: an AMS on its own power supply, the Filament Track Switch; a short note on hover or tap
 const ADDON_ICO = {
@@ -7800,17 +7817,9 @@ function addonTile(p) {
     p.switch ? ico("switch", ["Track Switch", ...p.switch.lanes.map((l, i) => `${i + 1}: ${l.slot ? tr(l.slot) + (l.nozzle ? " → " + side[l.nozzle] : "") : L("empty")}`)].join(" · ")) : ""].filter(Boolean);
   return icons.length ? detTile(L("Add-ons"), `<span class="addons">${icons.join("")}</span>`, { cls: "addontile" }) : "";
 }
-// advanced control (LAN-only mode with developer mode): the bed up and down by 10 and 1 mm and Home, as in Bambu Studio;
-// an A1 moves its gantry instead (Z axis). Moving needs homed axes first.
+// advanced control window (LAN-only mode with developer mode): moves by 10 and 1 mm and Home, as in Bambu Studio;
+// "Z" is the bed, an A1 moves its gantry instead. Moving needs homed axes first.
 const MOVE_ICO = { up: "M6 15l6-6 6 6", up2: "M6 13l6-6 6 6M6 19l6-6 6 6", dn: "M6 9l6 6 6-6", dn2: "M6 5l6 6 6-6M6 11l6 6 6-6" };
-function pctl(p) {
-  if (!lanCtl(p.id)) return "";
-  const b = (step, ico, n) => `<button type="button" data-pmove="${step}" data-printer="${esc(p.id)}" ${p.home_z ? "" : "disabled"} aria-label="${esc(L(step < 0 ? "Up {0} mm" : "Down {0} mm", n))}" title="${esc(L(step < 0 ? "Up {0} mm" : "Down {0} mm", n))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOVE_ICO[ico]}"/></svg><small>${n}</small></button>`;
-  // the hint goes on its own line below: next to the buttons it would be squeezed into a narrow column
-  return `<div class="pctl"><span class="pctlab">${esc(L(p.slinger ? "Z axis" : "Bed"))}</span>
-    <span class="pctlbtns">${b(-10, "up2", 10)}${b(-1, "up", 1)}${b(1, "dn", 1)}${b(10, "dn2", 10)}</span>
-    <button type="button" class="pctlhome${p.home_z ? "" : " need"}" data-phome="${esc(p.id)}" title="${esc(L("Home all axes"))}" aria-label="${esc(L("Home all axes"))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/></svg></button>${p.home_z ? "" : `<small class="pctlhint">${esc(L("Press Home first so the printer knows where its axes are."))}</small>`}</div>`;
-}
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-pmove], [data-phome]"); if (!b || b.disabled) return;
   e.stopPropagation();
