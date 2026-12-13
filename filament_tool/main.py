@@ -194,7 +194,7 @@ async def same_origin_only(request: Request, call_next):
 # Size of a request body: files only where files are uploaded, everything else is small JSON. Checked by the
 # Content-Length and while reading (a body sent in chunks has none), so nobody can fill the Pi's memory.
 _BODY_MAX = 8 * 1024 * 1024
-_UPLOADS = ((re.compile(r"^/api/3mf(/jobs)?$"), 150 * 1024 * 1024), (re.compile(r"^/api/backup/restore$"), 200 * 1024 * 1024),
+_UPLOADS = ((re.compile(r"^/api/(3mf(/jobs)?|archive/upload)$"), 150 * 1024 * 1024), (re.compile(r"^/api/backup/restore$"), 200 * 1024 * 1024),
             (re.compile(r"^/api/printer/[^/]+/image$"), 2 * 1024 * 1024))
 # content types a foreign web page can send without asking the browser first (CORS "simple" requests)
 _SIMPLE_TYPES = ("text/plain", "multipart/form-data", "application/x-www-form-urlencoded")
@@ -1811,8 +1811,8 @@ async def archive_upload(request: Request, name: str = ""):
     blob = await request.body()
     if not blob:
         raise logic.InventoryError("No file received")
-    if len(blob) > 1024 ** 3:
-        raise logic.InventoryError("The file is too large")
+    if len(blob) > 150 * 1024 * 1024:
+        raise logic.InventoryError("The file is too large (max. 150 MB)")
     return await _archive_blob(blob, name)
 
 

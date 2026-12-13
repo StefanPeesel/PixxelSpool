@@ -4572,3 +4572,21 @@ button.altchip:hover { border-color: var(--accent); }
 .halcode .actions { margin-top: 6px; }
 /* setup wizard, password step: its own intro says it, the tool's text and the passkey note would repeat it */
 #wizbody #authtool > p.sub, #wizbody #authbox > p.sub { display: none; }
+
+/* print queue without the advanced control: a quiet note with the guide and "Hide" */
+.qcard .qadv { margin: 2px 0 10px; }
+.qcard .qadv a { color: var(--accent); white-space: nowrap; }
+#pqueue[hidden] { display: none; }
+/* "Add to queue" (the print file card with the copies) and "Number of copies": the stepper centred */
+.qadddlg:not(.reprintdlg) h3 { text-align: center; }
+.qadddlg .qanote { text-align: center; }
+.qstep { display: grid; grid-template-columns: 52px 92px 52px; justify-content: center; align-items: center; gap: 14px; margin: 10px 0 0; }
+.qstep input { width: 92px; height: 64px; text-align: center; font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums;
+  border: 1px solid transparent; border-radius: 16px; background: transparent; color: var(--ink); padding: 0; }
+.qstep input:focus { border-color: var(--accent); background: var(--card); outline: none; }
+.qstep .qsbtn { width: 52px; height: 52px; border-radius: 99px; font-size: 26px; line-height: 1; padding: 0; display: grid; place-items: center; }
+.qstep .qsbtn[data-qstep="-1"] { grid-column: 1; }
+.qstep .qsbtn[data-qstep="1"] { grid-column: 3; }
+.qstep input { grid-column: 2; }
+.qstep .qsbtn[hidden] { display: grid; visibility: hidden; }
+.qsunit { text-align: center; margin: 2px 0 8px; }

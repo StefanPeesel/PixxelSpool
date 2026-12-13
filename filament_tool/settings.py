@@ -71,6 +71,7 @@ DEFAULTS = {
     "show_discontinued": False,   # catalog: also show colours Bambu Lab no longer sells
     "hms_quiet": False,       # #110: also show printer codes without a text that are only "common"/"info"
     "fit_warn": True,
+    "queue_hide": False,      # print queue hidden while the advanced control is off (it shows again with it)
     "show_reach": True,       # beta.19: "Lasts about …" for a color from the recent usage (spool card, shopping list)
     "color_order": "hue",     # colors within a line on the levels: "hue" (light to dark, around the wheel) or "number" (Bambu no.)
     "ams_frees": False,       # spools in the AMS give their storage slot free; back out of the AMS they get a slot proposed
@@ -656,7 +657,7 @@ def save(patch: dict) -> dict:
             cur["ams_view"] = patch["ams_view"]
         if patch.get("update_channel") in ("off", "beta", "alpha"):
             cur["update_channel"] = patch["update_channel"]
-        for k in ("show_ext", "lan_control", "ha_on", "update_check", "auto_security", "dry_on", "ams_hum_on", "min_notice", "room_notice", "log_detail", "show_discontinued", "hms_quiet", "fit_warn", "space_warn", "show_reach", "ams_frees", "ask_empty", "archive", "archive_backup"):
+        for k in ("show_ext", "lan_control", "ha_on", "update_check", "auto_security", "dry_on", "ams_hum_on", "min_notice", "room_notice", "log_detail", "show_discontinued", "hms_quiet", "fit_warn", "space_warn", "show_reach", "queue_hide", "ams_frees", "ask_empty", "archive", "archive_backup"):
             if k in patch:
                 cur[k] = bool(patch[k])
         if isinstance(patch.get("bulk"), dict):

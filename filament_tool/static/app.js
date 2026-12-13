@@ -1510,7 +1510,7 @@ $("#lanctl").onchange = async () => {
     <p>${advPathLines()}</p>
     <p class="liab">${esc(L("PixxelSpool then sends commands straight to your printer: temperatures, fans, axes, loading and unloading. Bambu does not officially support this. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}`,
     { html: true, cls: "lanask", title: L("Turn on advanced control?"), ok: L("Turn on") })) { $("#lanctl").checked = false; return; }
-  await saveSettings({ lan_control: on }); await loadPrinter(); drawHab();
+  await saveSettings({ lan_control: on }); await loadPrinter(); drawHab(); drawQueue();
 };
 // advanced control on: each printer with what it allows, read from its own status (nothing is sent)
 function drawLanPrinters() {
@@ -8441,7 +8441,8 @@ async function postFile(url, file) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.login) { showLogin(); return new Promise(() => {}); }
-  if (!res.ok) throw new Error(tr(data.error || data.detail || res.statusText));
+  // without an answer of PixxelSpool's (e.g. the upload broke off on the way): never an empty message
+  if (!res.ok) throw new Error(tr(data.error || data.detail || (res.status === 413 ? "File too large" : "") || res.statusText || L("Upload failed")));
   return data;
 }
 // Analyse a 3MF on the server: upload with progress, then the analysis runs as a job with progress.
@@ -10530,6 +10531,7 @@ async function printAgain(sha, pre = {}) {
 let queueData = null, queueDrag = null;
 async function loadQueue() {
   try { queueData = await api("api/queue"); } catch (e) { return; }
+  if (!vpData) vpData = await api("api/vprinter").catch(() => null);     // the refresh button is for files the virtual printer received
   queueData.at = Date.now(); drawQueue();
 }
 setInterval(() => { if (view === "print" && !document.hidden) loadQueue(); }, 60000);     // the times move on
@@ -10572,6 +10574,10 @@ function queueFilament(entries) {
 }
 function drawQueue() {
   const box = $("#pqueue"); if (!box) return;
+  // starting needs the advanced control: without it a quiet note, and the queue can be hidden (it comes back with it)
+  const adv = SET().lan_control === true;
+  box.hidden = !adv && SET().queue_hide === true;
+  if (box.hidden) return;
   const q = queueData || { entries: [], printers: [] }, es = q.entries, fil = queueFilament(es);
   const pname = (id) => q.printers.find((p) => p.id === id)?.name || "";
   const left = (e) => Math.max(0, e.copies - e.done);
@@ -10607,8 +10613,9 @@ function drawQueue() {
       </span></li>`;
   };
   setHtml(box, `<div class="qhead"><h3>${L("Print queue")}</h3>${es.length ? `<span class="sub">${esc([Lp(es.reduce((s, e) => s + left(e), 0), "{0} print", "{0} prints"), mins ? fmtMin(mins) : ""].filter(Boolean).join(" · "))}</span>` : ""}
-      <button type="button" class="small icon qrefresh" data-qrefresh title="${esc(L("Refresh"))}" aria-label="${esc(L("Refresh"))}">${RELOAD_SVG}</button>
+      ${vpData?.on ? `<button type="button" class="small icon qrefresh" data-qrefresh title="${esc(L("Refresh"))}" aria-label="${esc(L("Refresh"))}">${RELOAD_SVG}</button>` : ""}
       <label class="btn small filebtn">${L("Add print file")}<input type="file" id="qfile" accept=".3mf" multiple hidden></label></div>
+    ${adv ? "" : `<p class="sub qadv">${esc(L("Prints start from the queue only with the advanced control."))} <a href="#" data-advguide>${esc(L("How to turn it on"))}</a> · <a href="#" data-qhide>${esc(L("Hide"))}</a></p>`}
     ${es.length ? `${prs}<ol class="qlist">${es.map(row).join("")}</ol>` : `<p class="sub">${L("Drag sliced print files (.gcode.3mf) here, or add prints from the archive and the history. They are printed from the top; when a printer is free, PixxelSpool tells you what comes next. Nothing starts by itself.")}</p>`}`);
   box.querySelectorAll(".qthumb img").forEach((i) => (i.onerror = () => i.remove()));
 }
@@ -10624,6 +10631,11 @@ function drawQueue() {
     if (li && e.target.dataset.qa === "printer") qSave(api(`api/queue/${li.dataset.q}`, { method: "PATCH", body: { printer: e.target.value || null } }));
   };
   box.onclick = async (e) => {
+    if (e.target.closest("[data-qhide]")) {
+      e.preventDefault();
+      if (!await ask(L("The print queue shows up again by itself when you turn on the advanced control."), { title: L("Hide the print queue?"), ok: L("Hide") })) return;
+      await saveSettings({ queue_hide: true }); return drawQueue();
+    }
     const rb = e.target.closest("[data-qrefresh]");
     if (rb) {      // the queue may keep this button when it draws anew: take the spinning off it (and off a new one)
       if (rb.classList.contains("spin")) return;
@@ -10655,9 +10667,11 @@ function drawQueue() {
       if (v === "open") return printAgain(en.sha, { plate: en.plate, prefer: en.prefer, queue: id });
       if (v === "rm") return qSave(api(`api/queue/${id}`, { method: "DELETE" }), L("Removed from the queue"));
       if (v === "copies") {
-        const n = await ask(L("How many times should it be printed?"), { title: fileStem(en.name), input: { type: "number", inputmode: "numeric", value: String(en.copies) }, ok: L("Save") });
-        if (n == null || !(+n >= 1)) return;
-        return qSave(api(`api/queue/${id}`, { method: "PATCH", body: { copies: Math.min(99, Math.round(+n)) } }));
+        let n = null;
+        const ok = await ask(qtyStep(Math.max(1, Math.min(99, en.copies))), { block: true, title: fileStem(en.name), ok: L("Save"), cls: "qadddlg",
+          before: () => { n = qtyOf([...document.querySelectorAll(".qadddlg")].pop()); return true; } });
+        if (!ok || !n) return;
+        return qSave(api(`api/queue/${id}`, { method: "PATCH", body: { copies: n } }));
       }
     }
   };
@@ -10702,23 +10716,66 @@ async function qUpload(fs) {
 async function qSave(req, ok = "") {
   try { queueData = await req; queueData.at = Date.now(); drawQueue(); if (ok) toast(ok); } catch (e) { toast(tr(e.message)); loadQueue(); }
 }
+// how many copies: the number big in the middle (tap it to type), "+" on the right, "−" on the left from 2 on
+const qtyStep = (n) => `<div class="qstep"><button type="button" class="qsbtn" data-qstep="-1" aria-label="${esc(L("One less"))}"${n > 1 ? "" : " hidden"}>−</button>
+  <input type="text" data-qn="copies" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="${n}" aria-label="${esc(L("Copies"))}">
+  <button type="button" class="qsbtn" data-qstep="1" aria-label="${esc(L("One more"))}">+</button></div><p class="sub qsunit">${esc(L("Copies"))}</p>`;
+const qtyOf = (box) => Math.max(1, Math.min(99, Math.round(+box.querySelector('[data-qn="copies"]')?.value || 1)));
+function qtySync(box) {
+  const i = box.querySelector('[data-qn="copies"]'), n = qtyOf(box);
+  box.querySelector('[data-qstep="-1"]').hidden = n < 2;
+  box.querySelector('[data-qstep="1"]').disabled = n >= 99;
+  return i;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-qstep]"); if (!b) return;
+  const box = b.closest(".qstep"), i = box.querySelector("input");
+  i.value = String(Math.max(1, Math.min(99, qtyOf(box) + +b.dataset.qstep))); qtySync(box);
+});
+document.addEventListener("input", (e) => {
+  const i = e.target.closest?.('.qstep [data-qn="copies"]'); if (!i) return;
+  i.value = i.value.replace(/\D/g, "").slice(0, 2); if (i.value) qtySync(i.closest(".qstep"));
+});
+document.addEventListener("focusin", (e) => { if (e.target.closest?.('.qstep [data-qn="copies"]')) e.target.select(); });
+document.addEventListener("focusout", (e) => {
+  const i = e.target.closest?.('.qstep [data-qn="copies"]'); if (!i) return;
+  const box = i.closest(".qstep"); i.value = String(qtyOf(box)); qtySync(box);
+});
 // "Add to queue": plate, printer (or the next free fitting one) and how many copies
 async function queueAdd(meta, o = {}) {
   if (!queueData) await loadQueue();
   const plates = meta.plates || [], prs = (queueData?.printers || []).filter((p) => qFits(meta.model, p.model));
-  const pl = plates.some((x) => x.plate === o.plate) ? o.plate : plates[0]?.plate;
+  const st = { plate: plates.some((x) => x.plate === o.plate) ? o.plate : plates[0]?.plate };
+  const name = fileStem(meta.name), arc = (arcData?.files || []).find((x) => x.sha === meta.sha);
   let vals = null;
+  // as the print file card of the history: the picture (or 3D) big on the left, the info and the copies on the right
+  const pr = ask(`<div class="reprint">${shot3d(name, "")}<div class="rpinfo"><div data-qabody></div>${qtyStep(Math.max(1, Math.min(99, o.copies || 1)))}
+      <p class="sub dnote qanote">${L("Nothing starts by itself: when a printer is free, PixxelSpool tells you what comes next.")}</p></div></div>`,
+    { block: true, title: name, ok: L("Add to queue"), cls: "reprintdlg qadddlg",
+      before: () => { const d = [...document.querySelectorAll(".qadddlg")].pop();
+        vals = { plate: st.plate, printer: d.querySelector('[data-qn="printer"]')?.value || null, copies: qtyOf(d) }; return true; } });
+  const dlg = [...document.querySelectorAll(".qadddlg")].pop(), body = dlg.querySelector("[data-qabody]"), shot = dlg.querySelector(".pshot");
+  shot.insertAdjacentHTML("afterbegin", `<img data-shotimg alt="${esc(name)}">`);
+  { const im = shot.querySelector("[data-shotimg]"); im.onerror = () => { im.hidden = true; }; im.onload = () => { im.hidden = false; }; }
   const sel = (label, html) => `<div class="drow rpsel"><dt>${label}</dt><dd>${html}</dd></div>`;
-  const body = `<dl class="dlist">
-      ${plates.length > 1 ? sel(L("Plate"), `<select data-qn="plate">${plates.map((x) => `<option value="${x.plate}"${x.plate === pl ? " selected" : ""}>${esc(L("Plate {0}", x.plate))} · ${esc(gkg(x.grams))}${x.minutes ? " · " + esc(fmtMin(x.minutes)) : ""}</option>`).join("")}</select>`) : ""}
-      ${prs.length > 1 ? sel(L("Printer"), `<select data-qn="printer"><option value="">${esc(L("Next free printer"))}</option>${prs.map((p) => `<option value="${esc(p.id)}"${p.id === o.printer ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`) : ""}
-      ${sel(L("Copies"), `<input type="number" data-qn="copies" min="1" max="99" inputmode="numeric" value="${Math.max(1, Math.min(99, o.copies || 1))}">`)}
-    </dl>
-    ${!prs.length && (queueData?.printers || []).length ? `<p class="sub dnote warnc">${esc(L("None of your printers is the model this file was sliced for ({0}).", String(meta.model || "").replace(/^Bambu Lab /, "")))}</p>` : ""}
-    <p class="sub dnote">${L("Nothing starts by itself: when a printer is free, PixxelSpool tells you what comes next.")}</p>`;
-  const ok = await ask(body, { block: true, title: fileStem(meta.name), ok: L("Add to queue"), cls: "qadddlg",
-    before: () => { const d = [...document.querySelectorAll(".qadddlg")].pop(), v = (k) => d.querySelector(`[data-qn="${k}"]`)?.value;
-      vals = { plate: +(v("plate") || pl), printer: v("printer") || null, copies: Math.max(1, Math.min(99, Math.round(+v("copies") || 1))) }; return true; } });
+  const draw = () => {
+    const plate = plates.find((x) => x.plate === st.plate), printer = body.querySelector('[data-qn="printer"]')?.value ?? (o.printer || "");
+    shot.querySelector("[data-shotimg]").src = `api/archive/${meta.sha}/thumb?plate=${st.plate}&big=1`;
+    bind3d(shot, st, `api/archive/${meta.sha}/toolpath?plate=${st.plate}`);
+    body.innerHTML = `<p class="sub rpline">${esc([String(meta.model || "").replace(/^Bambu Lab /, ""), arc?.prints ? Lp(arc.prints, "printed once", "printed {0} times") : "", arc?.last ? dateShort(arc.last) : ""].filter(Boolean).join(" · "))}</p>
+      ${detTiles(detTile(L("Usage"), plate ? gkg(plate.grams) : "–", { foot: plate?.minutes ? esc(fmtMin(plate.minutes)) : "" }),
+        detTile(L("Costs"), arc?.cost != null ? money(arc.cost) : "–", { foot: arc?.cost != null ? esc(L("Last print")) : "" }))}
+      ${detList([
+        prs.length > 1 ? sel(L("Printer"), `<select data-qn="printer" aria-label="${esc(L("Printer"))}"><option value="">${esc(L("Next free printer"))}</option>${prs.map((p) => `<option value="${esc(p.id)}"${p.id === printer ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`)
+          : prs.length ? detRow(L("Printer"), esc(prs[0].name)) : "",
+        plates.length > 1 ? sel(L("Plate"), `<select data-qn="plate" aria-label="${esc(L("Plate"))}">${plates.map((x) => `<option value="${x.plate}"${x.plate === st.plate ? " selected" : ""}>${esc(L("Plate {0}", x.plate))} · ${esc(gkg(x.grams))}</option>`).join("")}</select>`) : "",
+      ])}
+      ${!prs.length && (queueData?.printers || []).length ? `<p class="sub dnote warnc">${esc(L("None of your printers is the model this file was sliced for ({0}).", String(meta.model || "").replace(/^Bambu Lab /, "")))}</p>` : ""}`;
+  };
+  body.onchange = (e) => { if (e.target.dataset.qn === "plate") { st.plate = +e.target.value; draw(); } };
+  draw();
+  const ok = await pr;
+  st.v3d?.dispose();
   if (!ok || !vals) return;
   await qSave(api("api/queue", { method: "POST", body: { sha: meta.sha, ...vals, prefer: o.prefer || {} } }), L("Added to the queue"));
 }
