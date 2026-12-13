@@ -39,7 +39,9 @@ _BAD, _BIG = "bad packet length", "file too large"      # log only
 # model code the slicer knows (its printers/<code>.json) -> serial prefix of that model (bambu.MODELS)
 MODELS = {"N2S": ("A1", "039"), "N1": ("A1 mini", "030"), "C11": ("P1P", "01S"), "C12": ("P1S", "01P"), "N7": ("P2S", "22E"),
           "BL-P001": ("X1 Carbon", "00M"), "BL-P002": ("X1", "00W"), "C13": ("X1E", "03W"), "O1D": ("H2D", "094"),
-          "O1C": ("H2C", "31B"), "O1S": ("H2S", "093"), "O1E": ("H2D Pro", "239")}
+          "O1C2": ("H2C", "31B"), "O1S": ("H2S", "093"), "O1E": ("H2D Pro", "239"), "N10": ("H3C", "32X"),
+          "N11": ("P3C", "331"), "N6": ("X2D", "20P"), "N9": ("A2L", "26A")}
+RENAMED = {"O1C": "O1C2"}     # the code the slicer's printer profile has now (with the older one it warns of another printer type)
 
 # the name in the slicer's device list, in the language of PixxelSpool (one typed in the options wins)
 NAMES = {"de": "PS: Warteschlange", "en": "PS: Queue", "es": "PS: Cola", "fr": "PS: File d'attente", "nl": "PS: Wachtrij"}
@@ -124,6 +126,10 @@ def save(payload: dict) -> dict:
         c["on"] = bool(payload["on"])
     if payload.get("model") in MODELS:
         c["model"] = payload["model"]
+    c["model"] = RENAMED.get(c.get("model"), c.get("model"))
+    for old, new in RENAMED.items():         # the same serial (already added in the slicer) under the new code
+        if old in (c.get("serials") or {}) and new not in c["serials"]:
+            c["serials"][new] = c["serials"].pop(old)
     if isinstance(payload.get("name"), str):
         n = payload["name"].strip()[:32]
         c["name"] = "" if not n or n in OLD_NAMES else n         # empty: follow the language
