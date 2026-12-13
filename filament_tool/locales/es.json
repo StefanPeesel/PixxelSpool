@@ -2991,7 +2991,7 @@
  "no start code": "sin código de inicio",
  "no token saved yet": "aún no hay token guardado",
  "none": "ninguno",
- "none of your printers has this nozzle on right now.": "ninguna de tus impresoras tiene esta boquilla montada ahora.",
+ "none of your printers has this nozzle, neither on it nor in its hotend rack.": "ninguna de tus impresoras tiene esta boquilla, ni montada ni en su almacén de hotends.",
  "not available": "no disponible",
  "not connected": "no conectado",
  "not detected yet": "aún no detectado",

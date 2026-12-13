@@ -1849,7 +1849,7 @@ def _queue_printers() -> list:
         cfg, t = bambu.get(pid) or {}, _printers.get(pid)
         snap = t.snapshot() if t else {}
         jb = bambu.job(snap) if t else {}
-        noz = [n["diameter"] for n in (bambu.slot_nozzles(snap).get("*") or []) if n.get("diameter")] if t else []
+        noz = bambu.nozzle_sizes(snap) if t else []      # mounted, and on the H2C also those in its hotend rack
         out.append({"id": pid, "name": bambu.name_of(pid), "model": bambu.model_name(cfg.get("serial") or ""), "nozzles": noz,
                     "online": bool(t and t.state.get("status") == "connected"), "state": jb.get("state") or "",
                     "left_min": jb.get("remaining_min") or 0, "job": jb.get("name") or ""})

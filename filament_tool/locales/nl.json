@@ -2991,7 +2991,7 @@
  "no start code": "geen startcode",
  "no token saved yet": "nog geen token opgeslagen",
  "none": "geen",
- "none of your printers has this nozzle on right now.": "geen van je printers heeft deze nozzle nu gemonteerd.",
+ "none of your printers has this nozzle, neither on it nor in its hotend rack.": "geen van je printers heeft deze nozzle, niet gemonteerd en niet in het hotend-magazijn.",
  "not available": "niet beschikbaar",
  "not connected": "niet verbonden",
  "not detected yet": "nog niet gedetecteerd",

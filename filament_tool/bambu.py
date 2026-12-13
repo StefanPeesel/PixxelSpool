@@ -797,6 +797,17 @@ def slot_nozzles(state: dict) -> dict:
     return out
 
 
+def nozzle_sizes(state: dict) -> list:
+    """Every nozzle diameter the printer can print with: the mounted ones and, on the H2C, the hotends in its rack (it
+    changes them by itself during a print). For the print queue: a file sliced for a 0.2 mm nozzle fits when one lies
+    in the rack."""
+    p = state.get("print") or {}
+    info = (((p.get("device") or {}).get("nozzle") or {}).get("info")) or []
+    out = {_f(n.get("diameter")) for n in info if isinstance(n, dict)}
+    out |= {n.get("diameter") for n in slot_nozzles(state).get("*") or []}
+    return sorted(d for d in out if d)
+
+
 def track_switch(p: dict):
     """#112: Filament Track Switch (H2 series), None without one. device.fila_switch: "in" = the slot in each of its
     two inputs ((unit << 8) + slot, -1 = empty), "out" = the extruder each input leads to (0 right, 1 left, 14 = none).
