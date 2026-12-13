@@ -9029,13 +9029,14 @@ async function loadPrinter() {
   if (overview) { drawAms(); drawJob(); }   // external spools move between AMS card and printer card; the job card needs the print state
   newModelNote();
 }
-// printer models just out and not tried with PixxelSpool yet: say so once per model (with a way to write to us)
-const NEW_MODELS = ["H3C", "P3C"];
+// printer models just out and not tried with PixxelSpool yet: say so once per model (with a way to write to us), only
+// until the date given (by then they should work)
+const NEW_MODELS = { H3C: "2027-06-13", P3C: "2027-06-13" };
 let newModelAsking = false;
 async function newModelNote() {
   if (newModelAsking || !overview || document.getElementById("wizard")) return;
   const seen = SET().new_models_seen || [];
-  const m = [...new Set((printerData?.printers || []).map((p) => p.model))].find((x) => NEW_MODELS.includes(x) && !seen.includes(x));
+  const m = [...new Set((printerData?.printers || []).map((p) => p.model))].find((x) => NEW_MODELS[x] && new Date() < new Date(NEW_MODELS[x] + "T00:00:00") && !seen.includes(x));
   if (!m) return;
   newModelAsking = true;
   try {
