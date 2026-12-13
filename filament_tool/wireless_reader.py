@@ -93,7 +93,7 @@ def _clean_name(name: str, fallback: str) -> str:
 def new_code() -> dict:
     """A fresh 6-digit pairing code; an older one stops working."""
     with _lock:
-        _code.update(code=f"{secrets.randbelow(1_000_000):06d}", until=time.time() + CODE_SECONDS, fails=0)
+        _code.update(code=f"{secrets.randbelow(1_000_000):06d}", until=time.time() + CODE_SECONDS, fails=0, burned=0)
         return {"code": _code["code"], "expires_in": CODE_SECONDS}
 
 
@@ -112,23 +112,30 @@ def pair(code: str, name: str = "", fw: str = "", hw: str = "") -> dict:
     with _lock:
         if not code_active():
             raise PairError("No pairing code active. Start pairing in PixxelSpool first.")
+        wrong = burned = False
         if not hmac.compare_digest(code, _code["code"]):
+            wrong = True
             _code["fails"] += 1
             if _code["fails"] >= CODE_TRIES:
-                _code.update(code="", until=0.0, fails=0)
-            raise PairError("Wrong pairing code")
-        data = _load()
-        if len(data["readers"]) >= MAX_READERS:
-            raise PairError("Too many wireless readers")
-        rid = secrets.token_hex(4)
-        token = secrets.token_urlsafe(32)
-        n = len(data["readers"]) + 1
-        entry = {"id": rid, "name": _clean_name(name, f"Wireless reader {n}"), "token": _hash(token),
-                 "fw": str(fw or "")[:20], "hw": str(hw or "")[:60], "paired": int(time.time())}
-        data["readers"].append(entry)
-        _save(data)
-        _code.update(code="", until=0.0, fails=0)
-        _live[rid] = {"last_seen": time.time(), "fw": entry["fw"]}
+                _code.update(code="", until=0.0, fails=0, burned=time.time())
+                burned = True
+        else:
+            data = _load()
+            if len(data["readers"]) >= MAX_READERS:
+                raise PairError("Too many wireless readers")
+            rid = secrets.token_hex(4)
+            token = secrets.token_urlsafe(32)
+            n = len(data["readers"]) + 1
+            entry = {"id": rid, "name": _clean_name(name, f"Wireless reader {n}"), "token": _hash(token),
+                     "fw": str(fw or "")[:20], "hw": str(hw or "")[:60], "paired": int(time.time())}
+            data["readers"].append(entry)
+            _save(data)
+            _code.update(code="", until=0.0, fails=0)
+            _live[rid] = {"last_seen": time.time(), "fw": entry["fw"]}
+    if burned:      # SIC-5: the options page shows at once that this code is gone (and says why)
+        _on_change()
+    if wrong:
+        raise PairError("Wrong pairing code")
     log.info("Wireless reader paired: %s (%s)", entry["name"], entry["hw"])
     _on_change()
     return {"id": rid, "token": token, "name": entry["name"]}
@@ -399,6 +406,8 @@ def listing() -> dict:
                     "update_since": int(st.get("ota_sent") or st.get("ota_at") or 0) or None,
                     "update_result": st["ota_result"][0] if st.get("ota_result") and time.time() - st["ota_result"][1] < OTA_RESULT_SECONDS else None})
     return {"readers": out, "code_active": code_active(), "code_left": max(0, int(_code["until"] - time.time())) if code_active() else 0,
+            # SIC-5: the last code was dropped after too many wrong tries (and no new one was made since)
+            "code_burned": not code_active() and time.time() - _code.get("burned", 0) < CODE_SECONDS,
             "sleep_choices": list(SLEEP_CHOICES), "fw_latest": FW_LATEST}
 
 

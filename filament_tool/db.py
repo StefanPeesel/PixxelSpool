@@ -18,11 +18,15 @@ DB_PATH = DATA_DIR / DB_NAME
 # "Reset PixxelSpool" (Options › System): the request only leaves this marker and restarts. On the next start, before
 # anything opens the files, the data files are deleted (the user confirmed it and was advised to download a backup
 # first), so PixxelSpool starts like a new installation with the setup assistant. The folder of automatic backups
-# and the logs stay.
+# and the logs stay (the dialog says so, OPT-5).
 RESET_MARKER = DATA_DIR / "factory-reset.pending"
 RESET_FILES = ("inventory.db", "inventory.db-wal", "inventory.db-shm", "settings.json", "bambu.json",
-               "homeassistant.json", "auth.json", "push.json", "offsite.json", "wireless_readers.json", "job_names.json",
-               "settings.json.tmp", "settings.damaged.json", "batch.json")
+               "homeassistant.json", "auth.json", "push.json", "offsite.json", "wireless_readers.json", "job_names.json", "job_done.json",
+               "settings.json.tmp", "settings.damaged.json", "batch.json",
+               # COD-1/OPT-1: a running stock check, the bulk inventory's undo list and their unfinished writes
+               "audit.json", "audit.tmp", "batch-undo.json", "batch.tmp")
+# COD-1: the print archive (print files) and the plate pictures of prints (a new database gives out ids 1, 2, … again)
+RESET_DIRS = ("archive", "archive-backup", "thumbs")
 
 
 def _factory_reset() -> None:
@@ -34,6 +38,10 @@ def _factory_reset() -> None:
                 (DATA_DIR / name).unlink()
         for img in (DATA_DIR / "printer-images").glob("*.img"):     # #169: own printer pictures
             img.unlink()
+        import shutil
+        for name in RESET_DIRS:
+            if (DATA_DIR / name).is_dir():
+                shutil.rmtree(DATA_DIR / name)
         RESET_MARKER.unlink()
         logging.getLogger("db").info("PixxelSpool reset: data files deleted")
     except OSError as e:
@@ -257,7 +265,7 @@ CREATE TABLE IF NOT EXISTS notices (
     hidden INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS prints (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     task TEXT NOT NULL UNIQUE,
     name TEXT,
@@ -353,7 +361,7 @@ def prune_backups(keep_days: int) -> int:
     limit, n = datetime.now() - timedelta(days=max(1, keep_days)), 0
     for ts, p in _event_backups(folder)[KEEP_EVENT_MIN:]:
         if ts < limit:
-            for f in (p, p.with_name(p.stem + "-settings.json")):
+            for f in (p, p.with_name(p.stem + "-settings.json"), p.with_name(p.stem + "-files.zip")):
                 try:
                     f.unlink()
                     n += f.suffix == ".db"
@@ -780,6 +788,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "archive" not in pcols:          # its print file in the print archive (archive.py: SHA-256) and the plate printed
         conn.execute("ALTER TABLE prints ADD COLUMN archive TEXT")
         conn.execute("ALTER TABLE prints ADD COLUMN plate INTEGER")
+    _prints_autoincrement(conn)
     # spools scanned before: received = day of the first scan
     conn.execute("UPDATE spools SET received_at = date(updated_at) "
                  "WHERE tray_uid IS NOT NULL AND received_at IS NULL")
@@ -799,6 +808,34 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE TRIGGER IF NOT EXISTS ams_unbound AFTER UPDATE OF ams_slot ON spools "
                  "WHEN NEW.ams_slot IS NULL AND NEW.ams_bound = 1 "
                  "BEGIN UPDATE spools SET ams_bound = 0, ams_prev = NULL WHERE id = NEW.id; END")
+
+
+def _prints_autoincrement(conn: sqlite3.Connection) -> None:
+    """Prints get ids that are never given out again (AUTOINCREMENT): a new print must not take the id of a removed
+    one, or it shows that print's picture and "Undo" of the removed one fails or the trash loses it (COD-2/STA-1).
+    Older databases: the table is copied once into one with AUTOINCREMENT, the counter starts above every id used."""
+    sql = (conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'prints'").fetchone() or [""])[0]
+    if not sql or "AUTOINCREMENT" in sql.upper():
+        return
+    new = re.sub(r"\bid\s+INTEGER\s+PRIMARY\s+KEY\b", "id INTEGER PRIMARY KEY AUTOINCREMENT", sql, count=1, flags=re.I)
+    new = re.sub(r"^CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?\"?prints\"?", "CREATE TABLE prints_new", new, count=1, flags=re.I)
+    if "AUTOINCREMENT" not in new or "prints_new" not in new:
+        return
+    top = max(conn.execute("SELECT COALESCE(MAX(id), 0) FROM prints").fetchone()[0],
+              conn.execute("SELECT COALESCE(MAX(id), 0) FROM prints_trash").fetchone()[0])
+    try:        # pictures of removed prints whose trash entry is gone already (thumbs/p-<id>.png)
+        top = max([top] + [int(m.group(1)) for f in (DATA_DIR / "thumbs").glob("p-*.png")
+                            if (m := re.match(r"p-(\d+)", f.name))])
+    except OSError:
+        pass
+    conn.execute("DROP TABLE IF EXISTS prints_new")
+    conn.execute(new)
+    conn.execute("INSERT INTO prints_new SELECT * FROM prints")
+    conn.execute("DROP TABLE prints")
+    conn.execute("ALTER TABLE prints_new RENAME TO prints")
+    conn.execute("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'prints'", (top,))
+    if not conn.execute("SELECT 1 FROM sqlite_sequence WHERE name = 'prints'").fetchone():
+        conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('prints', ?)", (top,))
 
 
 def sync_catalog(conn: sqlite3.Connection, path: Path) -> int:

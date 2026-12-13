@@ -6,6 +6,7 @@ Colors are rows in `products` without a Bambu number.
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from typing import Optional
@@ -200,6 +201,20 @@ def currency_changed(conn: sqlite3.Connection, old: str, new: str) -> int:
     euro = lambda c: str(c or "€").strip() in ("€", "EUR")
     n = 0
     if euro(old) and not euro(new):
+        # STA-6: print costs worked out from a line price (spools without a price of their own) were euros: they are
+        # worked out again with the prices left (stats.fill_costs), else they stay unknown
+        for r in conn.execute("SELECT id, detail FROM prints WHERE detail LIKE '%spool_id%'").fetchall():
+            try:
+                detail = json.loads(r["detail"] or "[]")
+            except ValueError:
+                continue
+            hit = False
+            for d in detail if isinstance(detail, list) else []:
+                if isinstance(d, dict) and d.get("spool_id") and d.get("cost") is not None and conn.execute(
+                        "SELECT 1 FROM spools WHERE id = ? AND price IS NULL", (d["spool_id"],)).fetchone():
+                    d["cost"], hit = None, True
+            if hit:
+                conn.execute("UPDATE prints SET cost = NULL, detail = ? WHERE id = ?", (json.dumps(detail), r["id"]))
         for name, price in SHOP_PRICES.items():
             n += conn.execute("UPDATE lines SET price = NULL WHERE name = ? AND brand IS NULL AND price = ?",
                               (name, price)).rowcount

@@ -32,12 +32,15 @@ PATH = db.DATA_DIR / "auth.json"
 COOKIE = "pixxelspool_auth"
 DAYS = 30                     # "stay signed in": this long per device
 _lock = threading.Lock()
-_fails: list = []             # times of recent failed attempts (slows down guessing)
-_locked_until = 0.0           # no attempt is checked before this time
-FREE_TRIES = 5                # wrong attempts within WINDOW before the lock starts
+_fails: dict = {}             # client -> times of its recent failed attempts (slows down guessing)
+_locked_until: dict = {}      # client -> no attempt of this client is checked before this time
+_all_fails: list = []         # times of recent failed attempts of all clients together
+FREE_TRIES = 5                # wrong attempts of one client within WINDOW before its lock starts
 WINDOW = 900                  # seconds
 LOCK_FIRST = 30               # first lock in seconds, doubles with every further wrong attempt
 LOCK_MAX = 900
+GLOBAL_TRIES = 50             # wrong attempts of all clients within WINDOW: beyond that, clients that failed slow down
+GLOBAL_WAIT = 60              # ... to one attempt per this many seconds (a client without a wrong attempt is not held up)
 
 
 class Locked(ValueError):
@@ -86,12 +89,18 @@ def _new_code() -> str:
     return "-".join(raw[i:i + 4] for i in range(0, 16, 4))
 
 
-def _throttle() -> None:
-    """Brute-force protection for password and recovery code (all devices together): after 5 wrong attempts within
-    15 minutes no attempt is checked for 30 seconds, after each further wrong one twice as long (at most 15 minutes).
+def _throttle(client: str = "") -> None:
+    """Brute-force protection for password and recovery code, per client (device address; Home Assistant user in the
+    sidebar): after 5 wrong attempts within 15 minutes no attempt of that client is checked for 30 seconds, after each
+    further wrong one twice as long (at most 15 minutes). Wrong attempts of another device never lock out the owner
+    (SIC-4). Many wrong attempts from many addresses (50 in 15 minutes) slow down every client that failed, too.
     A device that is signed in stays signed in; the reset on the device itself always works."""
+    now = time.time()
     with _lock:
-        wait = _locked_until - time.time()
+        wait = _locked_until.get(client, 0.0) - now
+        own = _fails.get(client) or []
+        if wait <= 0 and own and len([t for t in _all_fails if now - t < WINDOW]) >= GLOBAL_TRIES:
+            wait = own[-1] + GLOBAL_WAIT - now
     if wait > 0:
         raise Locked(f"Too many wrong attempts. Please try again in {_wait_text(wait)}.")
 
@@ -101,36 +110,78 @@ def _wait_text(seconds: float) -> str:
     return f"{s} s" if s < 90 else f"{(s + 59) // 60} min"
 
 
-def _fail() -> None:
-    global _locked_until
+def _fail(client: str = "") -> None:
     now = time.time()
     with _lock:
-        _fails[:] = [t for t in _fails if now - t < WINDOW] + [now]
-        over = len(_fails) - FREE_TRIES
+        if len(_fails) > 1000:            # many addresses: forget those without a recent wrong attempt
+            for k in [k for k, v in _fails.items() if not v or now - v[-1] >= WINDOW]:
+                _fails.pop(k, None)
+                _locked_until.pop(k, None)
+        mine = _fails[client] = [t for t in _fails.get(client, []) if now - t < WINDOW] + [now]
+        _all_fails[:] = [t for t in _all_fails if now - t < WINDOW][-999:] + [now]
+        over = len(mine) - FREE_TRIES
         if over >= 0:
-            _locked_until = now + min(LOCK_MAX, LOCK_FIRST * 2 ** over)
+            _locked_until[client] = now + min(LOCK_MAX, LOCK_FIRST * 2 ** over)
+
+
+def _forget_fails(client: str = "") -> None:
+    with _lock:
+        _fails.pop(client, None)
+        _locked_until.pop(client, None)
 
 
 _attempt = threading.Lock()   # one guess at a time: parallel requests must not slip past the lock together
 
 
-def check_password(password: str) -> bool:
+def check_password(password: str, client: str = "") -> bool:
     with _attempt:
-        _throttle()
+        _throttle(client)
         ok = _check(password or "", _load().get("password") or {})
         if not ok:
-            _fail()
+            _fail(client)
         else:
-            with _lock:
-                _fails.clear()
+            _forget_fails(client)
         return ok
 
 
 # ------------------------------------------------------------------ login cookie
-def token(days: int = DAYS) -> str:
-    exp = int(time.time()) + days * 86400
-    sig = hmac.new(bytes.fromhex(_load()["secret"]), str(exp).encode(), hashlib.sha256).hexdigest()
-    return f"{exp}.{sig}"
+MAX_SESSIONS = 100   # signed-in browsers remembered in auth.json (the oldest drop out beyond that)
+
+
+def _sig(secret: str, msg: str) -> str:
+    return hmac.new(bytes.fromhex(secret), msg.encode(), hashlib.sha256).hexdigest()
+
+
+def token(days: int = DAYS, exp: int = 0) -> str:
+    """SIC-2: a login cookie is exp.session-id.HMAC; the session id is kept in auth.json, so signing out ends it on
+    the server, too (a copied cookie stops working)."""
+    exp = int(exp or time.time() + days * 86400)
+    sid = secrets.token_hex(12)
+    now = time.time()
+    with _lock:
+        data = _load()
+        ses = {k: v for k, v in (data.get("sessions") or {}).items() if v > now}
+        ses[sid] = exp
+        if len(ses) > MAX_SESSIONS:
+            ses = dict(sorted(ses.items(), key=lambda kv: kv[1])[-MAX_SESSIONS:])
+        data["sessions"] = ses
+        _save(data)
+    return f"{exp}.{sid}.{_sig(data['secret'], f'{exp}.{sid}')}"
+
+
+def _parse(tok: str, data: dict):
+    """(exp, session id or None for an old cookie from before sessions) of a correctly signed, unexpired token."""
+    parts = str(tok or "").split(".")
+    if len(parts) == 3:
+        exp, sid, sig = parts
+        msg = f"{exp}.{sid}"
+    elif len(parts) == 2:
+        (exp, sig), sid, msg = parts, None, parts[0]
+    else:
+        return None
+    if int(exp) > time.time() and hmac.compare_digest(sig, _sig(data["secret"], msg)):
+        return int(exp), sid
+    return None
 
 
 def valid(tok: str) -> bool:
@@ -138,11 +189,44 @@ def valid(tok: str) -> bool:
     if not data.get("password"):
         return True                       # no password set: everything is open, as before
     try:
-        exp, sig = str(tok or "").split(".", 1)
-        good = hmac.new(bytes.fromhex(data["secret"]), exp.encode(), hashlib.sha256).hexdigest()
-        return int(exp) > time.time() and hmac.compare_digest(sig, good)
-    except (ValueError, KeyError):
+        got = _parse(tok, data)
+    except (ValueError, KeyError, TypeError):
         return False
+    if not got:
+        return False
+    if got[1] is None:                    # cookie from before sessions: valid until it expires or one is signed out
+        return not data.get("legacy_off")
+    return got[1] in (data.get("sessions") or {})
+
+
+def old_cookie(tok: str):
+    """Expiry of a valid cookie from before sessions (to swap it for a new one), else None."""
+    data = _load()
+    try:
+        got = _parse(tok, data) if data.get("password") and not data.get("legacy_off") else None
+    except (ValueError, KeyError, TypeError):
+        return None
+    return got[0] if got and got[1] is None else None
+
+
+def end_session(tok: str) -> None:
+    """Sign-out: the cookie's session is removed on the server. Old cookies from before sessions cannot be told
+    apart, so signing out one of them ends all of them (those devices sign in once more)."""
+    with _lock:
+        data = _load()
+        if not data.get("password"):
+            return
+        try:
+            got = _parse(tok, data)
+        except (ValueError, KeyError, TypeError):
+            return
+        if not got:
+            return
+        if got[1] is None:
+            data["legacy_off"] = True
+        else:
+            (data.get("sessions") or {}).pop(got[1], None)
+        _save(data)
 
 
 # ------------------------------------------------------------------ changes
@@ -183,13 +267,14 @@ def new_recovery_code() -> str:
     return code
 
 
-def recover(code: str, password: str) -> str:
+def recover(code: str, password: str, client: str = "") -> str:
     """Forgotten password: the recovery code allows a new password (and gives a new code)."""
     with _attempt:
-        _throttle()
+        _throttle(client)
         if not _check(_norm_code(code), _load().get("recovery") or {}):
-            _fail()
+            _fail(client)
             raise ValueError("The recovery code is not correct")
+        _forget_fails(client)
     return set_password(password)
 
 
@@ -369,7 +454,7 @@ def passkey_login_options(rp_id: str) -> dict:
     return {"ticket": _ticket("auth", opts.challenge, rp_id), "options": json.loads(options_to_json(opts))}
 
 
-def passkey_login(rp_id: str, host: str, ticket: str, credential: dict) -> bool:
+def passkey_login(rp_id: str, host: str, ticket: str, credential: dict, client: str = "") -> bool:
     from webauthn import verify_authentication_response
     challenge = _take(ticket, "auth", rp_id)
     cred_id = str((credential or {}).get("rawId") or (credential or {}).get("id") or "")
@@ -387,8 +472,7 @@ def passkey_login(rp_id: str, host: str, ticket: str, credential: dict) -> bool:
         conn.execute("UPDATE passkeys SET sign_count = ?, last_used = datetime('now', 'localtime') WHERE id = ?",
                      (v.new_sign_count, row["id"]))
         conn.commit()
-        with _lock:
-            _fails.clear()
+        _forget_fails(client)
         return True
     finally:
         conn.close()

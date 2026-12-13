@@ -376,7 +376,7 @@ def analyze(blob: bytes, progress=None) -> dict:
             if v > 0:
                 fil[k]["assigned"] = True     # tiny parts (a thin logo inlay) round to 0 g but are still printed
             total_vol += v
-            parts_out.append({"name": obj_name.get(oid, f"Objekt {oid}"), "filament": k + 1,
+            parts_out.append({"name": obj_name.get(oid) or "", "oid": oid, "filament": k + 1,     # no name: the browser says "Object {oid}" (ARC-12)
                               "volume_cm3": round(v / 1000, 1 if v >= 1000 else 3), "est_g": round(g, 1 if g >= 1 else 3),
                               "painted": bool(painted),
                               "paint_filaments": sorted({(k if pst == 0 else max(1, min(pst, len(fil))) - 1) + 1 for pst in painted})})

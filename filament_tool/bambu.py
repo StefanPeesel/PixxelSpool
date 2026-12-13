@@ -10,6 +10,7 @@ is merged into one full state (lists of objects are merged by their "id").
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import logging
 import os
@@ -345,6 +346,7 @@ def _ext_name(tid, i: int = 0) -> str:
 
 
 HT_BASE = 128   # AMS HT units report ids 128-135, one slot each; tray_now and the print mapping use that id
+_SEQ = itertools.count(int(time.time()) % 100000 * 1000)    # sequence_id of our commands (COD-5)
 
 
 def _gid(uid: int, tid: int) -> int:
@@ -451,6 +453,13 @@ def _present(ams: dict, gid: int) -> bool:
         return True
 
 
+def _bit(mask, gid: int) -> bool:
+    try:
+        return bool(int(str(mask), 16) >> gid & 1) if mask not in (None, "") else False
+    except ValueError:
+        return False
+
+
 def ha_trays(state: dict, model: str = "") -> list:
     """Slots in the same shape as homeassistant.fetch_trays, so stock sync and display stay the same."""
     p = state.get("print") or {}
@@ -499,6 +508,8 @@ def ha_trays(state: dict, model: str = "") -> list:
             # the AMS reports a spool here (bit mask), but no material is set for it (no Bambu tag, not set on the
             # printer): occupied, not empty. Without the bit mask nothing is known about it.
             d["occupied"] = present if ams.get("tray_exist_bits") not in (None, "") and gid < HT_BASE else None
+            # DRU-3: the AMS is still reading this slot's tag: not yet known whether it is a Bambu spool
+            d["reading"] = present and gid < HT_BASE and _bit(ams.get("tray_reading_bits"), gid)
             if d["occupied"] and d["type"] == "Empty" and not d["tray_uuid"]:
                 d.update(type="", label="", state="")
             out.append(d)
@@ -889,12 +900,15 @@ def guess_slots(fils: list, loaded: list, used: set) -> dict:
 
 def plate_pngs(z, plate) -> tuple:
     """The plate picture of a print file (big, small): what the slicer shows of the plate; (None, None) if there is none."""
+    import zipfile
+    import zlib
+
     def png(n: str) -> Optional[bytes]:
         try:
             if z.getinfo(n).file_size > 3 * 1024 * 1024:
                 return None
             b = z.read(n)
-        except (KeyError, OSError, ValueError, RuntimeError):
+        except (KeyError, OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile, zlib.error):    # ARC-9: damaged file
             return None
         return b if b.startswith(b"\x89PNG") else None
     n = int(plate or 1)
@@ -1226,7 +1240,7 @@ class BambuThread(threading.Thread):
         self._serial = ""
         self._bits = None        # AMS presence/reading bits of the last report
         self._soon: list = []    # times at which to ask for the full state again (after a spool change)
-        self._reply = None       # the printer's last answer to a command of ours: (sequence_id, result, reason)
+        self._replies: dict = {}  # COD-5: the printer's answers to commands of ours: sequence_id -> (result, reason)
 
     def command(self, payload: dict) -> None:
         """Send a command to the printer (only while connected)."""
@@ -1263,7 +1277,15 @@ class BambuThread(threading.Thread):
         np = self._np(p)
         cmd = lambda **kw: self.request({"print": kw})
         gcode = lambda g: self.request({"print": {"command": "gcode_line", "param": g}})
-        num = lambda k: int(float(a.get(k)))
+        def num(k):     # DRU-7: a number, else "Invalid request" (not Python's own error text)
+            try:
+                v = float(a.get(k))
+                if v != v or v in (float("inf"), float("-inf")):
+                    raise ValueError
+                return int(v)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("Invalid request")
+        ext_ids = {int(_f(x.get("id"), -1)) for x in ((dev.get("extruder") or {}).get("info")) or []}
         if action in ("pause", "resume", "stop"):
             return cmd(command=action, param="")
         if action == "speed":
@@ -1279,6 +1301,8 @@ class BambuThread(threading.Thread):
             if part == "chamber":
                 return cmd(command="set_ctt", ctt_val=v)
             if len(((dev.get("extruder") or {}).get("info")) or []) > 1:
+                if num("nozzle") not in ext_ids:        # COD-4: only extruders the printer reports
+                    raise ValueError("Invalid request")
                 return cmd(command="set_nozzle_temp", extruder_index=num("nozzle"), target_temp=v)
             return gcode(f"M104 S{v}\n")
         if action == "fan":
@@ -1290,10 +1314,16 @@ class BambuThread(threading.Thread):
                 return cmd(command="set_fan", fan_index=f, speed=v)
             return gcode(f"M106 P{f} S{int(v * 2.55)} \n")
         if action == "airduct":
+            duct = dev.get("airduct")
+            modes = (duct.get("modeList") or []) if isinstance(duct, dict) else []
+            if num("mode") not in {m.get("modeId") for m in modes if isinstance(m, dict)}:
+                raise ValueError("Invalid request")     # COD-4: only the modes the printer offers
             return cmd(command="set_airduct", modeId=num("mode"), submode=-1)
         if action == "extrude":
-            v, n = num("value"), int(float(a.get("nozzle") or 0))
+            v, n = num("value"), (num("nozzle") if a.get("nozzle") is not None else 0)
             ext = ((dev.get("extruder") or {}).get("info")) or []
+            if ext and n not in ext_ids or not ext and n != 0:
+                raise ValueError("Invalid request")
             e = next((x for x in ext if int(x.get("id", 0)) == n), None)
             cur = _temp(e.get("temp"))[0] if e else _f(p.get("nozzle_temper"), 0)
             if v not in (-10, 10):
@@ -1303,6 +1333,9 @@ class BambuThread(threading.Thread):
             return cmd(command="set_extrusion_length", extruder_index=n, length=v) if np else self.move_axis("E", v)
         if action in ("load", "unload", "slot_info"):
             gid = num("gid")
+            # DRU-7: AMS slots 0-15, AMS HT 128-135, the external holders (254/255) only for the slot's filament
+            if not (0 <= gid < 16 or HT_BASE <= gid <= HT_BASE + 7 or gid in (254, 255) and action == "slot_info"):
+                raise ValueError("Only AMS slots")
             uid, tid = (gid, 0) if gid >= HT_BASE or gid >= 254 else (gid // 4, gid % 4)
             tray = next((t for u in _units(p.get("ams") or {}) if int(_f(u.get("id"), -1)) == uid
                          for t in u.get("tray") or [] if int(_f(t.get("id"), -1)) == tid), {})
@@ -1317,6 +1350,8 @@ class BambuThread(threading.Thread):
                 # with a Filament Track Switch the printer needs the nozzle to feed (extruder 0 right, 1 left), as
                 # Bambu Studio asks for it; the temperature of what sits in the nozzle now (-1 unknown), as there
                 ext = a.get("extruder")
+                if ext is not None and (num("extruder") not in ext_ids):   # COD-4: an extruder the printer reports
+                    raise ValueError("Invalid request")
                 now = next((x for x in ((dev.get("extruder") or {}).get("info") or []) if ext is not None and int(x.get("id", -1)) == int(ext)), None)
                 s = int(_f((now or {}).get("snow"), 0xFFFF) or 0)
                 cur = next((t for u in _units(p.get("ams") or {}) if int(_f(u.get("id"), -1)) == s >> 8
@@ -1333,10 +1368,16 @@ class BambuThread(threading.Thread):
                 return cmd(command="ams_filament_drying", ams_id=uid, mode=0, filament="", temp=0, duration=0, humidity=0,
                            rotate_tray=False, cooling_temp=0, close_power_conflict=False)
             t, h = num("temp"), num("hours")
-            if not 35 <= t <= DRY_MAX[uid >= HT_BASE] or not 1 <= h <= 24:
+            if not 35 <= t <= DRY_MAX[uid >= HT_BASE]:
                 raise ValueError("Temperature out of range")
-            return cmd(command="ams_filament_drying", ams_id=uid, mode=1, filament=str(a.get("filament") or "PLA"), temp=t,
-                       duration=h, humidity=0, rotate_tray=False, cooling_temp=num("soft"), close_power_conflict=False)
+            if not 1 <= h <= 24:        # DRU-6: its own message
+                raise ValueError("Please enter 1 to 24 hours")
+            fil = str(a.get("filament") or "PLA")
+            if fil not in DRY_PRESETS:  # COD-4: only the materials of the presets; the softening point from there, too
+                raise ValueError("Invalid request")
+            return cmd(command="ams_filament_drying", ams_id=uid, mode=1, filament=fil, temp=t,
+                       duration=h, humidity=0, rotate_tray=False, cooling_temp=dry_preset(fil, uid >= HT_BASE)["soft"],
+                       close_power_conflict=False)
         raise ValueError("Invalid request")
 
     # moves are not answered: a refusal comes within a fraction of a second, so the button is free again after this
@@ -1368,15 +1409,15 @@ class BambuThread(threading.Thread):
         "locked"}. No answer within `wait` seconds counts as ok (not every command is answered). The ground for all
         advanced control (option "lan_control"): Bambu's authorization control refuses it unless the printer runs in
         LAN-only mode with developer mode ("failed" / "mqtt message verify failed"); that is kept in state["locked"]."""
-        seq = str(int(time.time() * 1000) % 1000000000)
+        seq = str(next(_SEQ) % 1000000000)        # COD-5: unique per command, also for two in the same millisecond
         body = next(iter(payload.values()))
         body["sequence_id"] = seq
-        self._reply = None
         self.command(payload)
         end = time.time() + wait
         while time.time() < end:
-            r = self._reply
-            if r and r[0] == seq:
+            r = self._replies.pop(seq, None)       # each command reads only its own answer
+            if r:
+                r = (seq,) + r
                 if not r[1].startswith("FAIL"):
                     self.state.pop("locked", None)
                     return {"ok": True, "reason": ""}
@@ -1428,7 +1469,7 @@ class BambuThread(threading.Thread):
                 continue
             if not cfg.get("on", True):
                 self.raw = {}
-                self.state = {"status": "off", "detail": "ausgeschaltet"}
+                self.state = {"status": "off", "detail": "switched off"}
                 self.on_change({"status": "off"})
                 self._reload.wait(3600)
                 continue
@@ -1468,8 +1509,10 @@ class BambuThread(threading.Thread):
                 merge(self.raw, data)
             pr = data.get("print") if isinstance(data, dict) else None
             if isinstance(pr, dict) and pr.get("result") and pr.get("command") not in (None, "push_status"):
-                self._reply = (str(pr.get("sequence_id", "")), str(pr.get("result")).upper(), str(pr.get("reason") or json.dumps(
+                self._replies[str(pr.get("sequence_id", ""))] = (str(pr.get("result")).upper(), str(pr.get("reason") or json.dumps(
                 {k: v for k, v in pr.items() if k not in ("command", "sequence_id", "result")})[:300]))
+                while len(self._replies) > 50:      # answers nobody waits for (other apps' commands, late ones)
+                    self._replies.pop(next(iter(self._replies)), None)
             if isinstance(data, dict) and isinstance(data.get("print"), dict) and data["print"].get("ams_mapping"):
                 self._map_at = time.time()
             self._changed()
@@ -1539,6 +1582,7 @@ class BambuThread(threading.Thread):
             self._wtry = (None, 0, 0.0)
             self._used = set()
             self.total_min, self._sure, self._again = None, False, False
+            self.archived = None        # COD-3: the file of the last print is not this one's (same name, not archived)
         self._was_active = active
         if jb["state"] == "running" and self._jstate in ("prepare", "slicing") and not self._sure:
             # a file of the same name from an earlier print may have been on the printer until the new one had arrived

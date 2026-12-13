@@ -231,6 +231,9 @@ def apply(conn, trays: list, printer_id: str = "p1", label: str = "") -> dict:
             from .logic import unbind_back
             unbind_back(conn, sp["id"])
             conn.execute("INSERT INTO events (spool_id, action, detail) VALUES (?, 'from_ams', 'corrected: the AMS read another spool')", (sp["id"],))
+            # DRU-3: an automatic assignment taken back: its "assigned to" note in the bell goes, too
+            conn.execute("UPDATE spools SET ams_auto = 0 WHERE id = ?", (sp["id"],))
+            conn.execute("DELETE FROM notices WHERE kind = 'newspool' AND key LIKE ? AND read = 0", (f"autoassign:{sp['id']}:%",))
             changed.append(sp["id"])
             continue
         if t and _no_tag_tray(t) and sp["status"] != "empty":

@@ -734,7 +734,7 @@ def save(patch: dict) -> dict:
         if isinstance(patch.get("orders"), list):
             def _order(o: dict) -> dict:     # numbers stay numbers (the page shows them), the rest stays as written
                 o = dict(o)
-                for k in ("total", "shipping", "credits_used", "credits_earned"):
+                for k in ("total", "shipping", "credits_used", "credits_taken", "credits_earned"):
                     if k in o and not (isinstance(o[k], (int, float)) and not isinstance(o[k], bool) and abs(o[k]) < 1e7):
                         o.pop(k)
                 if not isinstance(o.get("items", []), list):

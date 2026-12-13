@@ -53,6 +53,7 @@ class Camera:
         self.seq_hd = 0
         self._seen_hd = 0.0
         self.status, self.detail = "off", ""
+        self.last_error = ""
         self._seen = 0.0
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
@@ -83,10 +84,12 @@ class Camera:
             return self.seq, self.frame
 
     def info(self) -> dict:
-        return {"status": self.status, "detail": self.detail, "available": available()}
+        return {"status": self.status, "detail": self.detail, "available": available(), "last_error": self.last_error}
 
     def _set(self, status: str, detail: str = "") -> None:
         self.status, self.detail = status, detail
+        if status in ("error", "on"):      # DRU-4: the last error stays while it tries again ("starting")
+            self.last_error = detail if status == "error" else ""
 
     def _run(self) -> None:
         while time.time() - self._seen < IDLE:

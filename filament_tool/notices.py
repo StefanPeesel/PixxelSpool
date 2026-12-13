@@ -38,6 +38,15 @@ def add(kind: str, key: str, title: str, args: Optional[list] = None, level: str
     return new
 
 
+def remember(kind: str, key: str, title: str, args: Optional[list] = None) -> bool:
+    """DRU-9: note an event only to know it later (also after a restart), not shown in the bell. False if it was
+    noted before."""
+    with db.session() as conn:
+        cur = conn.execute("INSERT OR IGNORE INTO notices (kind, key, title, args, read, hidden) VALUES (?, ?, ?, ?, 1, 1)",
+                           (kind, key, title, json.dumps(args or [], ensure_ascii=False)))
+        return cur.rowcount > 0
+
+
 def listing(limit: int = 60) -> dict:
     with db.session() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM notices WHERE hidden = 0 ORDER BY id DESC LIMIT ?", (limit,))]
@@ -273,7 +282,7 @@ class Watcher(threading.Thread):
         """The recorded print (key) gets its file in the print archive, if the printer kept that of this job."""
         from . import archive
         arc = getattr(thread, "archived", None) or {}
-        if arc.get("sha") and arc.get("task") == task:
+        if arc.get("sha") and arc.get("task") == task and archive.on() and archive.path(arc["sha"]):
             with db.session() as conn:
                 conn.execute("UPDATE prints SET archive = ?, plate = ? WHERE task = ?", (arc["sha"], arc["plate"], key))
             archive.touch(arc["sha"])

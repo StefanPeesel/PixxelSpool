@@ -275,7 +275,40 @@ class _Paths:
                 out += self.parts[c][prev[c] * 16:mark[c] * 16]
             ends.append(len(out) // 16)
             prev = mark
-        return bytes(out), ends, any(self.counts[c] for c in range(4) if c not in keep)
+        thinned = any(self.counts[c] for c in range(4) if c not in keep)
+        for _ in range(6):      # ARC-6: the outside alone still too much: longer segments, then fewer (MAX_SEG holds)
+            n = len(out) // 16
+            if n <= MAX_SEG:
+                break
+            out, ends = _coarser(out, ends, math.ceil(n / MAX_SEG), merge=_ < 4)
+            thinned = True
+        return bytes(out), ends, thinned
+
+
+def _coarser(data: bytes, ends: list, k: int, merge: bool = True) -> tuple:
+    """Up to k segments in a row that join up (same layer, filament, feature, width) become one; merge False: only
+    every k-th segment stays. Per layer, so the layer ends stay right."""
+    out, new_ends, start = bytearray(), [], 0
+    for end in ends:
+        run, cnt = None, 0
+        for i in range(start, end):
+            r = _REC.unpack_from(data, i * 16)
+            if not merge:
+                if (i - start) % k == 0:
+                    out += _REC.pack(*r)
+                continue
+            if run and cnt < k and r[0] == run[2] and r[1] == run[3] and r[4:] == tuple(run[4:]):
+                run[2], run[3] = r[2], r[3]
+                cnt += 1
+                continue
+            if run:
+                out += _REC.pack(*run)
+            run, cnt = list(r), 1
+        if run:
+            out += _REC.pack(*run)
+        new_ends.append(len(out) // 16)
+        start = end
+    return out, new_ends
 
 
 def build(f: Path, plate: int) -> bytes:

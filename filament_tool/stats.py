@@ -210,6 +210,7 @@ def prints_of(conn: sqlite3.Connection, month: str, printer: str = "") -> list:
             p["detail"] = _named(conn, json.loads(r["detail"] or "[]"))
         except ValueError:
             p["detail"] = []
+        p["thumb"] = thumb_file(dict(r)) is not None      # STA-10: the plate picture, like the list of recent prints
         p.update(_archived(dict(r)))
         out.append(p)
     return out
@@ -407,7 +408,8 @@ def overview(conn: sqlite3.Connection, frm: str = "", to: str = "", printer: str
     w, a = _pf(printer)
     custom = bool(_day(frm) or _day(to))
     frm, to = period(frm, to)
-    lo, hi = frm or "0000-00-00", to + " 99"      # prints.ts is "YYYY-MM-DD HH:MM:SS"
+    # prints.ts is "YYYY-MM-DD HH:MM:SS". STA-4: the default range is the 12 months of the bars, for the lists and totals too
+    lo, hi = frm or ("0000-00-00" if custom else _months()[0] + "-01"), to + " 99"
     fill_costs(conn)
     spools = [dict(r) for r in conn.execute(SPOOL_SELECT)]
     active = [s for s in spools if s["status"] != "empty"]
@@ -433,12 +435,14 @@ def overview(conn: sqlite3.Connection, frm: str = "", to: str = "", printer: str
     first = [str(r[0])[:7] for r in conn.execute("SELECT MIN(ts) FROM prints UNION ALL SELECT MIN(received_at) FROM spools") if r[0]]
     start = min(first) if first else date.today().strftime("%Y-%m")
     span = _month_span(max(start, frm[:7]) if frm else start, to[:7]) if custom else [m for m in _months() if m >= start]
-    months = {m: {"month": m, "grams": 0.0, "cost": 0.0, "spent": 0.0, "prints": 0} for m in span}
-    for r in conn.execute("SELECT substr(ts, 1, 7) AS m, COALESCE(SUM(grams), 0) AS g, COALESCE(SUM(cost), 0) AS c "
-                          "FROM prints WHERE ts >= ? AND ts <= ?" + w + " GROUP BY m", (lo, hi, *a)):
+    months = {m: {"month": m, "grams": 0.0, "cost": 0.0, "spent": 0.0, "prints": 0, "unpriced": 0} for m in span}
+    # STA-7: unpriced = prints with filament but without a cost (a spool without a price): the cost is more than shown
+    for r in conn.execute("SELECT substr(ts, 1, 7) AS m, COALESCE(SUM(grams), 0) AS g, COALESCE(SUM(cost), 0) AS c, "
+                          "SUM(CASE WHEN cost IS NULL AND grams > 0 THEN 1 ELSE 0 END) AS u FROM prints WHERE ts >= ? AND ts <= ?" + w + " GROUP BY m", (lo, hi, *a)):
         if r["m"] in months:
             months[r["m"]]["grams"] += r["g"]
             months[r["m"]]["cost"] += r["c"]
+            months[r["m"]]["unpriced"] += r["u"] or 0
     # Spending: spool prices by month received
     for s in spools:
         d = str(s.get("received_at") or "")
@@ -466,10 +470,12 @@ def overview(conn: sqlite3.Connection, frm: str = "", to: str = "", printer: str
     # per printer (prints without a printer belong to the first one)
     first = _first_printer()
     by_printer: dict = {}
-    for r in conn.execute("SELECT printer, COUNT(*) AS n, COALESCE(SUM(grams), 0) AS g, SUM(cost) AS c FROM prints WHERE ts >= ? AND ts <= ? GROUP BY printer", (lo, hi)):
+    for r in conn.execute("SELECT printer, COUNT(*) AS n, COALESCE(SUM(grams), 0) AS g, SUM(cost) AS c, SUM(CASE WHEN cost IS NULL AND grams > 0 THEN 1 ELSE 0 END) AS u "
+                          "FROM prints WHERE ts >= ? AND ts <= ? GROUP BY printer", (lo, hi)):
         name = r["printer"] or first or "–"
-        b = by_printer.setdefault(name, {"printer": name, "count": 0, "grams": 0.0, "cost": None})
+        b = by_printer.setdefault(name, {"printer": name, "count": 0, "grams": 0.0, "cost": None, "unpriced": 0})
         b["count"] += r["n"]
+        b["unpriced"] += r["u"] or 0
         b["grams"] += r["g"]
         if r["c"] is not None:
             b["cost"] = round((b["cost"] or 0) + r["c"], 2)
@@ -481,6 +487,7 @@ def overview(conn: sqlite3.Connection, frm: str = "", to: str = "", printer: str
     # long the stock lasts at the usage of the last 90 days (all printers)
     since90 = (datetime.now() - timedelta(days=90)).strftime("%Y-%m-%d")
     used90 = conn.execute("SELECT COALESCE(SUM(grams), 0) FROM prints WHERE ts >= ?", (since90,)).fetchone()[0] or 0
+    g6 = {r[0]: r[1] or 0 for r in conn.execute("SELECT substr(ts, 1, 7), SUM(grams) FROM prints WHERE ts >= ? GROUP BY 1", (_months(6)[0] + "-01",))}
     colors = [{"id": s["id"], "hex": s.get("hex"), "colors": s.get("colors"), "name_de": s.get("name_de"), "name_en": s.get("name_en"),
                "color_name": s.get("color_name"), "line": s.get("line"), "is_refill": s.get("is_refill"),
                "g": round(_net(s) * ((s["remain_pct"] if s["remain_pct"] is not None else 100) / 100))} for s in active]
@@ -491,7 +498,9 @@ def overview(conn: sqlite3.Connection, frm: str = "", to: str = "", printer: str
                   "materials": sorted(({**m, "grams": round(m["grams"])} for m in by_mat.values()), key=lambda x: -x["grams"]),
                   "empty_total": sum(1 for s in spools if s["status"] == "empty"),
                   "colors": colors, "state": state,
-                  "per_month": round(used90 / 3), "reach_months": round(rest_g / (used90 / 3), 1) if used90 >= 50 else None},
+                  "per_month": round(used90 / 3), "reach_months": round(rest_g / (used90 / 3), 1) if used90 >= 50 else None,
+                  # STA-12: the bars of that card: the last 6 months of all printers, whatever range or printer is chosen
+                  "months6": [{"month": m, "grams": round(g6.get(m, 0))} for m in _months(6)]},
         "months": list(months.values()),
         "prints": prints,
         "prints_total": {"count": tot["n"], "ok": tot["ok"] or 0, "grams": round(tot["g"]), "cost": round(tot["c"], 2) if tot["c"] is not None else None},
@@ -499,9 +508,9 @@ def overview(conn: sqlite3.Connection, frm: str = "", to: str = "", printer: str
         "projects": projects(conn, lo, hi, printer),
         "price_history": price_history(conn, lo, hi),
         "range": {"from": frm, "to": to, "custom": custom},
-        "this_month": dict(conn.execute("SELECT COUNT(*) AS prints, COALESCE(SUM(grams), 0) AS grams, SUM(cost) AS cost FROM prints "
+        "this_month": dict(conn.execute("SELECT COUNT(*) AS prints, COALESCE(SUM(grams), 0) AS grams, SUM(cost) AS cost, SUM(CASE WHEN cost IS NULL AND grams > 0 THEN 1 ELSE 0 END) AS unpriced FROM prints "
                                         "WHERE ts >= datetime('now', 'localtime', '-30 days')" + w, a).fetchone()),
-        "prints_all": dict(conn.execute("SELECT COUNT(*) AS count, SUM(cost) AS cost FROM prints WHERE 1" + w, a).fetchone()),
+        "prints_all": dict(conn.execute("SELECT COUNT(*) AS count, SUM(cost) AS cost, SUM(CASE WHEN cost IS NULL AND grams > 0 THEN 1 ELSE 0 END) AS unpriced FROM prints WHERE 1" + w, a).fetchone()),
         "trash": conn.execute("SELECT COUNT(*) FROM prints_trash WHERE ts >= datetime('now', 'localtime', ?)", (TRASH_DAYS,)).fetchone()[0],
         # two printers: printers that printed anything (for the filter), the first one also for prints without a name
         "printers": sorted({r[0] or first for r in conn.execute("SELECT DISTINCT printer FROM prints")} - {""}),

@@ -27,6 +27,7 @@ OUT, IN = db.DATA_DIR / "archive", db.DATA_DIR / "archive-backup"
 MIN_FREE = 1024 ** 3        # bytes the disk keeps free whatever the limit
 _lock = threading.RLock()
 _SHA = re.compile(r"^[0-9a-f]{64}$")
+MAX_FILAMENTS = 64          # filaments a print file may use (Bambu Studio: up to 32); more is a broken or crafted file
 
 
 def on() -> bool:
@@ -61,7 +62,7 @@ def describe(z: zipfile.ZipFile) -> dict:
     try:
         st = threemf._settings(z)
         model = str(st.get("printer_model") or "")
-        count = len(st.get("filament_colour") or st.get("filament_type") or [])
+        count = min(MAX_FILAMENTS, len(st.get("filament_colour") or st.get("filament_type") or []))
     except (KeyError, ValueError, zipfile.BadZipFile):
         pass
     plates = []
@@ -74,7 +75,7 @@ def describe(z: zipfile.ZipFile) -> dict:
                 fils = [{"id": int(_f(fe.get("id")) or 0), "type": (fe.get("type") or "").strip(),
                          "color": "#" + (fe.get("color") or "").lstrip("#")[:6].upper(), "grams": round(_f(fe.get("used_g")) or 0, 2)}
                         for fe in p.findall("filament")]
-                fils = [x for x in fils if x["id"] > 0 and x["grams"] > 0]
+                fils = [x for x in fils if 0 < x["id"] <= MAX_FILAMENTS and x["grams"] > 0]     # COD-6: no id 10^9
                 sec = _f(meta.get("prediction"))
                 plates.append({"plate": int(meta["index"]), "grams": round(_f(meta.get("weight")) or sum(x["grams"] for x in fils), 1),
                                "minutes": round(sec / 60) if sec else None, "filaments": fils})
@@ -177,6 +178,19 @@ def _files() -> list:
     return out
 
 
+def intact(sha: str) -> bool:
+    """Every part of the file reads back as it was written (zip checksums), not only its directory (ARC-9)."""
+    import zlib
+    f = path(sha)
+    if not f:
+        return False
+    try:
+        with zipfile.ZipFile(f) as z:
+            return z.testzip() is None
+    except (OSError, zipfile.BadZipFile, zlib.error, EOFError, ValueError):
+        return False
+
+
 def listing() -> list:
     """All archived files, last printed first: sha, name, size, model, plates, added, used and how often they were
     printed (recorded prints linked to them)."""
@@ -242,7 +256,7 @@ def clear() -> int:
 
 def _prune(keep_sha: str = "") -> None:
     """Past the limit, or when the disk runs short, the files printed longest ago go."""
-    fs = sorted(_files(), key=lambda x: x[1].get("used") or x[1].get("added") or "")
+    fs = sorted(_files(), key=lambda x: (x[1].get("used") or x[1].get("added") or "", x[0].stem))     # as Options › Printer shows it (ARC-1)
     total = sum(m.get("size") or 0 for _, m in fs)
     for f, m in fs:
         try:
@@ -306,16 +320,20 @@ def _same_type(a: str, b: str) -> bool:
 def suggest(filaments: list, slots: list) -> dict:
     """A slot (gid) for each filament of a plate: one with the same material and the closest color.
     {filament id: gid or None}."""
-    out = {}
+    out, taken = {}, {}     # taken: gid -> color of the filament it was given to
     for fe in filaments:
         best = None
         for s in slots:
             if not s.get("type") or s["type"] == "Empty":
                 continue
-            score = (0 if _same_type(fe["type"], s["type"]) else 1, _cdist(fe["color"], s.get("color")))
+            # ARC-2: a slot already given to a filament of another color only when no free one of the material is left
+            busy = s["gid"] in taken and _cdist(taken[s["gid"]], fe["color"]) > 40
+            score = (0 if _same_type(fe["type"], s["type"]) else 1, busy, _cdist(fe["color"], s.get("color")))
             if score[0] == 0 and (best is None or score < best[0]):
                 best = (score, s["gid"])
         out[fe["id"]] = best[1] if best else None
+        if best:
+            taken.setdefault(best[1], fe["color"])
     return out
 
 
@@ -324,7 +342,7 @@ def mapping(count: int, picked: dict) -> tuple:
     not used) and ams_mapping2 ({ams_id, slot_id}; 255/255 = not used) as newer firmware takes it."""
     from .bambu import HT_BASE
     m1, m2 = [], []
-    for i in range(1, max([count] + list(picked)) + 1):
+    for i in range(1, min(MAX_FILAMENTS, max([count] + list(picked))) + 1):
         g = picked.get(i)
         if g is None:
             m1.append(-1)
