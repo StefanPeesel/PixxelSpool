@@ -63,7 +63,7 @@ DEFAULTS = {
     "lang": "",               # UI language: de | en | es ("" = not chosen yet: follow the browser, fall back to English)
     "ha_on": True,            # Home Assistant on/off, credentials are kept
     "climate": {},            # per cabinet: {"temp": entity_id, "hum": entity_id, "max_hum": 50}
-    "ha_off": [],             # entities the Home Assistant integration leaves out (keys of HA_ENTITIES)
+    "ha_off": ["external_spools"],   # entities the Home Assistant integration leaves out (keys of HA_ENTITIES)
     "plugs": {},              # a plug of Home Assistant per printer: {printer id: "switch.…"}
     "room": {},               # #175: room air sensors {"temp", "hum", "co2", "pm25", "air": entity_id, "co2_max": 1000, "pm25_max": 25}
     "camera": "off",          # camera in the printer card: off | eco (1 fps) | smooth (5 fps) | max (all frames)
