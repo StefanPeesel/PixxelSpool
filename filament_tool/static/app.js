@@ -8606,7 +8606,8 @@ function drawPlugCfg() {
   const prs = printerData?.printers || [], cur = SET().plugs || {}, list = haSwitches || [];
   $("#plugsec").hidden = !prs.length;
   box.innerHTML = prs.map((p) => `<label class="optrow hapick"><span>${esc(p.printer_name || p.id)}</span><select data-plug="${esc(p.id)}"><option value="">${L("none")}</option>`
-    + list.map((x) => `<option value="${esc(x.entity)}"${x.entity === cur[p.id] ? " selected" : ""}>${esc(x.name)}${x.outlet ? "" : ` (${esc(x.entity)})`}</option>`).join("")
+    + [[L("Plugs"), list.filter((x) => x.outlet)], [L("Other switches"), list.filter((x) => !x.outlet)]].filter(([, xs]) => xs.length).map(([g, xs]) => `<optgroup label="${esc(g)}">`
+      + xs.map((x) => `<option value="${esc(x.entity)}"${x.entity === cur[p.id] ? " selected" : ""}>${esc(x.name)}${x.outlet ? "" : ` (${esc(x.entity)})`}</option>`).join("") + `</optgroup>`).join("")
     + (cur[p.id] && !list.some((x) => x.entity === cur[p.id]) ? `<option value="${esc(cur[p.id])}" selected>${esc(L("not found"))}: ${esc(cur[p.id])}</option>` : "")
     + `</select></label>`).join("");
 }
