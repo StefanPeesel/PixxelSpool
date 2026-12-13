@@ -29,7 +29,7 @@ from . import db, jobnames, logic
 from .reader import ReaderThread
 from .homeassistant import HAThread
 from . import archive, auth, bambu, brands, camera, habuttons, hms, host, logs, notices, offsite, printqueue, push, remote, stats, updater, vprinter
-from . import wireless_reader
+from . import halink, wireless_reader
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 logs.setup()
@@ -84,6 +84,7 @@ def sidebar_signed_in(request: Request) -> bool:
     return from_ha_sidebar(request) and (not auth.enabled() or auth.ha_user_trusted(ha_user(request)))
 # calls of wireless readers: they bring their own token (or the pairing code) instead of the login cookie
 _READER_PATHS = ("/api/wreader/pair", "/api/wreader/hello", "/api/wreader/scan")
+_HA_PAIR = "/api/ha/pair"     # Home Assistant sends the pairing code here, before it has its key (halink.py)
 _api_log = logging.getLogger("api")
 
 
@@ -152,6 +153,7 @@ async def ha_direct_access(request: Request, call_next):
     The port in the home network answers with a note; the page's files stay open (Docker's health check fetches one).
     #196: wireless readers stay allowed: they sign in with their own token (or the pairing code) and only reach this port."""
     if not _DIRECT and not request.url.path.startswith("/static/") and request.url.path not in _READER_PATHS \
+            and request.url.path != _HA_PAIR and not halink.authenticate(request.headers.get("authorization", "")) \
             and (request.client.host if request.client else "") != SUPERVISOR_PEER:
         text = ("PixxelSpool: direct access is switched off. Open PixxelSpool from the Home Assistant sidebar, or "
                 "switch on “Direct access” in Home Assistant under Settings › Apps › PixxelSpool › Configuration.")
@@ -242,8 +244,8 @@ async def require_login(request: Request, call_next):
     """With an app password (Options › System) everything except the page itself, its files and the login needs a
     valid login cookie. Without a password nothing changes."""
     path = request.url.path
-    if path in ("/", "/sw.js", "/favicon.ico") or path in _READER_PATHS or path.startswith(_OPEN_PATHS) \
-            or sidebar_signed_in(request):
+    if path in ("/", "/sw.js", "/favicon.ico") or path in _READER_PATHS or path == _HA_PAIR or path.startswith(_OPEN_PATHS) \
+            or sidebar_signed_in(request) or halink.authenticate(request.headers.get("authorization", "")):
         return await call_next(request)
     tok = request.cookies.get(auth.COOKIE, "")
     if auth.valid(tok):     # SIC-2: only cookies with a session; those from before sessions sign in once more
@@ -2912,9 +2914,13 @@ def _ha_spool(sp: Optional[dict], lang: str) -> Optional[dict]:
 
 
 @app.get("/api/ha/state")
-def ha_state():
-    """Everything the Home Assistant integration shows, in one answer (it asks every 30 s and when something changed)."""
+def ha_state(request: Request):
+    """Everything the Home Assistant integration shows, in one answer (it asks every 30 s and when something changed).
+    Once a Home Assistant is paired, only with a key (or for a signed-in browser with an app password)."""
     from . import __version__
+    if halink.any_link() and not halink.authenticate(request.headers.get("authorization", "")) \
+            and not (auth.enabled() and (sidebar_signed_in(request) or auth.valid(request.cookies.get(auth.COOKIE, "")))):
+        return JSONResponse({"error": "Pair Home Assistant again: Options › PixxelSpool → Home Assistant", "pair": True}, status_code=401)
     st, lang = settings.load(), settings.lang()
     ov = overview()
     stats = ov.get("stats") or {}
@@ -3680,6 +3686,36 @@ def _wreader_changed() -> None:
 
 
 wireless_reader.set_listener(_wreader_changed)
+halink.set_listener(lambda: broadcast({"type": "halinks"}))
+
+
+@app.get("/api/ha/links")
+def ha_links():
+    """Home Assistant installations paired with the integration, and whether a pairing code is running."""
+    return halink.listing()
+
+
+@app.post("/api/ha/links/code")
+def ha_links_code(payload: dict = Body(default={})):
+    if payload.get("cancel"):
+        halink.cancel_code()
+        return halink.listing()
+    return halink.new_code()
+
+
+@app.delete("/api/ha/links/{lid}")
+def ha_links_remove(lid: str):
+    halink.remove(lid)
+    return halink.listing()
+
+
+@app.post(_HA_PAIR)
+def ha_pair(payload: dict = Body(...)):
+    """Called by the integration while it is set up, with the code from the options: gives its key."""
+    try:
+        return halink.pair(payload.get("code"), payload.get("name"))
+    except halink.PairError as e:
+        return JSONResponse({"error": str(e)}, status_code=403)
 
 
 def _wreader_auth(request: Request):

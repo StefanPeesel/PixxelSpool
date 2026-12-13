@@ -5945,6 +5945,7 @@ function connectLive() {
   es.onmessage = async (m) => {
     const msg = JSON.parse(m.data);
     if (msg.type === "reader") setReader(msg);
+    if (msg.type === "halinks") drawHaLinks(true);
     if (msg.type === "wreaders") { if (overview) overview.wreaders = msg; setReader(overview?.reader || {}); drawWreaders(); drawToday(); }
     if (msg.type === "scan") { beep(true); await refresh(); handleScan(msg.result); }
     if (msg.type === "readerror") { beep(false); if (readerTest.on) showTestScan(null, msg.detail); }
@@ -6837,7 +6838,40 @@ async function loadHaInt() {
   $("#haintyaml").textContent = "triggers:\n  - trigger: state\n    entity_id: event.my_button\nactions:\n  - action: button.press\n    target:\n      entity_id: button.a1_start_next_print";
   let d = null; try { d = await api("api/vprinter"); } catch { /* older server */ }
   const addr = d?.ip ? `http://${d.ip}:${d.port || 8000}` : (INGRESS ? "" : location.origin);
-  li.innerHTML = esc(L("Enter the address of this PixxelSpool, and the app password if you set one.")) + (addr ? ` <code translate="no">${esc(addr)}</code>` : "");
+  li.innerHTML = esc(L("Enter the address of this PixxelSpool and the pairing code from below.")) + (addr ? ` <code translate="no">${esc(addr)}</code>` : "");
+  drawHaLinks();
+}
+// Options › PixxelSpool → Home Assistant: the paired Home Assistant installations and the pairing code (halink.py)
+let haCodeShown = "", haCodeT = null;
+async function drawHaLinks(live = false) {
+  const box = $("#halinks"); if (!box) return;
+  let d; try { d = await api("api/ha/links"); } catch (e) { return; }
+  const wasCode = haCodeShown;
+  if (haCodeShown && !d.code_active) {
+    if (live && d.code_burned) toast(L("The pairing code was entered wrong too often and no longer works. Make a new one."));
+    else if (live && d.links.some((x) => x.last_seen && Date.now() / 1000 - x.last_seen < 30)) toast(L("Home Assistant paired"));
+    haCodeShown = "";
+  }
+  const when = (ts) => ago(new Date(ts * 1000).toISOString());
+  box.innerHTML = d.links.map((x) => `<div class="optrow" data-hl="${esc(x.id)}"><span>${esc(x.name)}<small class="ohint">${esc(L("paired {0}", when(x.paired)))}${x.last_seen ? " · " + esc(L("last seen {0}", when(x.last_seen))) : ""}</small></span><button class="small danger" data-hlrm>${L("Unpair")}</button></div>`).join("")
+    + (haCodeShown ? `<div class="optrow"><div class="wrcodebox halcode"><span class="sub">${L("Pairing code:")}</span> <b class="wrcode" translate="no">${esc(haCodeShown)}</b> <button type="button" class="small" data-hlcopy>${L("Copy")}</button>
+        <p class="sub">${esc(L("Enter it in Home Assistant while you set up the integration. The code is valid for 10 minutes."))}</p><div class="actions"><button class="small" data-hlcancel>${L("Cancel")}</button></div></div></div>`
+      : `<div class="optrow"><span>${L(d.links.length ? "Pair another Home Assistant" : "Pair Home Assistant")}<small class="ohint">${esc(L("Shows a code for the integration. Your app password never has to go into Home Assistant."))}</small></span><button class="small" data-hlpair>${L("Pair")}</button></div>`);
+  box.querySelector("[data-hlpair]")?.addEventListener("click", async () => {
+    try { haCodeShown = (await api("api/ha/links/code", { method: "POST", body: {} })).code; } catch (e) { toast(e.message); return; }
+    clearTimeout(haCodeT); haCodeT = setTimeout(() => drawHaLinks(), 601000);
+    drawHaLinks();
+  });
+  box.querySelector("[data-hlcopy]")?.addEventListener("click", () => copyText(haCodeShown));
+  box.querySelector("[data-hlcancel]")?.addEventListener("click", async () => {
+    haCodeShown = ""; await api("api/ha/links/code", { method: "POST", body: { cancel: true } }).catch(() => {}); drawHaLinks();
+  });
+  box.querySelectorAll("[data-hlrm]").forEach((b) => b.onclick = async () => {
+    const row = b.closest("[data-hl]"), name = row.querySelector("span").firstChild.textContent;
+    if (!await askConfirm(L("Unpair “{0}”? Its PixxelSpool entities stop working until you pair it again.", name), { ok: L("Unpair"), danger: true })) return;
+    try { await api(`api/ha/links/${row.dataset.hl}`, { method: "DELETE" }); drawHaLinks(); } catch (e) { toast(e.message); }
+  });
+  return wasCode;
 }
 function fillSettings() {
   loadVp();

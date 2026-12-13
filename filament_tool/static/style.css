@@ -4558,3 +4558,6 @@ button.altchip:hover { border-color: var(--accent); }
 #haPollRow > span:first-child { flex: 1 0 auto; }
 #haPollRow .inline { align-items: center; margin-left: auto; }
 #haPollRow input { width: 64px; }
+.halcode { flex: 1; margin: 0; }
+.halcode p.sub { margin: 6px 0 0; }
+.halcode .actions { margin-top: 6px; }
