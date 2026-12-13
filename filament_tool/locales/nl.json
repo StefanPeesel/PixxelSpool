@@ -1201,6 +1201,7 @@
  "No colors yet – add them under Other brands": "Nog geen kleuren – voeg ze toe onder Andere merken",
  "No data collection": "Geen dataverzameling",
  "No device registered yet.": "Nog geen apparaat geregistreerd.",
+ "No download inside Home Assistant? Open PixxelSpool in the browser and do it there:": "Geen download in Home Assistant? Open PixxelSpool in de browser en doe het daar:",
  "No empty spool weight is set for {0}, so {1} g is assumed. The result can be off by quite a bit.": "Voor {0} is geen gewicht van een lege spoel ingesteld, dus er wordt {1} g aangenomen. Het resultaat kan flink afwijken.",
  "No entries.": "Geen items.",
  "No filament amounts in this file.": "Geen filamenthoeveelheden in dit bestand.",

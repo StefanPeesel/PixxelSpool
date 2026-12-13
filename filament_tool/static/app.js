@@ -1552,7 +1552,8 @@ function drawVp() {
     <details class="tmfinfo"><summary>${L("Set up Bambu Studio")} ⓘ</summary><ol>
       <li>${L("Quit Bambu Studio and open its folder cert. On a Mac: right-click Bambu Studio in Programs → Show Package Contents → Contents → Resources → cert. On Windows: the program folder → resources → cert.")}</li>
       <li>${L("Drag the file printer.cer from there onto the field below. You get it back with the certificate of PixxelSpool added (the file stays on this device).")}
-        <label class="vpcer" id="vpcer"><input type="file" accept=".cer,.pem,.crt" hidden>${L("Drop printer.cer here or choose it")}</label></li>
+        <label class="vpcer" id="vpcer"><input type="file" accept=".cer,.pem,.crt" hidden>${L("Drop printer.cer here or choose it")}</label>
+        ${INGRESS && d.port ? `<p class="sub">${L("No download inside Home Assistant? Open PixxelSpool in the browser and do it there:")} <a href="http://${esc(d.ip)}:${esc(String(d.port))}/#vprinter" target="_blank" rel="noopener" translate="no">${esc(d.ip)}:${esc(String(d.port))}</a></p>` : ""}</li>
       <li>${L("Drag the new printer.cer into the folder cert and replace the old one. Bambu Lab's own certificates stay in it.")}</li>
       <li>${L("Start Bambu Studio and add the printer with the IP address and the access code shown above.")}</li>
       <li>${L("Send or print to it: the file lands in the print queue.")}</li></ol>
@@ -2247,6 +2248,10 @@ function showQueue() {    // a notice "Next in the queue": the print view with t
 async function openSlotHash() {
   if (location.hash === "#dry" && overview) { history.replaceState(null, "", location.pathname + location.search); return showDryList(); }
   if (location.hash === "#queue" && overview) { history.replaceState(null, "", location.pathname + location.search); return showQueue(); }
+  if (location.hash === "#vprinter" && overview) {     // from the link in the card under Home Assistant: the setup steps
+    history.replaceState(null, "", location.pathname + location.search);
+    openOpt("vpopt"); await loadVp(); $("#vpopt details")?.setAttribute("open", ""); return $("#vpopt")?.scrollIntoView({ block: "start" });
+  }
   const co = location.hash.match(/^#color=(\d+)$/);
   if (co && overview) {
     history.replaceState(null, "", location.pathname + location.search);

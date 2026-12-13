@@ -1201,6 +1201,7 @@
  "No colors yet – add them under Other brands": "Aún no hay colores: añádelos en «Otras marcas»",
  "No data collection": "Sin recopilación de datos",
  "No device registered yet.": "Aún no hay ningún dispositivo registrado.",
+ "No download inside Home Assistant? Open PixxelSpool in the browser and do it there:": "¿No hay descarga dentro de Home Assistant? Abre PixxelSpool en el navegador y hazlo allí:",
  "No empty spool weight is set for {0}, so {1} g is assumed. The result can be off by quite a bit.": "No hay peso de bobina vacía para {0}, así que se suponen {1} g. El resultado puede desviarse bastante.",
  "No entries.": "Sin entradas.",
  "No filament amounts in this file.": "Este archivo no contiene cantidades de filamento.",

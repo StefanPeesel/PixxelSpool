@@ -1901,8 +1901,9 @@ vprinter.on_file = _vp_file
 
 
 @app.get("/api/vprinter")
-def vprinter_get():
-    return vprinter.public()
+def vprinter_get(request: Request):
+    # the port this server answers on: for the link that opens the page outside Home Assistant (downloads)
+    return {**vprinter.public(), "port": (request.scope.get("server") or (None, 8000))[1]}
 
 
 @app.put("/api/vprinter")
