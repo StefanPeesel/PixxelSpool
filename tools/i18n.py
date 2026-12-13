@@ -49,6 +49,7 @@ EXTRA = [
     "Print speed",
     "Print failed",
     "Next print waits",
+    "Event “Next print waits”",
     "Spool empty",
     "PixxelSpool",
     "Each printer",

@@ -6829,15 +6829,18 @@ $("#hamovebtn").onclick = haMove;
 $("#upopen") && ($("#upopen").onclick = () => welcome12(true));
 // Options › Entities in Home Assistant: what the integration (pixxelspool-hacs) creates; settings.HA_ENTITIES has the keys
 const HA_ENT = [
-  ["PixxelSpool", "", [["queue", "Print queue"], ["spools", "Spools"], ["free_slots", "Free storage slots"], ["shopping", "To buy"],
+  ["PixxelSpool", "", [["spools", "Spools"], ["free_slots", "Free storage slots"], ["shopping", "To buy"],
     ["used_today", "Filament today"], ["cost_today", "Filament cost today"]]],
-  ["Each printer", "", [["status", "Status"], ["progress", "Progress"], ["time_left", "Time left"], ["next_print", "Next print"],
+  ["Each printer", "", [["status", "Status"], ["progress", "Progress"], ["time_left", "Time left"],
     ["current_spool", "Current spool"], ["ams_slots", "AMS slots"], ["external_spools", "External spool holders"],
-    ["ready", "Ready for the next print"], ["not_enough_filament", "Not enough filament"], ["start_next", "Start next print"], ["light", "Lamp"]]],
+    ["not_enough_filament", "Not enough filament"], ["light", "Lamp"]]],
+  // the queue starts prints only with advanced control: without it the integration leaves these out
+  ["Print queue", "Only with advanced control on (Options › Printer).", [["queue", "Print queue"], ["next_print", "Next print"],
+    ["ready", "Ready for the next print"], ["start_next", "Start next print"], ["event_queue_ready", "Event “Next print waits”"]]],
   ["Control", "Only with advanced control on (Options › Printer).", [["pause_resume", "Pause and resume"], ["stop", "Stop"], ["home", "Home axes"],
     ["bed", "Move the bed or print head"], ["speed", "Print speed"]]],
   ["Events", "For automations: one event entity, with these events.", [["event_print_finished", "Print finished"], ["event_print_failed", "Print failed"],
-    ["event_queue_ready", "Next print waits"], ["event_not_enough_filament", "Not enough filament"], ["event_spool_low", "Spool almost empty"],
+    ["event_not_enough_filament", "Not enough filament"], ["event_spool_low", "Spool almost empty"],
     ["event_spool_empty", "Spool empty"], ["event_below_min", "Below the minimum stock"]]],
 ];
 function drawHaEnt() {
