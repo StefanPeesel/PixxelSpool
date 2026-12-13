@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-1f6feb" alt="AGPL-3.0 license"></a>
-  <a href="../../releases"><img src="https://img.shields.io/badge/status-1.2_beta-d81b78" alt="Status: 1.2 beta"></a>
+  <a href="../../releases"><img src="https://img.shields.io/badge/status-1.3_beta-d81b78" alt="Status: 1.3 beta"></a>
   <img src="https://img.shields.io/badge/runs_on-Windows_·_Mac_·_Home_Assistant_·_Raspberry_Pi_·_Docker-1d1d1b" alt="Windows, Mac, Home Assistant, Raspberry Pi, Docker">
   <img src="https://img.shields.io/badge/languages-EN_·_DE_·_ES_·_FR_·_NL-6b6a65" alt="English, German, Spanish, French, Dutch">
 </p>
@@ -29,10 +29,10 @@
 </p>
 
 > [!NOTE]
-> **PixxelSpool 1.2 is a beta version** (1.2.0-beta.1). It adds the [Home Assistant app](#home-assistant), a redesigned storage
-> and a [wireless reader](#wireless-reader) to build yourself.
-> It is in daily use, but you may still find a rough edge: keep a backup and please [report what you find](../../issues/new/choose).
-> Everything that changed is in the [changelog](CHANGELOG.md).
+> **PixxelSpool 1.3 is a beta version** (1.3.0-beta.1). New: tidying up in three steps, a reworked bulk inventory,
+> a print archive with 3D preview and "Print again", extended printer control, a USB reader on the Home Assistant
+> server, and French and Dutch. It is in daily use, but keep a backup and please
+> [report what you find](../../issues/new/choose). Everything that changed is in the [changelog](CHANGELOG.md).
 
 ## Features
 
