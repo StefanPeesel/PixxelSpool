@@ -4554,5 +4554,7 @@ button.altchip:hover { border-color: var(--accent); }
 .optcard .optrow.sublim { border-top: 0; min-height: 0; padding: 0 14px 10px 30px; color: var(--quiet); font-size: 13px; }
 .optcard .optrow:has(+ .sublim:not([hidden])) { padding-bottom: 6px; }
 .optcard .optrow.sublim input { min-height: 32px; padding: 5px 8px; }
-#haPollRow .inline { align-items: center; }
+#haPollRow { flex-wrap: wrap; row-gap: 8px; }
+#haPollRow > span:first-child { flex: 1 0 auto; }
+#haPollRow .inline { align-items: center; margin-left: auto; }
 #haPollRow input { width: 64px; }
