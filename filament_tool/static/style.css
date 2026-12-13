@@ -770,7 +770,7 @@ ul.compat .tag.ok { color: var(--ink); font-weight: 600; }
 .jobblock + .jobblock { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 /* options: printer list */
 .bblist { list-style: none; margin: 0; padding: 0; }
-.bblist li + li { border-top: 1px solid var(--line); }
+.bblist li + li { border-top: 6px solid var(--line); }
 .bblist .bbpic { width: 48px; height: 48px; padding: 5px; flex: none; display: grid; place-items: center; border-radius: 13px; color: var(--ink);
   overflow: hidden; background: var(--lg-strong); box-shadow: inset 0 0 0 1px var(--lg-edge), inset 0 1px 0 var(--lg-hi); }
 .bblist .bbpic .printerpic { width: 100%; height: 100%; min-width: 0; min-height: 0; }
@@ -4514,7 +4514,7 @@ button.altchip:hover { border-color: var(--accent); }
 .vpdl dt { color: var(--muted); }
 .vpdl dd { margin: 0; font-variant-numeric: tabular-nums; user-select: all; }
 .vplog { font-size: 12px; white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 6px 0 0; }
-#vpopt .badge, .habline .badge, #haouttool .badge { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--line); vertical-align: 2px; }
+#vpopt .badge, #haouttool .badge { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--line); vertical-align: 2px; }
 .qcard.qdropfile { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .vpcer { display: block; margin: 8px 0 4px; padding: 16px; border: 2px dashed var(--line); border-radius: 14px; text-align: center; cursor: pointer; color: var(--muted); }
 .vpcer:hover, .vpcer.over { border-color: var(--accent); color: var(--accent); }
