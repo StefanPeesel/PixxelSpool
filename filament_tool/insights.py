@@ -876,7 +876,7 @@ def spending(conn: sqlite3.Connection, frm: str = "", to: str = "") -> dict:
     Bambu Lab credits saved. Uses the price paid per spool (entered per delivery, or filled in from an order).
     #86: frm/to (YYYY-MM-DD) limit it to a time range; without them the last 12 months (STA-5: calendar months,
     like the bars of the statistics, not the last 12 months that had spools)."""
-    from .stats import period, _day, _months
+    from .stats import period, _day, _months, _month_span
     custom = bool(_day(frm) or _day(to))
     frm, to = period(frm, to)
     lo, hi = frm or ("0000-00-00" if custom else _months()[0] + "-01"), to
@@ -885,6 +885,15 @@ def spending(conn: sqlite3.Connection, frm: str = "", to: str = "") -> dict:
         f"SELECT substr({day}, 1, 7) AS month, COUNT(*) AS spools, ROUND(SUM(s.price), 2) AS total FROM spools s "
         f"WHERE s.price IS NOT NULL AND {day} >= ? AND {day} <= ? GROUP BY month ORDER BY month DESC LIMIT ?",
         (lo, hi, 120))]
+    # STA-5: months without a spool show as empty bars, as in the statistics: from the start of the range, but not
+    # before PixxelSpool was used (first print recorded or spool received), to its end
+    have = {m["month"]: m for m in months}
+    used = [str(r[0])[:7] for r in conn.execute("SELECT MIN(ts) FROM prints UNION ALL SELECT MIN(received_at) FROM spools") if r[0]]
+    first = max(lo[:7], min(used + list(have))) if used or have else ""
+    if first:
+        y, mo = int(hi[:4]), int(hi[5:7]) - 119          # at most the last 120 months
+        first = max(first, f"{y + (mo - 1) // 12:04d}-{(mo - 1) % 12 + 1:02d}")
+        months = [have.get(m) or {"month": m, "spools": 0, "total": 0} for m in reversed(_month_span(first, hi[:7]))]
     lines = []
     for r in conn.execute(
             "SELECT l.name AS line, l.net_g, COUNT(*) AS spools, ROUND(SUM(s.price), 2) AS total, AVG(s.price) AS avg, "

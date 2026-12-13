@@ -748,7 +748,7 @@ def gaps_plan(conn: sqlite3.Connection, how: Optional[dict] = None) -> dict:
         conn.execute("RELEASE gaps")
         if began:
             conn.rollback()
-    _gaps_in_turn(conn, target, {w["id"]: w for w in waiting}, {k for k, v in pin.items() if target.get(k) == v}, how, ways)
+    _gaps_in_turn(conn, target, {w["id"]: w for w in waiting}, how, ways, {k for k, v in pin.items() if target.get(k) == v})
     steps, _spools = tidy_steps(conn, target)
     return {"steps": steps, "target": {str(k): v for k, v in target.items()}, "tight": [], "manual": 0, "ordered": {},
             "on_order": 0, "reserve": len(target), "left": left, "waiting": len(waiting), "waiting_home": {},
@@ -1020,6 +1020,9 @@ def rare_swap(conn: sqlite3.Connection, product_id: int) -> Optional[dict]:
     if not rows:
         return None
     r = max(rows, key=lambda r: (r["slot_cab"] == home, idle[r["id"]]))
+    # the area of that reserve as for a spare spool: the one with most spools of its line, else the emptiest
+    key = conn.execute("SELECT cabinet FROM slots WHERE id = ?", (res,)).fetchone()
+    res = (_reserve_area(conn, key[0], r["line"]) if key else None) or res
     return {"spool_id": r["id"], "slot_id": r["slot_id"], "reserve_id": res, "days": idle[r["id"]],
             "name": f"{r['line']} {r.get('name_de') or r['color_name']}", "hex": r.get("hex")}
 

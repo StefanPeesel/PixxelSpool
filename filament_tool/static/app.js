@@ -1513,14 +1513,13 @@ $("#arcgb").onchange = async () => {
   // ARC-1: less room deletes the files printed longest ago right away: say which, and only after a yes
   const gb = +$("#arcgb").value, was = +(SET().archive_gb ?? 5);
   if (gb < was) {
-    let d = null; try { d = await api("api/archive"); } catch (e) {}
-    const fs = (d?.files || []).slice().sort((a, b) => { const x = String(a.used || a.added || ""), y = String(b.used || b.added || ""); return x < y ? -1 : x > y ? 1 : a.sha < b.sha ? -1 : 1; });
-    let total = fs.reduce((n, f) => n + (f.size || 0), 0); const gone = [];
-    for (const f of fs) { if (total <= gb * 2 ** 30) break; gone.push(f); total -= f.size || 0; }
+    // the server says which (only as many as needed, the ones printed longest ago first; 3D previews counted along)
+    let d = null; try { d = await api(`api/archive?fit=${gb}`); } catch (e) {}
+    const gone = d?.gone || [];
     if (gone.length) {
-      const names = gone.slice(0, 8).map((f) => fileStem(f.name)).join(", ") + (gone.length > 8 ? ", …" : "");
-      if (!await askConfirm(`${L("This deletes {0} for good ({1}), the ones printed longest ago:", Lp(gone.length, "{0} file", "{0} files"), fmtSize(gone.reduce((n, f) => n + (f.size || 0), 0)))} ${names}`,
-        { title: L("Less room for print files?"), ok: L("Delete"), danger: true })) { $("#arcgb").value = String(was); return; }
+      const names = gone.map((f) => `<li><span>${esc(fileStem(f.name || ""))}</span><span class="sub">${esc(fmtSize(f.size || 0))}</span></li>`).join("");
+      if (!await askConfirm(`<p>${esc(Lp(gone.length, "This deletes {0} file for good ({1}), the one printed longest ago:", "This deletes {0} files for good ({1}), the ones printed longest ago:", fmtSize(gone.reduce((n, f) => n + (f.size || 0), 0))))}</p><ul class="arcgone">${names}</ul>`,
+        { title: L("Less room for print files?"), ok: L("Delete"), danger: true, block: true })) { $("#arcgb").value = String(was); return; }
     }
   }
   await saveSettings({ archive_gb: gb }); setTimeout(loadArchive, 1500);
@@ -1929,9 +1928,9 @@ document.addEventListener("click", async (e) => {
 });
 $("#resetword").addEventListener("input", (e) => ($("#resetbtn").disabled = e.target.value.trim() !== "RESET"));
 $("#factorybtn").onclick = async () => {
-  const ok = await ask(`<p><b>${esc(L("Everything is deleted: storage, history, statistics, print archive, settings, printer, Home Assistant, password and push."))}</b></p>
-    <p>${esc(L("No new backup is made. The automatic backups and the logs stay. We recommend downloading a backup first under Options › Backup."))}</p>
-    <p>${esc(L("Type RESET to confirm."))}</p>`, { block: true, warn: true, red: true, wait: 10, title: L("Reset PixxelSpool?"), ok: L("Delete everything"),
+  const ok = await ask(`<p><b>${esc(L("Everything is deleted: storage, history, statistics, print archive and pictures, settings, printer, Home Assistant, password, sign-ins, push, automatic backups and logs."))}</b></p>
+    <p>${esc(L("No backup is kept. PixxelSpool then starts like a new installation with the setup assistant. We recommend downloading a backup first under Options › Backup."))}</p>
+    <p>${esc(L("Type RESET to confirm."))}</p>`, { block: true, warn: true, red: true, wait: 10, title: L("Reset to factory settings?"), ok: L("Delete everything"),
     input: { placeholder: "RESET" }, extra: [{ label: L("Back up first"), value: "backup" }] });
   if (ok === "backup") return openOpt("backuptool");
   if (ok == null) return;
@@ -1939,7 +1938,7 @@ $("#factorybtn").onclick = async () => {
   try {
     const r = await api("api/factory-reset", { method: "POST", body: { confirm: "RESET" } });
     if (r.restart) await waitRestart();
-    else ask(L("Restart PixxelSpool now to finish the reset."), { noCancel: true, title: L("Reset PixxelSpool?") });
+    else ask(L("Restart PixxelSpool now to finish the reset."), { noCancel: true, title: L("Reset to factory settings?") });
   } catch (e) { toast(tr(e.message)); }
 };
 $("#resetbtn").onclick = async () => {
@@ -2993,12 +2992,15 @@ async function askNewAmsSpools() {
   if (wizOpen || overview?.settings?.setup_done === false) return;
   let skipped = [];
   try { skipped = JSON.parse(sessionStorage.getItem("amsSkipped") || "[]"); } catch (e) {}
-  const t = (overview?.ams || []).find((x) => x.tray_uuid && !x.spool && !amsAsked.has(x.tray_uuid) && !skipped.includes(x.tray_uuid));
+  const t = (overview?.ams || []).find((x) => x.tray_uuid && !x.spool && !x.skipped && !amsAsked.has(x.tray_uuid) && !skipped.includes(x.tray_uuid));
   if (!t) return;
   amsAsking = true; amsAsked.add(t.tray_uuid);
   try {
     const m = t.match;
-    const skip = () => { skipped.push(t.tray_uuid); try { sessionStorage.setItem("amsSkipped", JSON.stringify(skipped)); } catch (e) {} };
+    const skip = () => {   // DRU-9: the server remembers "Not now" for this tag (all devices, also after a restart)
+      skipped.push(t.tray_uuid); try { sessionStorage.setItem("amsSkipped", JSON.stringify(skipped)); } catch (e) {}
+      api("api/ams/skip", { method: "POST", body: { tray_uuid: t.tray_uuid } }).catch(() => {});
+    };
     if (m && await openOrder(m.product_id)) {
       const from = await askFromOrder(t, m.product_id);
       if (from === null) skip(); else await adoptTray(t, null, from);
@@ -3300,8 +3302,10 @@ function drawModeBar() {
   }
   const n = sortMoved().length;
   const btn = ([k, t, cls = ""]) => `<button type="button" class="${cls}" ${k}>${esc(t)}</button>`;
+  // ROB-9: on phones "Stop tidying" / "Stop putting away" is just "End", so the bar stays one line
+  const endBtn = (t) => `<button type="button" class="link" data-tidyend aria-label="${esc(t)}"><span class="mlong">${esc(t)}</span><span class="mshort" aria-hidden="true">${esc(L("End"))}</span></button>`;
   if (!surface) fadeHide(bar, () => { bar.innerHTML = ""; bar._html = ""; });
-  else { const bulk = !!SORT.batch; fadeShow(bar); barSet(bar, `<span class="ml">${btn(m === 3 ? ["data-tidyend", TIDY?.batch ? L("Stop putting away") : L("Stop tidying"), "link"] : m === 1 ? ["data-bcancel", L("Cancel"), "link"] : ["data-sortx", bulk ? L("Later") : L("Cancel"), "link"])}</span>
+  else { const bulk = !!SORT.batch; fadeShow(bar); barSet(bar, `<span class="ml">${m === 3 ? endBtn(TIDY?.batch ? L("Stop putting away") : L("Stop tidying")) : btn(m === 1 ? ["data-bcancel", L("Cancel"), "link"] : ["data-sortx", bulk ? L("Later") : L("Cancel"), "link"])}</span>
     <span class="mm">${m === "move" ? `<b>${esc(L("Move"))}</b>` : tidySteps(m)}</span>
     <span class="mr">${m === 1 ? (batch.items.length ? btn(["data-bnext", L("Next"), "primary"]) : "")
       : btn(m === 3 ? ["data-tidyclose", L("Later"), "link"]
@@ -3421,11 +3425,12 @@ document.addEventListener("change", (e) => {
   if (e.target.closest("[data-tidyres]")) { SORT.noRes = !e.target.checked; tidySuggest(SORT.cab || ""); }
 });
 // new spools were scanned into the reserve: put the whole storage in order with them, every spool is moved only once
-async function sortIn() {
+// ids (BES-11, after a delivery): only these spools go into free slots, the rest of the storage stays as it is
+async function sortIn(ids = null) {
   panel = null; render(); if (view !== "storage") showView("storage");
-  SORT.on = true; SORT.ops = []; SORT.noRes = false; SORT.cab = ""; SORT.how = null;
+  SORT.on = true; SORT.ops = []; SORT.noRes = false; SORT.cab = ""; SORT.how = null; SORT.pin = {}; SORT.hold = []; SORT.step1 = false;
   SORT.start = new Map(overview.slots.flatMap((sl) => sl.spools.map((s) => [s.id, sl.id])));
-  await tidySuggest("");
+  await tidySuggest("", ids?.length ? gapsHow(ids) : null);
 }
 
 // ------------------------------------------------------------ tidy up: lines together, colors in order
@@ -6154,7 +6159,8 @@ function orderDialog() {
     const earn = credInt($("#oEarn").value), cr = +SET().credits || 0, n = r.reduce((a, x) => a + x.qty, 0);
     $("#oSum").innerHTML = `<span>${L("Subtotal")}</span><b>${money(sub)}</b><span>${L("Shipping")}</span><b>${money(ship)}</b>
       <span>${L("Credits")}</span><b>${used ? "−" : ""}${money(used / 100)}</b><span class="tot">${L("Total")}</span><b class="tot">${money(Math.max(0, sub + ship - used / 100))}</b>
-      <span class="sub span2">${esc(Lp(n, "{0} spool", "{0} spools"))} · ${L("credits afterwards: {0}", Math.max(0, cr - used).toLocaleString(NUMLOC()))}${earn ? " · " + esc(L("+{0} 14 days after delivery", earn.toLocaleString(NUMLOC()))) : ""}</span>`;
+      <span class="sub span2">${esc(Lp(n, "{0} spool", "{0} spools"))} · ${L("credits afterwards: {0}", Math.max(0, cr - used).toLocaleString(NUMLOC()))}${earn ? " · " + esc(L("+{0} 14 days after delivery", earn.toLocaleString(NUMLOC()))) : ""}</span>
+      ${used > cr ? `<span class="sub span2 owarn" role="status">${esc(L("That is more than the {0} credits PixxelSpool knows of. Compare your credits with the Bambu Lab shop once.", cr.toLocaleString(NUMLOC())))}</span>` : ""}`;
     wrap.querySelector("[data-ook]").disabled = !r.length;
   };
   const close = () => { document.removeEventListener("keydown", key, true); wrap.classList.remove("in"); setTimeout(() => wrap.remove(), 180); };
@@ -6346,14 +6352,17 @@ function drawDelivery() {
       ${lines.length === 1 ? `<p class="sub dbline">${esc(lines[0])}${done ? "" : " · " + esc(L("price and refill come from the order"))}</p>` : ""}
       <div class="dbgrid">${rows.sort((a, b) => (a.got >= a.want) - (b.got >= b.want)).map((r) => `<div class="dbt${r.got >= r.want ? " ok" : ""}${r === wait ? " wait" : r.id === deliv.last ? " last" : ""}${placed(r) ? " placed" : ""}" title="${esc(r.name)}"${placed(r) ? ` data-dbgo="${esc(placed(r).at(-1))}"` : ""}>
         <span class="dbsw">${sw(r)}${r.got >= r.want ? `<i>✓</i>` : r === wait ? `<i>…</i>` : ""}</span><span class="dbn">${esc(nameOf(r))}${((t) => (t ? `<small>${t}</small>` : ""))([placed(r) ? `<b class="dbat">→ ${placed(r).map(esc).join(", ")}</b>` : "", r.refill ? L("Refill") : "", lines.length > 1 ? esc(r.line) : ""].filter(Boolean).join(" · "))}</span>${r.want > 1 ? `<b>${r.got}/${r.want}</b>` : ""}</div>`).join("")}</div>
-      ${done ? (inRes ? `<p class="sub dbhint">${esc(L("The spools in the reserve have no place in the storage yet. PixxelSpool can put everything in order in one go, and each spool is moved only once."))}</p>` : "")
+      ${done ? (inRes ? `<p class="sub dbhint">${esc(L("Spools of this delivery wait in the reserve without a place in the storage. PixxelSpool suggests free slots for them, the rest of the storage stays as it is."))}</p>` : "")
         : deliv.reserve ? `<p class="sub dbhint">${esc(L("Leave the spools in the box: they count as reserve for now. When all deliveries are scanned, PixxelSpool sorts them in together with your storage."))}</p>` : ""}
       <div class="actions">${done ? "" : `<label class="tgl" title="${esc(L("Every scanned spool of this delivery goes to the suggested slot right away, without a tap"))}"><input type="checkbox" role="switch" data-dbauto ${deliv.auto ? "checked" : ""}><span class="tglui" aria-hidden="true"></span>${L("Store automatically")}</label><label class="tgl" title="${esc(L("Every spool scanned now goes to the reserve first. Afterwards PixxelSpool sorts them in together with your storage."))}"><input type="checkbox" role="switch" data-dbres-all ${deliv.reserve ? "checked" : ""}><span class="tglui" aria-hidden="true"></span>${L("Sort in later")}</label>`}<span class="grow"></span>${done && inRes ? `<button class="small primary" data-dbsort>${L("Suggest order")}</button>` : ""}<button class="small${done && !inRes ? " primary" : ""}" data-dbx>${L(done ? "Done" : "Stop scanning")}</button></div>
     </div>`);
   barRoom();
   const on = (q, f) => { const b = bar.querySelector(q); if (b) b.onclick = f; };
   on("[data-gap]", () => openOpt("readertool"));
-  on("[data-dbsort]", () => { deliv = null; setPref("deliv", "null"); drawDelivery(); sortIn(); });
+  // BES-11: only the spools of this delivery without a place (a spare of a color that has one stays in the reserve)
+  on("[data-dbsort]", () => { const ids = overview.slots.filter((sl) => sl.kind !== "cabinet").flatMap((sl) => sl.spools)
+    .filter((s) => s.order_id === deliv.order && !homed.has(s.product_id)).map((s) => s.id);
+    deliv = null; setPref("deliv", "null"); drawDelivery(); sortIn(ids); });
   on("[data-dbmove]", async () => { try { showSpool(await api(`api/spools/${delivLast.id}`)); $("#panel [data-act=move]")?.click(); } catch (e) { toast(tr(e.message)); } });
   on("[data-dbdrop]", () => { delete deliv.missed; setPref("deliv", JSON.stringify(deliv)); drawDelivery(); });
   on("[data-dbmissed]", (e) => {
@@ -7684,8 +7693,11 @@ function auditLastHtml(last) {
     : last.kind === "empty" ? `<div class="msg">${L("{0} lies here, but is marked as empty.", title(last.spool))}
         <div class="actions"><button class="small" data-arestore="${last.spool.id}">${T("restore")}</button></div></div>`
     // an unknown tag, and an unscanned spool of its color is booked on another slot: that one? (asked once)
-    : last.kind === "guess" ? `<div class="msg">${title(last.spool)}: ${L("Is this the spool from {0}?", `<b>${esc(last.spool.slot_id ?? "–")}</b>`)}
-        <div class="actions"><button class="small primary" data-aguess="1">${L("Yes")}</button><button class="small" data-aguess="0">${L("No")}</button></div></div>`
+    : last.kind === "guess" ? ((last.spools?.length || 0) > 1   // several of its color on other slots: pick the slot it came from
+      ? `<div class="msg">${title(last.spool)}: ${L("Is this the spool from one of these slots?")}
+        <div class="actions">${last.spools.map((x) => `<button class="small" data-aguess="1" data-asid="${x.id}">${esc(x.slot_id ?? "–")}</button>`).join("")}<button class="small" data-aguess="0">${L("No")}</button></div></div>`
+      : `<div class="msg">${title(last.spool)}: ${L("Is this the spool from {0}?", `<b>${esc(last.spool.slot_id ?? "–")}</b>`)}
+        <div class="actions"><button class="small primary" data-aguess="1">${L("Yes")}</button><button class="small" data-aguess="0">${L("No")}</button></div></div>`)
     // scanned in the round of the free slots: book it on the slot it lies on
     : last.kind === "free" ? `<div class="msg">${L("{0} found. Tap the slot it lies on to book it there.", title(last.spool))}
         <div class="actions"><button class="small" data-aelse="${last.spool.id}">${L("Choose slot")}</button></div></div>`
@@ -7819,7 +7831,8 @@ function bindAudit() {
   });
   q("[data-aguess]", async (b) => {
     auditAuto = b.dataset.aguess === "1";
-    try { audit = await api("api/audit/guess", { method: "POST", body: { yes: b.dataset.aguess === "1" } }); await refresh(); drawAudit(); }
+    const body = { yes: b.dataset.aguess === "1" }; if (b.dataset.asid) body.spool_id = +b.dataset.asid;
+    try { audit = await api("api/audit/guess", { method: "POST", body }); await refresh(); drawAudit(); }
     catch (e) { toast(e.message); audit = await api("api/audit").catch(() => audit); drawAudit(); }
   });
   // found, but booked as taken out: back in its place (as "Put back" on the spool card)
@@ -8134,7 +8147,7 @@ function drawTmf() {
       <div class="tmfsum">${info}${srcs.size ? `<span class="sub" title="${esc(srcTxt)}">${!costKnown ? L("not every filament has a price") : ""}</span>` : `<span class="sub">${L("No prices known yet")}</span>`}</div>
     </div>
     <ul class="shop tmflist">${rows.join("")}</ul>` : `<p class="sub">${L("No printable objects found.")}</p>`;
-  html += `<details class="tmfobj"><summary>${Lp(tmf.objects.length, "{0} object", "{0} objects")}</summary><ul>${tmf.objects.map((o, i) => `<li>${esc(o.name || L("Object {0}", o.oid ?? i + 1))}${o.filament ? ` · Filament ${(o.paint_filaments?.length > 1 ? o.paint_filaments : [o.filament]).join(", ")}` : ""}${o.volume_cm3 != null ? ` · ${o.volume_cm3 > 0 && o.volume_cm3 < 0.1 ? "< 0.1" : o.volume_cm3} cm³` : ""}${o.est_g != null ? ` · ${o.est_g < 1 ? "" : "~"}${gText(o.est_g)}` : ""}</li>`).join("")}</ul></details>`;
+  html += `<details class="tmfobj"><summary>${Lp(tmf.objects.length, "{0} object", "{0} objects")}</summary><ul>${tmf.objects.map((o, i) => `<li>${esc(o.name || L("Object {0}", i + 1))}${o.filament ? ` · Filament ${(o.paint_filaments?.length > 1 ? o.paint_filaments : [o.filament]).join(", ")}` : ""}${o.volume_cm3 != null ? ` · ${o.volume_cm3 > 0 && o.volume_cm3 < 0.1 ? "< 0.1" : o.volume_cm3} cm³` : ""}${o.est_g != null ? ` · ${o.est_g < 1 ? "" : "~"}${gText(o.est_g)}` : ""}</li>`).join("")}</ul></details>`;
   // live updates (printer, scale) call this often: redrawing unchanged content would swallow clicks (Shop link) and close open details
   if (html === out._tmfHtml) return;
   out.innerHTML = out._tmfHtml = html;
@@ -9431,15 +9444,16 @@ async function loadSpending() {
   let d; try { d = await api("api/spending" + rangeQuery()); } catch (e) { return; }
   el.hidden = !d.lines.length && !d.orders && statRange.p === "12m";
   el.classList.toggle("open", spendOpen);
-  const m12 = d.months.reduce((a, m) => a + (m.total || 0), 0), sp = d.months.reduce((a, m) => a + m.spools, 0);
-  el.innerHTML = foldHead("spendfold", withI(L("Spending"), ihelp(L("Spending: what you paid for spools received in the chosen time (by the day they arrived), also for spools that are empty by now. Example: 12 spools this year for 230 €, even if 4 are used up."))), d.months.length ? (statRange.p === "12m" ? L("{0} in 12 months", money(m12)) : money(m12)) : L("no data yet")) + `<div class="foldbody">
-    ${d.months.length ? bars(d.months, "total", (v) => money(v).replace(/[,.]\d\d(?=\D*$)/, "")) : ""}
+  const m12 = d.months.reduce((a, m) => a + (m.total || 0), 0), sp = d.months.reduce((a, m) => a + m.spools, 0), any = sp > 0;     // STA-5: empty months are 0 bars
+  el.innerHTML = foldHead("spendfold", withI(L("Spending"), ihelp(L("Spending: what you paid for spools received in the chosen time (by the day they arrived), also for spools that are empty by now. Example: 12 spools this year for 230 €, even if 4 are used up."))), any ? (statRange.p === "12m" ? L("{0} in 12 months", money(m12)) : money(m12)) : L("no data yet")) + `<div class="foldbody">
+    ${any ? bars(d.months, "total", (v) => money(v).replace(/[,.]\d\d(?=\D*$)/, "")) : ""}
     <div class="spendsum"><span><b>${money(m12)}</b><span class="sub">${esc(Lp(sp, "{0} spool", "{0} spools"))}</span></span>
       ${sp ? `<span><b>${money(m12 / sp)}</b><span class="sub">${L("per spool on average")}</span></span>` : ""}
       ${d.credits_used ? `<span><b>${money(d.credits_used / 100)}</b><span class="sub">${L("saved with credits")}</span></span>` : ""}
       ${d.shipping ? `<span><b>${money(d.shipping)}</b><span class="sub">${L("shipping")}</span></span>` : ""}</div>
     ${d.lines.length ? `<h4>${L("Per line")}</h4><ul class="shop spendlines">${d.lines.map((l) => `<li><span class="grow">${esc(l.line)} <span class="sub">· ${esc(Lp(l.spools, "{0} spool", "{0} spools"))}${l.refills ? " · " + esc(L("{0} refills", l.refills)) : ""}</span></span><span class="sub">${esc(WUNIT() === "oz" ? L("{0}/lb", money(l.per_kg * 0.45359237)) : L("{0}/kg", money(l.per_kg)))}</span><b>${money(l.total)}</b></li>`).join("")}</ul>` : ""}
     <p class="sub">${L("From the price paid per spool (Options › Prices per delivery, or filled in from a recorded order).")}${d.unpriced ? " " + esc(Lp(d.unpriced, "{0} spool has no price yet.", "{0} spools have no price yet.")) : ""}${d.credits_earned ? " " + esc(L("Credits earned: {0}.", d.credits_earned.toLocaleString(NUMLOC()))) : ""}</p></div>`;
+  el.querySelectorAll(".months").forEach((m) => (m.scrollLeft = m.scrollWidth));     // STA-5/14: 12 bars, phones start at the latest month
   $("#spendfold").onclick = () => { spendOpen = !spendOpen; setPref("spendFold", spendOpen ? "1" : "0"); foldTo(el, spendOpen); };
 }
 function bars(rows, key, fmtv, pick = false) {
@@ -9706,7 +9720,7 @@ async function loadCache() {
   let d; try { d = await api("api/cache"); } catch (e) { return; }
   const use = (x) => x.count ? `${Lp(x.count, "{0} file", "{0} files")} · ${fmtSize(x.bytes).replace(" ", "\u00a0")}` : L("Empty");
   $("#cache3d").textContent = use(d.previews); $("#cache3dclear").disabled = !d.previews.count;
-  $("#cachearc").textContent = use(d.archive); $("#cachearcclear").disabled = !d.archive.count;
+  $("#cachearc").textContent = use({ ...d.archive, bytes: d.archive.file_bytes ?? d.archive.bytes }); $("#cachearcclear").disabled = !d.archive.count;     // the previews have their own line
 }
 $("#cache3dclear").onclick = async () => {
   if (!await askConfirm(L("Delete the 3D previews? They are made again when you open a print in 3D."), { ok: L("Delete") })) return;
@@ -10288,7 +10302,8 @@ function editOrderDialog(o, balance) {
     const have = balance + (o.credits_taken != null ? +o.credits_taken : +o.credits_used || 0), after = Math.max(0, have - Math.min(have, used) + (was && o.credits_booked !== false ? whole("#eEarn") - was : 0));
     q("#eSum").innerHTML = `${other ? "" : `<span>${L("Subtotal")}</span><b>${money(sub)}</b><span>${L("Shipping")}</span><b>${money(ship)}</b>
       <span>${L("Credits")}</span><b>${used ? "−" : ""}${money(used / 100)}</b><span class="tot">${L("Total")}</span><b class="tot">${money(Math.max(0, sub + ship - used / 100))}</b>`}
-      <span class="sub span2">${esc(L("credits afterwards: {0}", credNum(after)))}</span>`;
+      <span class="sub span2">${esc(L("credits afterwards: {0}", credNum(after)))}</span>
+      ${used > have ? `<span class="sub span2 owarn" role="status">${esc(L("That is more than the {0} credits PixxelSpool knows of. Compare your credits with the Bambu Lab shop once.", credNum(have)))}</span>` : ""}`;
   };
   const close = () => { document.removeEventListener("keydown", key, true); wrap.classList.remove("in"); setTimeout(() => wrap.remove(), 180); };
   const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };

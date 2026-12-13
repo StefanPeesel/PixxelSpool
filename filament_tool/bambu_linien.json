@@ -1,6 +1,6 @@
 {
- "as_of": "2026-12",
- "source": "Bambu Lab store (DE), 12.2026",
+ "as_of": "2026-12-13",
+ "source": "Bambu Lab EU store (/de), regular prices without sales, 13.12.2026",
  "currency": "EUR",
  "order": [
   "PLA Basic",
@@ -551,7 +551,8 @@
      "es": "Resistencia térmica excepcional"
     }
    ],
-   "dia": "0.03"
+   "dia": "0.03",
+   "weight": "05_1"
   },
   "PA6-GF": {
    "uvp": 62.99,
@@ -616,7 +617,8 @@
      "es": "Alta resistencia a la tracción"
     }
    ],
-   "dia": "0.03"
+   "dia": "0.03",
+   "weight": "05_1"
   },
   "PC": {
    "uvp": 42.99,
@@ -1193,6 +1195,10 @@
     }
    ],
    "dia": "0.03"
+  },
+  "Support for PA/PET": {
+   "uvp": 41.99,
+   "weight": "05"
   }
  }
 }

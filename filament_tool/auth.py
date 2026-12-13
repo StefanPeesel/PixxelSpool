@@ -170,7 +170,8 @@ def token(days: int = DAYS, exp: int = 0) -> str:
 
 
 def _parse(tok: str, data: dict):
-    """(exp, session id or None for an old cookie from before sessions) of a correctly signed, unexpired token."""
+    """(exp, session id or None for an old cookie from before sessions, which is no longer valid) of a correctly
+    signed, unexpired token."""
     parts = str(tok or "").split(".")
     if len(parts) == 3:
         exp, sid, sig = parts
@@ -194,24 +195,13 @@ def valid(tok: str) -> bool:
         return False
     if not got:
         return False
-    if got[1] is None:                    # cookie from before sessions: valid until it expires or one is signed out
-        return not data.get("legacy_off")
+    if got[1] is None:                    # cookie from before sessions: no longer valid, every browser signs in once more
+        return False
     return got[1] in (data.get("sessions") or {})
 
 
-def old_cookie(tok: str):
-    """Expiry of a valid cookie from before sessions (to swap it for a new one), else None."""
-    data = _load()
-    try:
-        got = _parse(tok, data) if data.get("password") and not data.get("legacy_off") else None
-    except (ValueError, KeyError, TypeError):
-        return None
-    return got[0] if got and got[1] is None else None
-
-
 def end_session(tok: str) -> None:
-    """Sign-out: the cookie's session is removed on the server. Old cookies from before sessions cannot be told
-    apart, so signing out one of them ends all of them (those devices sign in once more)."""
+    """Sign-out: the cookie's session is removed on the server (an old cookie from before sessions is invalid anyway)."""
     with _lock:
         data = _load()
         if not data.get("password"):
@@ -220,12 +210,9 @@ def end_session(tok: str) -> None:
             got = _parse(tok, data)
         except (ValueError, KeyError, TypeError):
             return
-        if not got:
+        if not got or got[1] is None:
             return
-        if got[1] is None:
-            data["legacy_off"] = True
-        else:
-            (data.get("sessions") or {}).pop(got[1], None)
+        (data.get("sessions") or {}).pop(got[1], None)
         _save(data)
 
 

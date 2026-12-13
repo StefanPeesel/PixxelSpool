@@ -15,18 +15,23 @@ DATA_DIR = host.data_dir()          # repo/data on the Pi, %APPDATA%/PixxelSpool
 DB_NAME = "inventory.db"
 DB_PATH = DATA_DIR / DB_NAME
 
-# "Reset PixxelSpool" (Options › System): the request only leaves this marker and restarts. On the next start, before
-# anything opens the files, the data files are deleted (the user confirmed it and was advised to download a backup
-# first), so PixxelSpool starts like a new installation with the setup assistant. The folder of automatic backups
-# and the logs stay (the dialog says so, OPT-5).
+# "Reset to factory settings" (Options › System): the request only leaves this marker and restarts. On the next start,
+# before anything opens the files, everything PixxelSpool wrote is deleted (the user confirmed it and was advised to
+# download a backup first): data, automatic backups, logs, print archive, pictures, caches, sign-ins. PixxelSpool then
+# starts like a new installation with the setup assistant. What belongs to the installation stays: setup.json
+# (install.sh), options.json (Home Assistant), the update guard, the app's lock and window profile, a catalog put here.
 RESET_MARKER = DATA_DIR / "factory-reset.pending"
 RESET_FILES = ("inventory.db", "inventory.db-wal", "inventory.db-shm", "settings.json", "bambu.json",
                "homeassistant.json", "auth.json", "push.json", "offsite.json", "wireless_readers.json", "job_names.json", "job_done.json",
                "settings.json.tmp", "settings.damaged.json", "batch.json",
                # COD-1/OPT-1: a running stock check, the bulk inventory's undo list and their unfinished writes
                "audit.json", "audit.tmp", "batch-undo.json", "batch.tmp")
-# COD-1: the print archive (print files) and the plate pictures of prints (a new database gives out ids 1, 2, … again)
-RESET_DIRS = ("archive", "archive-backup", "thumbs")
+RESET_FILES += ("homeassistant.json.bak", "auth.tmp", "push.tmp", "offsite.tmp", "bambu.tmp", "homeassistant.tmp",
+                "wireless_readers.tmp", "job_names.json.tmp", "job_done.json.tmp")
+# COD-1: the print archive (print files) and the plate pictures of prints (a new database gives out ids 1, 2, … again);
+# the owner's decision: the automatic backups and the printer pictures go too
+RESET_DIRS = ("archive", "archive-backup", "thumbs", "backups", "printer-images")
+RESET_GLOBS = ("hms-*.json",)       # caches: error texts of the printers
 
 
 def _factory_reset() -> None:
@@ -36,12 +41,15 @@ def _factory_reset() -> None:
         for name in RESET_FILES:
             if (DATA_DIR / name).exists():
                 (DATA_DIR / name).unlink()
-        for img in (DATA_DIR / "printer-images").glob("*.img"):     # #169: own printer pictures
-            img.unlink()
         import shutil
         for name in RESET_DIRS:
             if (DATA_DIR / name).is_dir():
                 shutil.rmtree(DATA_DIR / name)
+        for pat in RESET_GLOBS:
+            for f in DATA_DIR.glob(pat):
+                f.unlink()
+        # logs last and without failing: a log file another process still holds (Windows) must not keep the reset open
+        shutil.rmtree(DATA_DIR / "logs", ignore_errors=True)
         RESET_MARKER.unlink()
         logging.getLogger("db").info("PixxelSpool reset: data files deleted")
     except OSError as e:

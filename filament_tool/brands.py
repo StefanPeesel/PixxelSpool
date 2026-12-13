@@ -168,29 +168,50 @@ def price_list(conn: sqlite3.Connection) -> list:
         "GROUP BY l.id ORDER BY l.brand IS NOT NULL, l.name")]
 
 
-# Standard prices of Bambu Lab lines: one spool (1 kg with spool) in the Bambu Lab EU store, euro incl. German VAT,
-# as of SHOP_PRICES_AS_OF. Filled in once for lines without a price; users change them under Statistics.
-SHOP_PRICES_AS_OF = "2026-11"
+# Standard prices of Bambu Lab lines: one spool (with spool, the smallest size the store sells) at the regular price
+# of the Bambu Lab EU store (/de, not a sale price), euro incl. German VAT, as of SHOP_PRICES_AS_OF. Same values as
+# "uvp" in bambu_linien.json. Filled in once for lines without a price; users change them under Statistics.
+SHOP_PRICES_AS_OF = "2026-12-13"
 SHOP_PRICES = {
-    "PLA Basic": 25.99, "PLA Matte": 25.99, "PETG HF": 25.99, "PETG Translucent": 25.99, "ABS": 25.99,
-    "PLA Silk+": 25.99, "PLA Translucent": 27.99, "PLA Wood": 27.99, "PLA Sparkle": 27.99, "PLA Marble": 27.99,
+    "PLA Basic": 19.99, "PLA Matte": 19.99, "PETG HF": 25.99, "PETG Translucent": 19.99, "ABS": 19.99,
+    "PLA Silk+": 19.99, "PLA Translucent": 19.99, "PLA Wood": 27.99, "PLA Sparkle": 27.99, "PLA Marble": 27.99,
     "PLA Metal": 27.99, "PLA Galaxy": 27.99, "PLA Glow": 27.99, "PLA Aero": 47.99, "PLA-CF": 29.99,
     "PETG-CF": 35.99, "ABS-GF": 31.99, "ASA": 24.99, "ASA-CF": 38.99, "ASA Aero": 51.99, "PC": 42.99,
     "PC FR": 56.99, "PA6-CF": 44.99, "PA6-GF": 62.99, "PAHT-CF": 53.99, "PET-CF": 48.99, "PPA-CF": 155.99,
-    "TPU for AMS": 39.99, "TPU 95A HF": 34.99, "TPU 85A": 43.99, "TPU 90A": 43.99, "Support for PLA": 25.99,
+    "TPU for AMS": 39.99, "TPU 95A HF": 34.99, "TPU 85A": 47.99, "TPU 90A": 43.99, "Support for PLA": 25.99,
+}
+# Earlier standard prices (as of -> prices). A line that still has the one its installation got was never changed by
+# the user and moves to the new one once (euro only); a price the user typed, and the spools' own prices, stay.
+OLD_SHOP_PRICES = {
+    "2026-11": {
+        "PLA Basic": 25.99, "PLA Matte": 25.99, "PETG HF": 25.99, "PETG Translucent": 25.99, "ABS": 25.99,
+        "PLA Silk+": 25.99, "PLA Translucent": 27.99, "PLA Wood": 27.99, "PLA Sparkle": 27.99, "PLA Marble": 27.99,
+        "PLA Metal": 27.99, "PLA Galaxy": 27.99, "PLA Glow": 27.99, "PLA Aero": 47.99, "PLA-CF": 29.99,
+        "PETG-CF": 35.99, "ABS-GF": 31.99, "ASA": 24.99, "ASA-CF": 38.99, "ASA Aero": 51.99, "PC": 42.99,
+        "PC FR": 56.99, "PA6-CF": 44.99, "PA6-GF": 62.99, "PAHT-CF": 53.99, "PET-CF": 48.99, "PPA-CF": 155.99,
+        "TPU for AMS": 39.99, "TPU 95A HF": 34.99, "TPU 85A": 43.99, "TPU 90A": 43.99, "Support for PLA": 25.99,
+    },
 }
 
 
 def fill_shop_prices(conn: sqlite3.Connection) -> int:
-    """Once per installation: give Bambu lines without a price the shop price (only for euro, the prices are in EUR)."""
+    """Once per installation: give Bambu lines without a price the shop price (only for euro, the prices are in EUR).
+    Once per new SHOP_PRICES_AS_OF: lines still at the earlier standard price get the new one, lines new in the list
+    and without a price get theirs."""
     st = settings.load()
-    if st.get("shop_prices"):
+    done = str(st.get("shop_prices") or "")
+    if done == SHOP_PRICES_AS_OF:
         return 0
     n = 0
     if str(st.get("currency") or "€").strip() in ("€", "EUR"):
+        old = OLD_SHOP_PRICES.get(done, {}) if done else {}
         for name, price in SHOP_PRICES.items():
-            n += conn.execute("UPDATE lines SET price = ? WHERE name = ? AND brand IS NULL AND price IS NULL",
-                              (price, name)).rowcount
+            if not done or name not in old:
+                n += conn.execute("UPDATE lines SET price = ? WHERE name = ? AND brand IS NULL AND price IS NULL",
+                                  (price, name)).rowcount
+            elif old[name] != price:
+                n += conn.execute("UPDATE lines SET price = ? WHERE name = ? AND brand IS NULL AND price = ?",
+                                  (price, name, old[name])).rowcount
     settings.save({"shop_prices": SHOP_PRICES_AS_OF})
     return n
 
@@ -319,7 +340,10 @@ def weigh(conn: sqlite3.Connection, spool_id: int, gross, net=None) -> dict:
         g = _int(gross, 0, 20000)
         if g is None:
             raise InventoryError("Please enter the weight in grams")
-        rest = max(0, g - tare_g(sp))
+        if g < tare_g(sp):      # OPT-8: also for API clients; most likely the filament alone (net_g) was meant
+            raise InventoryError(f"That is less than the empty spool weighs ({tare_g(sp)} g). "
+                                 "Enter the filament alone (“Filament only”) or correct the empty spool weight.")
+        rest = g - tare_g(sp)
     pct = max(0, min(100, round(rest * 100 / net_g(sp))))
     conn.execute("UPDATE spools SET remain_pct = ?, measured_g = ?, measured_at = datetime('now', 'localtime'), "
                  "opened_at = CASE WHEN ? < 98 THEN COALESCE(opened_at, date('now', 'localtime')) ELSE opened_at END, "

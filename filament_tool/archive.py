@@ -207,9 +207,42 @@ def listing() -> list:
     return out
 
 
+def _room(f: Path, m: dict) -> int:
+    """ARC-6: the room a file takes in the archive: the file and its 3D previews (they go with it)."""
+    n = m.get("size") or 0
+    for x in f.parent.glob(f"{f.stem}.p*.bin"):
+        try:
+            n += x.stat().st_size
+        except OSError:
+            pass
+    return n
+
+
 def usage() -> dict:
-    fs = _files()
-    return {"count": len(fs), "bytes": sum(m.get("size") or 0 for _, m in fs), "limit": limit()}
+    fs = _files()      # bytes: what counts against the limit (with the 3D previews), file_bytes: the print files alone
+    return {"count": len(fs), "bytes": sum(_room(f, m) for f, m in fs), "file_bytes": sum(m.get("size") or 0 for _, m in fs), "limit": limit()}
+
+
+def prune_plan(lim: Optional[int] = None, keep_sha: str = "") -> list:
+    """ARC-1: the files that go to fit into lim bytes (default: the limit set): the ones printed longest ago first,
+    but only as many as needed: one an older file's removal made room for anyway stays. [(path, meta, bytes)],
+    printed longest ago first. The confirmation in Options › Printer lists exactly these."""
+    lim = limit() if lim is None else lim
+    fs = sorted(((f, m, _room(f, m)) for f, m in _files()),
+                key=lambda x: (x[1].get("used") or x[1].get("added") or "", x[0].stem))     # as Options › Printer shows it
+    total = sum(x[2] for x in fs)
+    gone = []
+    for x in fs:
+        if total <= lim:
+            break
+        if x[0].stem != keep_sha:
+            gone.append(x)
+            total -= x[2]
+    for x in reversed(gone[:]):     # the newest of them first: still fits without removing it → it stays
+        if total + x[2] <= lim:
+            gone.remove(x)
+            total += x[2]
+    return gone
 
 
 def remove(sha: str) -> bool:
@@ -255,21 +288,22 @@ def clear() -> int:
 
 
 def _prune(keep_sha: str = "") -> None:
-    """Past the limit, or when the disk runs short, the files printed longest ago go."""
-    fs = sorted(_files(), key=lambda x: (x[1].get("used") or x[1].get("added") or "", x[0].stem))     # as Options › Printer shows it (ARC-1)
-    total = sum(m.get("size") or 0 for _, m in fs)
-    for f, m in fs:
+    """Past the limit, or when the disk runs short, the files printed longest ago go (ARC-1: past the limit only as
+    many as needed, see prune_plan)."""
+    for f, m, _n in prune_plan(keep_sha=keep_sha):
+        remove(f.stem)
+        log.info("Print archive: %s removed (room for newer ones)", m.get("name"))
+    for f, m in sorted(_files(), key=lambda x: (x[1].get("used") or x[1].get("added") or "", x[0].stem)):
         try:
             short = shutil.disk_usage(f.parent).free < MIN_FREE
         except OSError:
             short = False
-        if total <= limit() and not short:
+        if not short:
             break
         if f.stem == keep_sha:
             continue
         remove(f.stem)
-        total -= m.get("size") or 0
-        log.info("Print archive: %s removed (room for newer ones)", m.get("name"))
+        log.info("Print archive: %s removed (the disk runs short)", m.get("name"))
 
 
 def settle() -> None:

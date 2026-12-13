@@ -1653,9 +1653,9 @@ header img.logo, header h1 { cursor: pointer; -webkit-tap-highlight-color: trans
   .kpi b { font-size: 19px; }
   .kpis .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
   /* monthly bars: six months fit a phone, older ones are scrolled to sideways (STA-14: not hidden, still tappable) */
-  #statsbox .months { gap: 8px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
-  #statsbox .months::-webkit-scrollbar { display: none; }
-  #statsbox .months .mbar { flex: 0 0 calc((100% - 40px) / 6); }
+  #statsbox .months, #spending .months { gap: 8px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+  #statsbox .months::-webkit-scrollbar, #spending .months::-webkit-scrollbar { display: none; }
+  #statsbox .months .mbar, #spending .months .mbar { flex: 0 0 calc((100% - 40px) / 6); }     /* STA-5: spending has 12 bars too */
   .matbars li { grid-template-columns: 62px 1fr auto; gap: 8px; }
   .matbars li .sub { display: none; }
   .optgrid.prices { grid-template-columns: minmax(0, 1fr) auto; }
@@ -2440,6 +2440,12 @@ ul.shop .qty button { min-width: 30px; padding-left: 0; padding-right: 0; }
 .orderdlg .ordsum b { text-align: right; }
 .orderdlg .ordsum .tot { font-weight: 700; font-size: 16px; border-top: 1px solid var(--line); padding-top: 4px; margin-top: 2px; }
 .orderdlg .ordsum .span2 { grid-column: 1 / -1; margin-top: 4px; }
+.orderdlg .ordsum .owarn { color: var(--warn); }     /* BES-3: more credits used than the balance shows */
+/* ARC-1: the print files that go when the archive gets less room, each with its size */
+.arcgone { list-style: none; margin: 0 0 8px; padding: 0; max-height: 40vh; overflow-y: auto; }
+.arcgone li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.arcgone li span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.arcgone li .sub { white-space: nowrap; }
 /* #171: "Add credits": two fields side by side, the checkbox below */
 .noagain { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; cursor: pointer; }
 .noagain input { width: 18px; height: 18px; margin: 0; }
@@ -3910,7 +3916,9 @@ body.arranging main { margin-top: max(0px, calc(var(--modeh, 0px) - var(--headh,
 .tsteps button { all: unset; cursor: pointer; display: flex; align-items: center; gap: 7px; border-radius: 99px; }
 .tsteps button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .tidyset > .tsteps { margin: 0 0 6px; }
+.modebar .mshort { display: none; }     /* ROB-9: the short "End" on phones */
 @media (max-width: 640px) { .tsteps li:not(.on) span { display: none; } .tsteps li + li::before { width: 14px; } .modebar button.link { font-size: 15px; } }
+@media (max-width: 640px) { .modebar .mlong { display: none; } .modebar .mshort { display: inline; } }
 /* a phone: only the numbers, else the buttons left and right do not fit beside the steps */
 @media (max-width: 420px) { .tsteps li.on span { display: none; } .modebar { gap: 8px; } }
 /* the glass bar at the bottom: preview, moving by hand, and the step card while moving the spools */

@@ -12,7 +12,7 @@
 #   --service NAME  name of the systemd service (default pixxelspool)
 #   --no-i2c        do not enable I2C (USB reader only)
 #   --no-wifi-fix   do not disable Wi-Fi power saving
-#   --lang de|en|es UI language (asked on the first run if not given)
+#   --lang de|en|es|fr|nl  UI language (asked on the first run if not given; fr/nl: installer texts in English)
 #   --remote        also set up remote access via Tailscale (asked if not given)
 #   --no-remote     do not set up remote access
 #   --no-os-updates do not turn on automatic security updates of the system
@@ -54,7 +54,7 @@ USER_NAME="$(id -un)"
 SETTINGS="$DIR/data/settings.json"
 LOG="$DIR/install.log"
 UNIT_DIR="$HOME/.config/systemd/user"
-# t "Deutsch" "English" "Español": text in the chosen language (English when nothing was chosen)
+# t "Deutsch" "English" "Español": text in the chosen language (English when nothing was chosen, and for fr/nl)
 t() { case "$UI_LANG" in de) printf '%s' "$1" ;; es) printf '%s' "$3" ;; *) printf '%s' "$2" ;; esac; }   # English is the fallback
 
 # the name this Pi really answers to in the home network (avahi may have picked "name-2.local")
@@ -105,17 +105,17 @@ abort() {
 }
 
 # ------------------------------------------------------------------ language
-case "$UI_LANG" in de|en|es|"") ;; *) echo "--lang: de, en, es" >&2; exit 1 ;; esac
+case "$UI_LANG" in de|en|es|fr|nl|"") ;; *) echo "--lang: de, en, es, fr, nl" >&2; exit 1 ;; esac
 if [ -z "$UI_LANG" ] && [ -f "$SETTINGS" ]; then
   UI_LANG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("lang", ""))' "$SETTINGS" 2>/dev/null || true)"
 fi
 if [ -z "$UI_LANG" ]; then
   if [ "$WIZ" = 1 ]; then
-    UI_LANG="$(wt --nocancel --menu "\nSprache / Language / Idioma" 14 50 3 de "Deutsch" en "English" es "Español")" || UI_LANG=en
+    UI_LANG="$(wt --nocancel --menu "\nSprache / Language / Idioma / Langue / Taal" 15 50 5 de "Deutsch" en "English" es "Español" fr "Français" nl "Nederlands")" || UI_LANG=en
   elif [ -t 0 ] && [ "$YES" = 0 ]; then
-    echo "Sprache / Language / Idioma:   1) Deutsch   2) English   3) Español"
-    read -r -p "[1-3]: " a
-    case "$a" in 1) UI_LANG=de ;; 3) UI_LANG=es ;; *) UI_LANG=en ;; esac
+    echo "Sprache / Language / Idioma / Langue / Taal:   1) Deutsch   2) English   3) Español   4) Français   5) Nederlands"
+    read -r -p "[1-5]: " a
+    case "$a" in 1) UI_LANG=de ;; 3) UI_LANG=es ;; 4) UI_LANG=fr ;; 5) UI_LANG=nl ;; *) UI_LANG=en ;; esac
   else
     UI_LANG=en
   fi

@@ -244,13 +244,8 @@ async def require_login(request: Request, call_next):
             or sidebar_signed_in(request):
         return await call_next(request)
     tok = request.cookies.get(auth.COOKIE, "")
-    if auth.valid(tok):
-        resp = await call_next(request)
-        exp = auth.old_cookie(tok)
-        if exp:     # SIC-2: a cookie from before sessions becomes one that signing out can end
-            resp.set_cookie(auth.COOKIE, auth.token(exp=exp), max_age=max(1, int(exp - time.time())), httponly=True,
-                            samesite="lax", secure=(request.headers.get("x-forwarded-proto") or request.url.scheme) == "https")
-        return resp
+    if auth.valid(tok):     # SIC-2: only cookies with a session; those from before sessions sign in once more
+        return await call_next(request)
     if path.startswith("/api/"):
         return JSONResponse({"error": "login", "login": True}, status_code=401)
     from fastapi.responses import RedirectResponse
@@ -627,10 +622,13 @@ def _audit_link(conn: sqlite3.Connection, tag: dict, here: Optional[str]):
     seed = next((x for x in seeds if x["slot_id"] == here), None)
     if seed:
         return _audit_apply(conn, seed["id"], tag)
-    # asked once per tag: after "No" it is an unknown tag
-    other = next((x for x in seeds if str(x["id"]) not in _audit["seen"]), None) or (seeds[0] if seeds else None)
-    if other and tag.get("tray_uid") not in _audit["uids"]:
-        _audit["guess"] = {"tag": tag, "spool_id": other["id"], "found_at": here}
+    # asked once per tag: after "No" it is an unknown tag. Several such spools on other slots: all are offered
+    # (those not checked yet first)
+    others = [x for x in seeds if str(x["id"]) not in _audit["seen"]] + [x for x in seeds if str(x["id"]) in _audit["seen"]]
+    others = [x for i, x in enumerate(others) if x["slot_id"] not in [y["slot_id"] for y in others[:i]]]  # one per slot
+    if others and tag.get("tray_uid") not in _audit["uids"]:
+        _audit["guess"] = {"tag": tag, "spool_id": others[0]["id"], "spool_ids": [x["id"] for x in others[:12]],
+                           "found_at": here}
     return None
 
 
@@ -671,7 +669,9 @@ def _audit_scan(tag: dict) -> None:
         linked = r is None and not free and _audit_link(conn, tag, here)
         r = r or linked
         if r is None and _audit.get("guess"):
-            guess = dict(conn.execute(logic.SPOOL_SELECT + " WHERE s.id = ?", (_audit["guess"]["spool_id"],)).fetchone())
+            g = _audit["guess"]
+            guess = [dict(x) for i in (g.get("spool_ids") or [g["spool_id"]])
+                     for x in [conn.execute(logic.SPOOL_SELECT + " WHERE s.id = ?", (i,)).fetchone()] if x]
         nxt = _audit["idx"] + 1
         if (not free and r is not None and r["slot_id"] != here and nxt < len(_audit["order"]) and _audit["order"][nxt] == r["slot_id"]
                 and _audit_done(conn, here)):
@@ -681,7 +681,7 @@ def _audit_scan(tag: dict) -> None:
     if linked:
         broadcast({"type": "changed"})
     if r is None and guess:             # "Is this the spool from …?"
-        _audit["last"] = {"kind": "guess", "spool": guess, "found_at": here}
+        _audit["last"] = {"kind": "guess", "spool": guess[0], "spools": guess, "found_at": here}
     elif r is None:
         _audit_unknown(tag.get("tray_uid"))
         _audit["last"] = {"kind": "unknown"}
@@ -1545,8 +1545,12 @@ def print_thumb(print_id: int, big: int = 0):
 # ---------------------------------------------------------------- print archive (archive.py)
 
 @app.get("/api/archive")
-def archive_list():
-    return {"files": archive.listing(), **archive.usage(), "on": archive.on()}
+def archive_list(fit: int = 0):
+    """fit (GB, ARC-1): also the files that would go with this much room ("gone"), as the confirmation lists them"""
+    out = {"files": archive.listing(), **archive.usage(), "on": archive.on()}
+    if fit > 0:
+        out["gone"] = [{"sha": f.stem, "name": m.get("name"), "size": n} for f, m, n in archive.prune_plan(fit * 1024 ** 3)]
+    return out
 
 
 @app.delete("/api/archive")
@@ -2221,7 +2225,9 @@ def _ams_view(only: str = "") -> list:
                     r = conn.execute(logic.SPOOL_SELECT + " WHERE s.tray_uid = ?", (tr["tray_uuid"],)).fetchone()
                     sp = dict(r) if r else None
                     if sp is None:   # unknown Bambu spool: which color it is and whether an unscanned spool waits for it
-                        extra = {"match": _ams_match(conn, tr)}
+                        extra = {"match": _ams_match(conn, tr),     # DRU-9: "Not now" on any device, also over a restart
+                                 "skipped": conn.execute("SELECT 1 FROM notices WHERE key = ?",
+                                                         (f"newspool-skip:{tr['tray_uuid']}",)).fetchone() is not None}
                 elif logic._no_tag_tray(tr):   # no Bambu tag: a spool assigned by hand?
                     r = conn.execute(logic.SPOOL_SELECT + " WHERE s.ams_bound = 1 AND s.ams_slot = ? AND s.printer_id = ? "
                                      "AND s.status != 'empty'", (tr["name"], pid)).fetchone()
@@ -2837,17 +2843,24 @@ def audit_confirm(payload: dict = Body(...)):
 
 @app.post("/api/audit/guess")
 def audit_guess(payload: dict = Body(...)):
-    """The answer to "Is this the spool from …?": yes = the tag is linked to that spool, found here; no = unknown tag."""
+    """The answer to "Is this the spool from …?": yes = the tag is linked to that spool (spool_id: the one picked of
+    several), found here; no = unknown tag."""
     g = _audit.get("guess")
     if not _audit["active"] or not g:
         raise logic.InventoryError("Invalid request")
+    cands = g.get("spool_ids") or [g["spool_id"]]
+    pick = payload.get("spool_id")
+    pick = int(pick) if isinstance(pick, (int, str)) and str(pick).isdigit() else None if pick is None else -1
+    if payload.get("yes") is True and pick is not None and pick not in cands:
+        raise logic.InventoryError("Invalid request")
+    pick = cands[0] if pick is None else pick
     _audit["guess"], uid = None, g["tag"].get("tray_uid")
     sp = None
     if payload.get("yes") is True:
         with db.session() as conn:
-            free = conn.execute("SELECT 1 FROM spools WHERE id = ? AND tray_uid IS NULL", (g["spool_id"],)).fetchone()
+            free = conn.execute("SELECT 1 FROM spools WHERE id = ? AND tray_uid IS NULL", (pick,)).fetchone()
             taken = conn.execute("SELECT 1 FROM spools WHERE tray_uid = ?", (uid,)).fetchone()
-            sp = dict(_audit_apply(conn, g["spool_id"], g["tag"])) if free and not taken else None
+            sp = dict(_audit_apply(conn, pick, g["tag"])) if free and not taken else None
     if sp:
         kind = "ok" if sp["slot_id"] == g["found_at"] else "misplaced"
         _audit["seen"][str(sp["id"])] = {"kind": kind, "found_at": g["found_at"]}
@@ -4141,6 +4154,18 @@ def ams_adopt(payload: dict = Body(...)):
         sp = logic.adopt_ams(conn, tray, int(pid) if pid else None, fo if isinstance(fo, bool) else None, _order_arg(payload))
     broadcast({"type": "changed"})
     return sp
+
+
+@app.post("/api/ams/skip")
+def ams_skip(payload: dict = Body(...)):
+    """DRU-9: "Not now" in the dialog "New spool detected": the server remembers it for this Bambu tag, so no device
+    asks again (also after a restart). Adding the spool by hand or scanning it still works."""
+    uuid = str(payload.get("tray_uuid") or "").strip()
+    if not re.fullmatch(r"[0-9A-Fa-f]{8,64}", uuid):
+        raise logic.InventoryError("AMS slot not found")
+    notices.remember("newspool", f"newspool-skip:{uuid}", "New spool detected", [])
+    broadcast({"type": "changed"})
+    return {"ok": True}
 
 
 @app.get("/api/ams/assign")

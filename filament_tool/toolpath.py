@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Optional
 
 log = logging.getLogger("archive")
-VERSION = 2
+VERSION = 3                 # ARC-6: 3 = capped at MAX_SEG (older, oversized previews are made again once)
 MAX_SEG = 300_000           # segments a phone still turns smoothly
 # mm a point may lie off a straight line and still be left out, by the size of the G-code (MB): a big print is
 # seen from further away
