@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import errno
 import ipaddress
 import json
 import logging
@@ -190,7 +191,7 @@ def start() -> None:
         ready = threading.Event()
         _thread = threading.Thread(target=_run, args=(c, ready), daemon=True, name="vprinter")
         _thread.start()
-        ready.wait(15)     # until it listens (or gave up), so a stop right after finds its loop
+        ready.wait(40)     # until it listens (or gave up), so a stop right after finds its loop
 
 
 def stop() -> None:
@@ -224,11 +225,11 @@ def _run(c: dict, ready: threading.Event) -> None:
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(str(crt), str(key))
         srv = _Printer(c, ip, ctx)
-        servers.append(loop.run_until_complete(asyncio.start_server(srv.mqtt, "0.0.0.0", MQTT_PORT, ssl=ctx)))
-        servers.append(loop.run_until_complete(asyncio.start_server(srv.ftp, "0.0.0.0", FTP_PORT, ssl=ctx)))
+        servers.append(loop.run_until_complete(_listen(srv.mqtt, MQTT_PORT, ctx)))
+        servers.append(loop.run_until_complete(_listen(srv.ftp, FTP_PORT, ctx)))
         for port in (3000, 3002):        # bind handshake of newer slicers: only logged for now
             try:
-                servers.append(loop.run_until_complete(asyncio.start_server(srv.probe(port), "0.0.0.0", port)))
+                servers.append(loop.run_until_complete(_listen(srv.probe(port), port)))
             except OSError as e:
                 _event(f"port {port} not open: {e}")
         loop.create_task(srv.announce())
@@ -253,6 +254,17 @@ def _run(c: dict, ready: threading.Event) -> None:
             loop.close()
         except Exception:
             pass
+
+
+async def _listen(handler, port: int, ctx=None):
+    """A port that was just given up (a restart) may still be in use for a few seconds: try again for a while."""
+    for i in range(15):
+        try:
+            return await asyncio.start_server(handler, "0.0.0.0", port, ssl=ctx)
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE or i == 14:
+                raise
+            await asyncio.sleep(1)
 
 
 # ------------------------------------------------------------------ the printer
@@ -536,11 +548,38 @@ class _Printer:
             self._file_plate(name)
 
     def probe(self, port: int):
+        """Adding a printer by its IP address: the slicer asks who is there ("detect"). Frames: A5 A5, the frame length
+        (2 bytes, little-endian, all of it), JSON, A7 A7."""
         async def handle(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
             peer = w.get_extra_info("peername")
+            buf = b""
             try:
-                data = await asyncio.wait_for(r.read(1024), 10)
-                _event(f"port {port} from {peer[0]}: {data[:200]!r}")
+                while True:
+                    chunk = await asyncio.wait_for(r.read(4096), 30)
+                    if not chunk:
+                        break
+                    buf += chunk
+                    while len(buf) >= 6 and buf[:2] == b"\xa5\xa5":
+                        n = int.from_bytes(buf[2:4], "little")
+                        end = buf.find(b"\xa7\xa7", 4)
+                        if end < 0:
+                            break
+                        n = n if 6 <= n <= end + 2 else end + 2
+                        body, buf = buf[4:n - 2], buf[n:]
+                        try:
+                            cmd = (json.loads(body).get("login") or {})
+                        except ValueError:
+                            cmd = {}
+                        _event(f"port {port} from {peer[0]}: {cmd.get('command')}")
+                        if cmd.get("command") == "detect":
+                            out = json.dumps({"login": {"command": "detect", "sequence_id": cmd.get("sequence_id", "0"),
+                                                        "id": self.sn, "model": self.c["model"], "name": self.c["name"],
+                                                        "version": "01.04.00.00", "bind": "free", "connect": "lan",
+                                                        "dev_cap": 1}}, separators=(",", ":")).encode()
+                            w.write(b"\xa5\xa5" + (len(out) + 6).to_bytes(2, "little") + out + b"\xa7\xa7")
+                            await w.drain()
+                    if len(buf) > 65536 or (len(buf) >= 2 and buf[:2] != b"\xa5\xa5"):
+                        break
             except Exception as e:
                 _event(f"port {port} from {peer[0] if peer else '?'}: {type(e).__name__}")
             finally:
