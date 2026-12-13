@@ -28,7 +28,7 @@ from . import settings, insights
 from . import db, jobnames, logic
 from .reader import ReaderThread
 from .homeassistant import HAThread
-from . import archive, auth, bambu, brands, camera, hms, host, logs, notices, offsite, printqueue, push, remote, stats, updater, vprinter
+from . import archive, auth, bambu, brands, camera, habuttons, hms, host, logs, notices, offsite, printqueue, push, remote, stats, updater, vprinter
 from . import wireless_reader
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -768,6 +768,8 @@ def on_status(status: str, detail: str) -> None:
 @app.on_event("startup")
 async def startup() -> None:
     threading.Thread(target=vprinter.start, daemon=True, name="vprinter-start").start()
+    if habuttons.load():
+        habuttons.start()
     global _loop
     _loop = asyncio.get_running_loop()
     host.secure_data_dir()
@@ -1942,8 +1944,8 @@ def vprinter_ca():
 
 
 def queue_start_next(pid: str) -> str:
-    """Start the next print of the queue on this printer (a button in Home Assistant: pressing it says the build plate
-    is empty). Only what "Start" in the queue would start; the slots are picked by material and color. Returns its name."""
+    """Start the next print of the queue on this printer (a button at the printer, taught here or pressed via the Home
+    Assistant integration: pressing it says the build plate is empty). Only what "Start" in the queue would start; the slots are picked by material and color. Returns its name."""
     v = _queue_view()
     pr = next((p for p in v["printers"] if p["id"] == pid), None)
     if not pr:
@@ -1963,6 +1965,56 @@ def queue_start_next(pid: str) -> str:
     archive_print(e["sha"], {"printer": pid, "plate": e["plate"], "slots": {str(k): v for k, v in pick.items()},
                              "bed_leveling": True, "timelapse": False, "queue": e["id"]})
     return e["name"]
+
+
+# ---------------------------------------------------------------- buttons at the printers (habuttons.py)
+
+def _button_press(pid: str, b: dict) -> None:
+    """A taught button was pressed: the build plate is empty, the next print of the queue starts."""
+    who = bambu.name_of(pid)
+    try:
+        name = queue_start_next(pid)
+    except logic.InventoryError as e:
+        notices.add("print", f"button:{pid}:{int(time.time())}", "Button at {0}: {1}", [who, str(e)], "warn", "queue:")
+        broadcast({"type": "queue"})
+        return
+    except Exception:
+        logging.getLogger("habuttons").exception("start from a button")
+        notices.add("print", f"button:{pid}:{int(time.time())}", "Button at {0}: {1}", [who, "The printer refused the command"], "warn", "queue:")
+        return
+    notices.add("print", f"button:{pid}:{int(time.time())}", "Started with the button on {1}: {0}", [name, who], "info", "queue:")
+    broadcast({"type": "queue"})
+
+
+habuttons.on_press = _button_press
+
+
+@app.get("/api/habuttons")
+def habuttons_get():
+    return habuttons.public()
+
+
+@app.post("/api/habuttons/learn")
+def habuttons_learn(payload: dict = Body(...)):
+    pid = str(payload.get("printer") or "")
+    if pid not in _printers:
+        raise logic.InventoryError("Printer is not connected")
+    if not habuttons._endpoint():
+        raise logic.InventoryError("Connect Home Assistant first")
+    habuttons.learn(pid)
+    return habuttons.public()
+
+
+@app.post("/api/habuttons/stop")
+def habuttons_stop():
+    habuttons.stop_learning()
+    return habuttons.public()
+
+
+@app.delete("/api/habuttons/{pid}")
+def habuttons_remove(pid: str):
+    habuttons.remove(pid)
+    return habuttons.public()
 
 
 @app.post("/api/queue/next")
