@@ -10,20 +10,28 @@ Der englische Changelog ist [CHANGELOG.md](CHANGELOG.md).
 
 ## [Unreleased]
 
+**Das ist die Beta von 1.3.** Neues Aufräumen, eine überarbeitete Masseninventur, erweiterte Druckersteuerung, Druckarchiv
+mit 3D-Vorschau und zwei neue Sprachen. Rollen, Lager und Einstellungen bleiben, vor dem Update macht PixxelSpool selbst
+eine Sicherung.
+
 ### Neu
-- **Statistik-Überblick:** Bestand nach Material als Ring, ein Farbkreis aller Rollen in ihren echten Farben, der Stand der Rollen (im Lager, im AMS, geöffnet, Refills) und wie lange das Filament beim Verbrauch der letzten 90 Tage reicht.
-- **USB-Leser in der Home-Assistant-App:** Ein Leser am USB-Kabel funktioniert dort jetzt auch, wenn er am Home-Assistant-Server steckt. Kartenleser wie der ACR122U werden von selbst gefunden, für ein PN532-Board wählst du in den Optionen den Anschluss; Zigbee- und Thread-Sticks stehen dort nicht zur Auswahl. Der Funkleser bleibt der empfohlene Weg.
-- **Druckarchiv:** PixxelSpool bewahrt die Druckdatei jedes Drucks auf (bis 5 GB, die am längsten nicht gedruckten gehen zuerst; Optionen › Drucker). Aus der Druckkarte oder unter Drucken › Druckarchiv druckst du eine Datei erneut (Drucker, Platte, für jedes Filament ein Platz nach PixxelSpools Vorschlag, Druckbett nivellieren, Zeitraffer) oder lädst sie für Bambu Studio herunter. Erneut drucken braucht die erweiterte Steuerung (LAN-Modus). Dateien, die noch auf den SD-Karten der Drucker liegen, werden einmalig übernommen. In der Home-Assistant-App bleiben die Dateien aus den Sicherungen, außer du schaltest das ein.
-- **Bilder der Drucke:** Erfasste Drucke zeigen das Plattenbild aus der Druckdatei, klein in der Liste und groß in der Druckkarte. Frühere Drucke bekommen ihres einmalig nachgeladen, solange die Datei noch auf dem Drucker liegt.
-- **Französisch und Niederländisch:** PixxelSpool, die Seite des Funklesers und die Home-Assistant-App gibt es jetzt auch auf Französisch und Niederländisch (Optionen › Sprache, Land und Einheiten). Platz-Codes in diesen Sprachen: RE für Reserven, A für die hintere Reihe, D (Französisch) bzw. V (Niederländisch) für die vordere.
+- **Aufräumen in drei Schritten:** Ordnung wählen (Linie für Linie, nach Farbe oder nur nach Farbe), vorher sehen, wie das Lager danach aussieht, dann direkt im Lager umräumen. Gesperrte Plätze bleiben.
+- **Masseninventur neu:** alle Rollen scannen, dann eine Vorschau: neue Rollen in die Lücken oder das ganze Lager neu ordnen, so wie es gerade sortiert ist. „Später“ fragt, ob die Rollen in der Reserve bleiben oder die Scans verworfen werden.
+- **Ungescannte Rollen hervorheben** (Ordnen › Ungescannte hervorheben).
+- **3D-Vorschau der Drucke:** Jeder aufbewahrte Druck als 3D-Modell aus der gesliceten Datei, zum Drehen, Zoomen und Schicht für Schicht, im Druckarchiv und in der Druckkarte der Statistik.
+- **Drucke wiederholen:** PixxelSpool bewahrt die Druckdatei jedes Drucks auf (bis 5 GB). Aus der Druckkarte oder unter Drucken › Druckarchiv startest du einen Druck erneut, mit Drucker, Platte, AMS-Platz für jedes Filament, Nivellieren und Zeitraffer. Das geht nur im LAN-Modus mit Entwicklermodus (so verlangt es Bambu Lab); sonst lädst du die Datei herunter und öffnest sie in Bambu Studio.
+- **Erweiterte Druckersteuerung** im LAN-Modus mit Entwicklermodus, auf eigene Gefahr: Temperaturen, Lüfter, Achsen und Bett, Filament laden und entladen, AMS trocknen, AMS-Platz neu einlesen.
+- **AMS in der Druckerkarte** mit Track Switch, Hotend-Rack, Zubehör und Düse. Eine gescannte Rolle ohne Tag ordnet PixxelSpool dem nächsten AMS-Platz ohne Tag selbst zu, mit Rückgängig.
+- **Statistik-Überblick** und Bilder der Drucke; gelöschte Drucke 30 Tage wiederherstellbar.
+- **USB-Leser am Home-Assistant-Server.**
+- **Französisch und Niederländisch.**
 
 ### Geändert
-- **Intro:** Statt 0,5× gibt es jetzt einen 2×-Knopf zum schnelleren Durchsehen.
-- **Aufräumen, geprüft mit vielen Lagern und Einstellungen:** In einem vollen Lager konnten zwei Rollen auf einem Platz landen, wenn man eine Rolle von Hand gesetzt hat. Eine Rolle ließ sich in ein Lager setzen, das ihr Material nicht nimmt. Rollen anderer Marken stehen jetzt auch bei „Nach Bambu-Nummer“ in Farbreihenfolge.
-- **Aufräumen in drei Schritten, als ein Modus über dem Lager:** oben die Schritte, unten eine Glasleiste; umgeräumt wird direkt im Lager (die Rolle, die raus muss, pulsiert, ihr neuer Platz ist umrandet), „Später“ lässt eine kleine Pille zum Zurückkehren; „Ordnen“ im Lagerkopf enthält „Umsortieren“ und „Von Hand verschieben“. 1. wählen, wie: Linie für Linie oder nach Farbe über alle Linien (jedes Material für sich), Optiken wie Translucent, Silk, Glitzer oder Metall als eigener Block, ein freier Platz nach jeder Linie oder jedem Block, jeweils auf einer neuen Ebene; die Linien oder Blöcke stehen dicht ab dem ersten Platz, die freien Plätze am Ende; voreingestellt ist, was im Lager eingestellt ist. 2. eine Vorschau des Lagers, wie es danach aussieht: Rolle antippen, dann den Platz, wo sie hin soll, oder sie festhalten; zwischen Jetzt und Danach wechseln. 3. umräumen: Eine gescannte Rolle bleibt jetzt in der Liste und zeigt groß, wohin sie kommt, statt zurück aufs Lager zu springen. Bestellte Farben können ihren Platz schon frei gehalten bekommen. Die Farbreihe beginnt mit den neutralen Tönen: Weiß und blasse Töne wie Beige, dann Schwarz und Anthrazit, dann Grau (auch Blaugrau), dann die Farben wie im Regenbogen von Rot bis Pink, dann Braun von hell nach dunkel und die Metalle: Gold, Silber, Bronze, Kupfer. Rollen im AMS bekommen ihren Platz in der Reihe mit und kommen dorthin, wenn sie zurückkommen, statt stehen zu bleiben. Im Lager sind **Umsortieren** und **Verschieben** jetzt zwei Knöpfe; Verschieben geht auf dem Handy auch per Antippen.
+- **Ruhigere Oberfläche:** einheitliche Karten, weiche Übergänge, die gewählte Rolle deutlich markiert.
 
 ### Behoben
-- **iPhone Duo: Navigationsleiste mitten im Bild:** Auf dem Außendisplay geöffnet, aufgeklappt und wieder zugeklappt, blieb die Leiste beim Scrollen nicht mehr unten. PixxelSpool baut die Seite jetzt nach jeder Änderung der Bildschirmgröße neu auf.
+- **Lager gründlich geprüft:** Masseninventur, Aufräumen, Inventur-Abgleich und Lager-Einstellungen wurden mit vielen Lageraufbauten getestet und die gefundenen Fehler behoben. Unter anderem landen Ersatzrollen in der Reserve mit dem passenden Material, gleichzeitige Änderungen von zwei Geräten geben eine klare Meldung, und vor dem Speichern fragt PixxelSpool nach, wenn sich Platzcodes ändern.
+- **iPhone Duo:** Die Navigationsleiste bleibt nach dem Auf- und Zuklappen unten.
 
 ## [1.2.0-beta.1] – 2026-12-11
 

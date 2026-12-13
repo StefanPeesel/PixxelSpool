@@ -10,20 +10,28 @@ The German changelog is [CHANGELOG.de.md](CHANGELOG.de.md).
 
 ## [Unreleased]
 
+**This is the beta of 1.3.** A new way of tidying up, a reworked bulk inventory, extended printer control, a print archive
+with 3D preview and two new languages. Your spools, storages and settings stay; PixxelSpool makes a backup by itself
+before the update.
+
 ### Added
-- **Statistics overview:** the stock by material as a ring, a ring of all spools in their real colors, how the spools stand (in storage, in the AMS, opened, refills) and how long the filament lasts at the usage of the last 90 days.
-- **USB reader in the Home Assistant app:** a reader on a USB cable works there too, plugged into the Home Assistant server. Card readers such as the ACR122U are found by themselves, for a PN532 board choose its port in the options; Zigbee and Thread sticks are not listed there. The wireless reader stays the way to go.
-- **Print archive:** PixxelSpool keeps the print file of every print (up to 5 GB, the files printed longest ago go first; Options › Printer). From the print card or under Print › Print archive you print a file again (printer, plate, a slot for each filament as PixxelSpool suggests it, bed leveling, timelapse) or download it for Bambu Studio. Printing again needs the advanced control (LAN mode). Files still on the printers' SD cards are taken over once. In the Home Assistant app the files stay out of the backups unless you switch that on.
-- **Print pictures:** recorded prints show the plate picture from the print file, small in the list and large in the print card. Earlier prints get theirs once, while their file is still on the printer.
-- **French and Dutch:** PixxelSpool, the wireless reader page and the Home Assistant app now also speak French and Dutch (choose under Options › Language, country and units). Slot codes in these languages: RE for reserves, A for the back row, D (French) or V (Dutch) for the front row.
+- **Tidying up in three steps:** choose the order (line by line, by color, or by color only), see how the storage will look, then move the spools right in the storage. Locked slots stay.
+- **Bulk inventory reworked:** scan all spools, then a preview: new spools go into the gaps, or the whole storage is reordered the way it is sorted now. "Later" asks whether the spools stay in the reserve or the scans are discarded.
+- **Highlight unscanned spools** (Arrange › Highlight unscanned spools).
+- **3D preview of prints:** every kept print as a 3D model from the sliced file, to turn, zoom and step through layer by layer, in the print archive and in the print card of the statistics.
+- **Print again:** PixxelSpool keeps the print file of every print (up to 5 GB). From the print card or under Print › Print archive you start a print again, with printer, plate, an AMS slot for each filament, bed leveling and timelapse. This needs LAN-only mode with developer mode (Bambu Lab requires it); otherwise download the file and open it in Bambu Studio.
+- **Extended printer control** in LAN-only mode with developer mode, at your own risk: temperatures, fans, axes and bed, load and unload filament, dry the AMS, read an AMS slot again.
+- **AMS in the printer card** with Track Switch, hotend rack, accessories and nozzle. A scanned spool without a tag is assigned to the next AMS slot without a tag by itself, with Undo.
+- **Statistics overview** and pictures of prints; removed prints can be restored for 30 days.
+- **USB reader on the Home Assistant server.**
+- **French and Dutch.**
 
 ### Changed
-- **Intro:** the 0.5× button is now 2×, for a faster run-through.
-- **Tidying up, checked with many storages and settings:** two spools could end up on one slot when a spool was put on a slot by hand in a full storage, a spool could be put into a storage that does not take its material, spools of other brands are in color order also with “By Bambu number”.
-- **Tidying up in three steps, as one mode over the storage:** the steps on top, a glass bar at the bottom; the spools are moved right in the storage (the spool to take pulses, its new slot is framed), “Later” leaves a small pill to come back to it; “Arrange” in the storage head holds “Reorder” and “Move by hand”. 1. choose how: line by line, or by color across the lines (each material on its own), looks such as translucent, silk, glitter or metal as blocks of their own, a free slot after each line or block, each starting on a new level; the lines or blocks stand close together from the first slot, the free slots at the end; it starts from the storage's settings. 2. a preview of the storage as it will be: tap a spool, then the slot where it should go, or keep it where it is; switch between now and after. 3. move the spools: a scanned spool now stays in the list and shows big where it goes, instead of jumping back to the storage. Colors on order can get their slot kept free. The color order starts with the neutral tones: white and the pale tones such as beige, then black and anthracite, then grey (greyish blue too), then the colors as in a rainbow from red to pink, then the browns from light to dark and the metals: gold, silver, bronze, copper. Spools in the AMS get their slot in the order too and go there when they come back, instead of staying where they are. In the storage, **Reorder** and **Move** are two buttons now; Move also works by tapping on phones.
+- **Calmer interface:** uniform cards, smooth transitions, the chosen spool clearly marked.
 
 ### Fixed
-- **iPhone Duo: tab bar halfway up the screen:** opened on the outer display, unfolded and folded again, the tab bar no longer stayed at the bottom while scrolling. PixxelSpool now lays the page out anew after every change of screen size.
+- **Storage thoroughly checked:** bulk inventory, tidying up, stock check and storage settings were tested with many storage setups and the problems found are fixed. Among them: spare spools go to the reserve for their material, changes from two devices at once give a clear message, and PixxelSpool asks before saving when slot codes change.
+- **iPhone Duo:** the tab bar stays at the bottom after folding and unfolding.
 
 ## [1.2.0-beta.1] – 2026-12-11
 
