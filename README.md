@@ -64,7 +64,7 @@ on, the NFC readers they support and whether they are always on.
 | --- | --- | --- |
 | **[Windows app](#windows-app)** | Getting started at the lowest cost, on the PC you already have | PC with Windows 10/11 (64-bit), inexpensive USB reader |
 | **[Mac app](#mac-app)** | Getting started at the lowest cost, on the Mac you already have | Mac with Apple silicon (M1 or later), macOS 12 or newer, inexpensive USB reader |
-| **[Home Assistant](#home-assistant)** | Always on, for everyone who uses Home Assistant: in its sidebar, its backups and its phone app | The computer your Home Assistant OS already runs on (amd64 or arm64), [wireless reader](#wireless-reader) |
+| **[Home Assistant](#home-assistant)** | Always on, for everyone who uses Home Assistant: in its sidebar, its backups and its phone app | The computer your Home Assistant OS already runs on (amd64 or arm64), [wireless reader](#wireless-reader) or USB reader on the server |
 | **[Raspberry Pi](#raspberry-pi)** | Always on without Home Assistant, as a small device of its own next to the printer | Raspberry Pi 4 or 5 (1 GB is enough), 32 GB microSD card (A1/A2), official power supply, USB or wireless reader |
 | **[Docker](#docker)** | Always on, on your own server or NAS, if you know your way around containers | Linux server or NAS (amd64 or arm64), [wireless reader](#wireless-reader) |
 
@@ -84,7 +84,7 @@ Home Assistant.
 | | Windows app | Mac app | Home Assistant | Raspberry Pi | Docker |
 | --- | :---: | :---: | :---: | :---: | :---: |
 | Always on | while the PC is on | while the Mac is awake | ✅ | ✅ | ✅ |
-| USB reader | ✅ | ✅ | – | ✅ | for tinkerers |
+| USB reader | ✅ | ✅ | on the server | ✅ | for tinkerers |
 | PN532 on the pins (I2C) | – | – | – | ✅ | – |
 | Wireless reader | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Install updates | download | download | in Home Assistant | in PixxelSpool | `docker compose` |
