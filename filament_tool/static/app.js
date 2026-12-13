@@ -1595,7 +1595,7 @@ $("#vpinfo").addEventListener("change", (e) => { if (e.target.closest("#vpcer"))
 $("#vpinfo").addEventListener("dragover", (e) => { const z = e.target.closest("#vpcer"); if (z) { e.preventDefault(); z.classList.add("over"); } });
 $("#vpinfo").addEventListener("dragleave", (e) => e.target.closest("#vpcer")?.classList.remove("over"));
 $("#vpinfo").addEventListener("drop", (e) => { const z = e.target.closest("#vpcer"); if (!z) return; e.preventDefault(); z.classList.remove("over"); vpCombine(e.dataTransfer.files[0]); });
-// ------------------------------------------------------------ button at the printer (habuttons.py): in each printer of Options › Printer
+// ------------------------------------------------------------ next-print button (habuttons.py): in each printer of Options › Printer
 let habData = null, habPoll = null;
 async function loadHab() {
   try { habData = await api("api/habuttons"); } catch { return; }
@@ -1621,7 +1621,7 @@ function drawHab() {
     const act = learning ? `<button class="small" data-habstop>${esc(L("Cancel"))}</button>`
       : `<button class="small" data-hablearn="${esc(pid)}">${esc(b ? L("Teach another") : L("Teach a button"))}</button>`
         + (b ? `<button class="small ghost" data-habdel="${esc(pid)}">${esc(L("Remove"))}</button>` : "");
-    const html = `<span><span class="habtitle">${esc(L("Button at the printer"))} <span class="badge">${esc(L("test"))}</span></span><small class="ohint">${what}</small>${warn}${adv}${err}</span><div class="habact">${act}</div>`;
+    const html = `<span><span class="habtitle">${esc(L("Next-print button"))} <span class="badge">${esc(L("test"))}</span></span><small class="ohint">${what}</small>${warn}${adv}${err}</span><div class="habact">${act}</div>`;
     if (row._h !== html) { row._h = html; row.innerHTML = html; }
   });
   clearTimeout(habPoll);
