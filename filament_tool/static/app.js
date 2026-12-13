@@ -6993,6 +6993,9 @@ function fillSettings() {
   // Home Assistant app: connected through the Supervisor, a status line only when something is wrong
   $("#haInfo").textContent = ha.detail === "not set up (optional)" || (haCfg?.managed && ha.status === "connected") ? "" : L("Status: {0}", L(ha.status ?? "–")) + (ha.detail ? " · " + tr(ha.detail) : "");
 }
+async function saveSettingsQuiet(patch) {      // without the toast "Saved" and without redrawing everything
+  try { overview.settings = await api("api/settings", { method: "PUT", body: patch }); } catch (e) { /* asked again next time */ }
+}
 async function saveSettings(patch) {
   try { overview.settings = await api("api/settings", { method: "PUT", body: patch }); applyLang(); drawStorage(); fillSettings(); toast(L("Saved")); }
   catch (e) { toast(e.message); fillSettings(); }   // switches that flipped before the save show the stored value again
@@ -9024,6 +9027,23 @@ async function loadPrinter() {
   try { printerData = await api("api/printer"); } catch (e) { printerData = null; }
   drawPrinter(); wizSync(); drawLanPrinters();
   if (overview) { drawAms(); drawJob(); }   // external spools move between AMS card and printer card; the job card needs the print state
+  newModelNote();
+}
+// printer models just out and not tried with PixxelSpool yet: say so once per model (with a way to write to us)
+const NEW_MODELS = ["H3C", "P3C"];
+let newModelAsking = false;
+async function newModelNote() {
+  if (newModelAsking || !overview || document.getElementById("wizard")) return;
+  const seen = SET().new_models_seen || [];
+  const m = [...new Set((printerData?.printers || []).map((p) => p.model))].find((x) => NEW_MODELS.includes(x) && !seen.includes(x));
+  if (!m) return;
+  newModelAsking = true;
+  try {
+    await saveSettingsQuiet({ new_models_seen: [...seen, m] });     // once, whatever is clicked
+    const v = await ask(L("The {0} is a new model with new functions and has not been tested with PixxelSpool yet. Most things should work, but something may not yet. If you notice anything, write us an email: we will get back to you and improve it together.", m),
+      { title: L("New printer: {0}", m), ok: L("Got it"), noCancel: true, extra: [{ label: L("Write an email"), value: "mail" }] });
+    if (v === "mail") location.href = `mailto:contact@pixxelhoff.com?subject=${encodeURIComponent(`PixxelSpool – ${m}`)}`;
+  } finally { newModelAsking = false; }
 }
 // AMS slots with the same filament that take over when this one runs out (filament backup)
 const backupNames = (r, short) => (r.backup || []).map((x) => esc(short ? x.replace(/^AMS 1 · /, "") : x)).join(", ");

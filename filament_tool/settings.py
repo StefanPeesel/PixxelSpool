@@ -36,6 +36,7 @@ DEFAULTS = {
     "slot_letters": None,
     "app_version": "",        # the version that ran on this data last
     "tips_seen": [],          # one-time notes already shown (on any device), e.g. "reserves"
+    "new_models_seen": [],    # printer models just out (NEW_MODELS in app.js) whose note "not tested yet" was shown
     "nopw_hint": {"n": 0, "at": 0},     # the bell note "no app password": how often shown (twice at most) and when last
     "low_remain_pct": 5,
     "tight_pct": 15,          # print check: "tight" when less than the need plus this many percent is left
@@ -683,6 +684,8 @@ def save(patch: dict) -> dict:
                 cur["currency"] = c
         if "containers" in patch:
             cur["containers"] = clean_containers(patch["containers"])
+        if isinstance(patch.get("new_models_seen"), list):
+            cur["new_models_seen"] = sorted({str(m)[:20] for m in patch["new_models_seen"] if isinstance(m, str)})[:20]
         if isinstance(patch.get("nopw_hint"), dict):
             h = patch["nopw_hint"]
             cur["nopw_hint"] = {"n": _clamp(h.get("n", 0), 0, 9, 0), "at": max(0, int(h.get("at") or 0))}
