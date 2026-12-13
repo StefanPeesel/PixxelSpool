@@ -6948,7 +6948,7 @@ async function drawHaLinks(live = false) {
   const when = (ts) => ago(new Date(ts * 1000).toISOString());
   const html = d.links.map((x) => `<div class="optrow" data-hl="${esc(x.id)}"><span>${esc(x.name)}<small class="ohint">${esc(L("paired {0}", when(x.paired)))}${x.last_seen ? " · " + esc(L("last seen {0}", when(x.last_seen))) : ""}</small></span><button class="small danger" data-hlrm>${L("Unpair")}</button></div>`).join("")
     + (haCodeShown ? `<div class="optrow"><div class="wrcodebox halcode"><span class="sub">${L("Pairing code:")}</span> <b class="wrcode" translate="no">${esc(haCodeShown)}</b> <button type="button" class="small" data-hlcopy>${L("Copy")}</button>
-        <p class="sub">${esc(L("Enter it in Home Assistant while you set up the integration. The code is valid for 10 minutes."))}</p><div class="actions"><button class="small" data-hlcancel>${L("Cancel")}</button></div></div></div>`
+        <p class="sub">${esc(L("Enter it in Home Assistant while you set up the integration. The code is valid for 10 minutes."))}</p>${d.code_locked ? `<p class="warnc">${esc(L("Entered wrong too often from Home Assistant: make a new code"))}</p>` : ""}<div class="actions">${d.code_locked ? `<button class="small primary" data-hlpair>${L("New code")}</button>` : ""}<button class="small" data-hlcancel>${L("Cancel")}</button></div></div></div>`
       : `<div class="optrow"><span>${L(d.links.length ? "Pair another Home Assistant" : "Pair Home Assistant")}<small class="ohint">${esc(L("Shows a code for the integration. Your app password never has to go into Home Assistant."))}</small></span><button class="small" data-hlpair>${L("Pair")}</button></div>`);
   if (box._h === html) return wasCode;      // unchanged: no redraw (it would swallow a click on its buttons)
   box._h = box.innerHTML = html;
@@ -9439,8 +9439,11 @@ function drawPrinter() {
     try {
       // the server knows whether it prints: only then it asks back, and off goes through after a yes
       await send(false).catch(async (err) => {
-        if (err.message !== tr("The printer is printing")) throw err;
-        if (!await ask(L("{0} is printing. Switch its plug off anyway? The print will be lost.", p.printer_name), { warn: true, title: L("Switch plug off"), ok: L("Switch off") })) throw null;
+        const printing = err.message === tr("The printer is printing");
+        if (!printing && err.message !== tr("The printer's state is unknown: switch it off anyway?")) throw err;
+        const q = printing ? L("{0} is printing. Switch its plug off anyway? The print will be lost.", p.printer_name)
+          : L("The state of {0} is unknown: it could be printing. Switch its plug off anyway?", p.printer_name);
+        if (!await ask(q, { warn: true, title: L("Switch plug off"), ok: L("Switch off") })) throw null;
         return send(true);
       });
       p.plug.state = on ? "on" : "off"; drawPrinter(); setTimeout(loadPrinter, 3000);
@@ -10822,7 +10825,7 @@ function drawQueue() {
         ${warn.length ? `<span class="qwarn warnc">⚠︎ ${esc(warn.join(" · "))}${shop.length ? ` <button type="button" class="small" data-qa="shop">${L("Put on the shopping list")}</button>` : ""}</span>` : ""}
       </span>
       <span class="qside">
-        ${e.ready ? `<button type="button" class="primary small" data-qa="start">${L("Start")}</button>` : ""}
+        ${e.ready || e.held ? `<button type="button" class="${e.ready ? "primary " : ""}small" data-qa="start">${L("Start")}</button>` : ""}
         ${q.printers.length > 1 && !e.gone ? `<select data-qa="printer" aria-label="${esc(L("Printer"))}"><option value="">${esc(L("Next free printer"))}</option>${opts.map((p) => `<option value="${esc(p.id)}"${p.id === e.printer ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>` : ""}
         <span class="qbtns"><button type="button" class="small icon" data-qa="up" aria-label="${esc(L("Move up"))}"${i ? "" : " disabled"}>↑</button><button type="button" class="small icon" data-qa="down" aria-label="${esc(L("Move down"))}"${i < es.length - 1 ? "" : " disabled"}>↓</button><button type="button" class="small icon" data-qa="more" aria-label="${esc(L("More"))}">…</button></span>
       </span></li>`;
@@ -10863,7 +10866,7 @@ function drawQueue() {
     if (!b || !li || b.tagName === "SELECT") return;
     const id = +li.dataset.q, en = queueData.entries.find((x) => x.id === id); if (!en) return;
     const ids = queueData.entries.map((x) => x.id), i = ids.indexOf(id);
-    if (b.dataset.qa === "start") return printAgain(en.sha, { printerId: en.ready, plate: en.plate, prefer: en.prefer, queue: id });
+    if (b.dataset.qa === "start") return printAgain(en.sha, { printerId: en.ready || en.held, plate: en.plate, prefer: en.prefer, queue: id });
     if (b.dataset.qa === "up" || b.dataset.qa === "down") {
       const j = i + (b.dataset.qa === "up" ? -1 : 1); if (j < 0 || j >= ids.length) return;
       [ids[i], ids[j]] = [ids[j], ids[i]];
@@ -10926,21 +10929,23 @@ async function qUpload(fs) {
 async function qSave(req, ok = "") {
   try { queueData = await req; queueData.at = Date.now(); drawQueue(); if (ok) toast(ok); } catch (e) { toast(tr(e.message)); loadQueue(); }
 }
-// how many copies: the number big in the middle (tap it to type), "+" on the right, "−" on the left from 2 on
-const qtyStep = (n) => `<div class="qstep"><span class="qslabel">${esc(L("Copies"))}</span><span class="qsctl"><button type="button" class="qsbtn" data-qstep="-1" aria-label="${esc(L("One less"))}"${n > 1 ? "" : " hidden"}>−</button>
-  <input type="text" data-qn="copies" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="${n}" aria-label="${esc(L("Copies"))}">
-  <button type="button" class="qsbtn" data-qstep="1" aria-label="${esc(L("One more"))}">+</button></span></div>`;
-const qtyOf = (box) => Math.max(1, Math.min(99, Math.round(+box.querySelector('[data-qn="copies"]')?.value || 1)));
+// how many copies: the number big in the middle (tap it to type), "+" on the right, "−" on the left from 2 on;
+// max: at most this many (an entry of the queue: 99 in all, the printed ones included)
+const qtyStep = (n, max = 99) => `<div class="qstep"><span class="qslabel">${esc(L("Copies"))}</span><span class="qsctl"><button type="button" class="qsbtn" data-qstep="-1" aria-label="${esc(L("One less"))}"${n > 1 ? "" : " hidden"}>−</button>
+  <input type="text" data-qn="copies" data-max="${max}" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="${n}" aria-label="${esc(L("Copies"))}">
+  <button type="button" class="qsbtn" data-qstep="1" aria-label="${esc(L("One more"))}"${n < max ? "" : " disabled"}>+</button></span></div>`;
+const qtyMax = (box) => +box.querySelector('[data-qn="copies"]')?.dataset.max || 99;
+const qtyOf = (box) => Math.max(1, Math.min(qtyMax(box), Math.round(+box.querySelector('[data-qn="copies"]')?.value || 1)));
 function qtySync(box) {
   const i = box.querySelector('[data-qn="copies"]'), n = qtyOf(box);
   box.querySelector('[data-qstep="-1"]').hidden = n < 2;
-  box.querySelector('[data-qstep="1"]').disabled = n >= 99;
+  box.querySelector('[data-qstep="1"]').disabled = n >= qtyMax(box);
   return i;
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-qstep]"); if (!b) return;
   const box = b.closest(".qstep"), i = box.querySelector("input");
-  i.value = String(Math.max(1, Math.min(99, qtyOf(box) + +b.dataset.qstep))); qtySync(box);
+  i.value = String(Math.max(1, Math.min(qtyMax(box), qtyOf(box) + +b.dataset.qstep))); qtySync(box);
 });
 document.addEventListener("input", (e) => {
   const i = e.target.closest?.('.qstep [data-qn="copies"]'); if (!i) return;
@@ -10962,7 +10967,7 @@ async function queueAdd(meta, o = {}) {
   const name = fileStem(meta.name), arc = (arcData?.files || []).find((x) => x.sha === meta.sha);
   let vals = null;
   // as the print file card of the history: the picture (or 3D) big on the left, the info and the copies on the right
-  const pr = ask(`<div class="reprint">${shot3d(name, "")}<div class="rpinfo"><div data-qabody></div>${qtyStep(Math.max(1, Math.min(99, (o.copies || 1) - done)))}
+  const pr = ask(`<div class="reprint">${shot3d(name, "")}<div class="rpinfo"><div data-qabody></div>${qtyStep(Math.max(1, Math.min(99 - done, (o.copies || 1) - done)), Math.max(1, 99 - done))}
       <p class="sub dnote qanote">${L("When a printer is free, PixxelSpool lets you know and you confirm the start.")}</p></div></div>`,
     { block: true, title: name, ok: en ? L("Save") : L("Add to queue"), cls: "reprintdlg qadddlg",
       extra: en ? [{ label: L("Remove from the queue"), value: "rm", danger: true }, ...(en.gone ? [] : [{ label: L("Download"), value: "dl" }])] : [],

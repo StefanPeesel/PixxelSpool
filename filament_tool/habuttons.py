@@ -27,6 +27,7 @@ EVENTS = ("zha_event", "hue_event", "deconz_event")
 LEARN_SECONDS = 60
 REPEAT_SECONDS = 5           # a second press within this time is the same press (some buttons send several events)
 FRESH_SECONDS = 10           # an event entity's timestamp older than this is a restored state, not a press
+FRESH_LOCAL_SECONDS = 120    # the same against our own clock (no time of the event from Home Assistant): clocks differ
 
 _lock = threading.Lock()
 _learn: dict = {}            # printer id -> until when the next press is taken for it
@@ -122,13 +123,24 @@ def _press(ev: dict, teaching: bool = False) -> Optional[dict]:
         if old.get("state") in (None, "unavailable") or (old.get("state") == "unknown" and not teaching):
             return None
         ts = _stamp(new.get("state"))
-        if ts is None or abs(time.time() - ts) > FRESH_SECONDS or ts <= _last_ts.get(eid, 0):
+        # compare with the time Home Assistant fired the change (its own clock): ours may differ (Docker, a Pi)
+        fired = _stamp(ev.get("time_fired"))
+        ref, fresh = (fired, FRESH_SECONDS) if fired is not None else (time.time(), FRESH_LOCAL_SECONDS)
+        if ts is None or abs(ref - ts) > fresh or ts <= _last_ts.get(eid, 0):
             return None
         _last_ts[eid] = ts
         et = (new.get("attributes") or {}).get("event_type") or ""
         name = (new.get("attributes") or {}).get("friendly_name") or eid
         return {"kind": "entity", "entity_id": eid, "command": str(et), "label": f"{name}{' · ' + et if et else ''}"}
     return None
+
+
+def _from_trigger(ev: dict) -> dict:
+    """A state trigger's event (subscribe_trigger) as the state change it reports."""
+    tr = (ev.get("variables") or {}).get("trigger") or {}
+    # a trigger has no time_fired: the new state was written then (Home Assistant's clock)
+    return {"event_type": "state_changed", "time_fired": (tr.get("to_state") or {}).get("last_updated"),
+            "data": {"entity_id": tr.get("entity_id"), "new_state": tr.get("to_state"), "old_state": tr.get("from_state")}}
 
 
 def _stamp(v) -> Optional[float]:
@@ -360,9 +372,7 @@ def _run() -> None:
                 if m.get("type") == "event":
                     ev = m.get("event") or {}
                     if not learning and entities and m.get("id") == trig:      # a trigger: like a state change
-                        tr = (ev.get("variables") or {}).get("trigger") or {}
-                        ev = {"event_type": "state_changed", "data": {"entity_id": tr.get("entity_id"),
-                                                                      "new_state": tr.get("to_state"), "old_state": tr.get("from_state")}}
+                        ev = _from_trigger(ev)
                     # state changes of everything come in while teaching: only event entities matter
                     if ev.get("event_type") == "state_changed" and not str((ev.get("data") or {}).get("entity_id", "")).startswith("event."):
                         if learning and time.time() > until:

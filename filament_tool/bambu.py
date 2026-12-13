@@ -536,11 +536,22 @@ def pr_has_state(data) -> bool:
     return isinstance(data, dict) and isinstance(data.get("print"), dict) and bool(data["print"].get("gcode_state"))
 
 
+_odd_states: set = set()     # (printer id, gcode_state) already logged as neither busy nor startable
+
+
 def startable(t) -> bool:
     """The printer's job state is known from this connection and lets a new print (or a move) start: idle, finished
     or failed. An empty or unknown state, or one kept from before a reconnect, does not."""
-    return bool(t) and t.state.get("status") == "connected" and bool(getattr(t, "fresh", False)) \
-        and job(t.snapshot())["state"] in ("idle", "finish", "failed")
+    if not (bool(t) and t.state.get("status") == "connected" and bool(getattr(t, "fresh", False))):
+        return False
+    st = job(t.snapshot())["state"]
+    if st in ("idle", "finish", "failed"):
+        return True
+    key = (getattr(t, "pid", ""), st)
+    if st and st not in ("prepare", "running", "pause", "slicing") and key not in _odd_states:
+        _odd_states.add(key)     # a state this firmware reports that we do not know: once per printer and state
+        log.info("Printer %s reports the job state %r: not taken as free", key[0], st)
+    return False
 
 
 def _mapping(p: dict) -> list:

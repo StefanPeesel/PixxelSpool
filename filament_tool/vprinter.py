@@ -83,6 +83,7 @@ def _event(text: str) -> None:
 _fails: dict = {}      # ip -> times of wrong access codes within FAIL_WINDOW
 _blocked: dict = {}    # ip -> refused until
 _said: dict = {}       # ip -> when a wrong access code from it was logged last
+_said_blocked: dict = {}   # ip -> when a refused login (while blocked) was logged last
 
 
 def _is_blocked(ip: str) -> bool:
@@ -97,7 +98,7 @@ def _login_failed(ip: str, what: str) -> None:
     """Count a wrong access code; log at most once a minute per address (guessing would fill the log)."""
     now = time.time()
     if len(_fails) + len(_said) > 512:      # many addresses: forget the old ones
-        for d, age in ((_fails, FAIL_WINDOW), (_said, 60)):
+        for d, age in ((_fails, FAIL_WINDOW), (_said, 60), (_said_blocked, 60)):
             for k in [k for k, v in d.items() if now - (v[-1] if isinstance(v, list) else v) > age]:
                 d.pop(k, None)
     ts = [t for t in _fails.get(ip, []) if now - t < FAIL_WINDOW] + [now]
@@ -109,6 +110,15 @@ def _login_failed(ip: str, what: str) -> None:
     elif now - _said.get(ip, 0) > 60:
         _said[ip] = now
         _event(f"{what} login from {ip}: wrong access code")
+
+
+def _login_blocked(ip: str, what: str) -> None:
+    """A login from a blocked address: refused unread; logged at most once a minute per address."""
+    now = time.time()
+    if now - _said_blocked.get(ip, 0) > 60:
+        _said_blocked[ip] = now
+        until = time.strftime("%H:%M", time.localtime(_blocked.get(ip, now)))
+        _event(f"{what} login from {ip} refused: too many wrong access codes, blocked until {until}")
 
 
 def _code_ok(given: bytes, code: str) -> bool:
@@ -378,6 +388,8 @@ def start() -> None:
             return
         c = save({})
         _state.update(running=False, error="", clients=0)
+        for d in (_fails, _blocked, _said, _said_blocked):      # switched off and on: blocked addresses may try again
+            d.clear()
         _quit.clear()
         ready = threading.Event()
         _thread = threading.Thread(target=_run, args=(c, ready), daemon=True, name="vprinter")
@@ -573,8 +585,7 @@ class _Printer:
                   "home_flag": int(base.get("home_flag") or 0) | 0x100,
                   "cali_version": 0,       # without it the slicer asks for the calibrations (extrusion_cali_get) every second
                   "lights_report": base.get("lights_report") or [{"node": "chamber_light", "mode": "off"}],
-                  # not the real one's: it names that printer's serial and its firmware updates
-                  "upgrade_state": {"status": "IDLE", "progress": "0", "message": ""}})
+                  "upgrade_state": _upgrade_state(base.get("upgrade_state"))})
         p["nozzle_temper"], p["bed_temper"] = 25.0, 25.0
         if not p.get("nozzle_diameter"):
             p["nozzle_diameter"] = "0.4"
@@ -670,7 +681,9 @@ class _Printer:
                     ok = not blocked and user == b"bblp" and _code_ok(pw, self.c["code"])
                     w.write(b"\x20" + (b"\x03\x00" + (b"\x00" if ok else b"\x86") + b"\x00" if lvl == 5 else b"\x02\x00" + (b"\x00" if ok else b"\x05")))
                     if not ok:
-                        if not blocked:
+                        if blocked:
+                            _login_blocked(ip, "MQTT")
+                        else:
                             _login_failed(ip, "MQTT")
                         await w.drain()
                         break
@@ -795,6 +808,7 @@ class _Printer:
         say = lambda t: w.write((t + "\r\n").encode())
         user, authed, prot, pasv, cwd, tries = "", False, False, None, "/", 0
         if _is_blocked(ip):
+            _login_blocked(ip, "FTP")
             say("421 Too many wrong access codes, try again later")
             w.close()
             return
@@ -820,7 +834,9 @@ class _Printer:
                         say("230 Logged in")
                     else:
                         tries += 1
-                        if not blocked:
+                        if blocked:
+                            _login_blocked(ip, "FTP")
+                        else:
                             _login_failed(ip, "FTP")
                         say("530 Login incorrect")
                         if tries >= FTP_TRIES or _is_blocked(ip):     # no more guesses on this connection
@@ -1056,6 +1072,18 @@ def _buffered(w) -> int:
         return w.transport.get_write_buffer_size()
     except Exception:
         return 0
+
+
+def _upgrade_state(real) -> dict:
+    """The real printer's upgrade_state (its serial is swapped with the rest), always idle and up to date: a virtual
+    printer is never updated, so the slicer must not offer or force an update for it. Without the opaque counters and
+    the module lists (they may name the serials of the AMS and other modules)."""
+    us = {k: v for k, v in (real.items() if isinstance(real, dict) else ())
+          if k not in ("idx", "idx2", "new_ver_list", "upgrade_fail_list")}
+    us.update(status="IDLE", progress="0", message="", **{k: "" for k in us if k.endswith("_new_version_number")})
+    us.update({k: v for k, v in (("force_upgrade", False), ("consistency_request", False), ("new_version_state", 2),
+                                 ("err_code", 0), ("module", "")) if k in us})    # 2: no new version (as an up-to-date printer reports)
+    return us
 
 
 def _swap(o, old: str, new: str):

@@ -1876,9 +1876,11 @@ def archive_print(sha: str, payload: dict = Body(...)):
             raise logic.InventoryError("The print file could not be sent to the printer")
         base = remote.rsplit("/", 1)[-1]
         name = base[:-len(".gcode.3mf")] if base.lower().endswith(".gcode.3mf") else base.rsplit(".", 1)[0]
+        jb = bambu.job(t.snapshot())       # the state and task before the start: any change of them is the printer's answer
         r = t.start_print(remote, name, pl["plate"], m1, m2, payload.get("bed_leveling") is not False, bool(payload.get("timelapse")))
         if r["ok"]:
-            _start_pending[t.pid] = time.time()     # Q4: busy until the printer reports the print (see _starting)
+            # Q4: busy until the printer reports the print (see _starting)
+            _start_pending[t.pid] = {"at": time.time(), "state": jb["state"], "task": jb["task"]}
     finally:
         with _reprint_lock:
             _reprinting.discard(t.pid)
@@ -1984,6 +1986,15 @@ def _queue_view() -> dict:
             metas[e["sha"]] = archive.meta(e["sha"])
         e["meta"] = metas[e["sha"]]
     pl = printqueue.plan(rows, prs)
+    # ready only when the button would start it: the slots must be picked without asking anyone (as queue_start_next
+    # picks). Else it waits for a person (held: the printer it would start on, the "Start" in the queue still opens the
+    # dialog), and Home Assistant does not say "the next print waits".
+    for e in rows:
+        info = pl["entries"][e["id"]]
+        if info.get("ready"):
+            why = _queue_pick(e, info["ready"])[1]
+            if why in _QUEUE_HOLD:
+                info.update(ready=None, held=info["ready"], why=why)
     out = []
     for e in rows:
         m = e.pop("meta") or {}
@@ -2164,6 +2175,29 @@ def vprinter_original_get():
                     headers={"Content-Disposition": 'attachment; filename="printer.cer"'})
 
 
+# why the button cannot start an entry that is next: a person has to pick the slots ("Start" in the queue)
+_QUEUE_HOLD = (str(logic.InventoryError("No loaded slot with the right material for every filament: start it in PixxelSpool")),
+               str(logic.InventoryError("Start it in PixxelSpool: the colours do not match the AMS")))
+
+
+def _queue_pick(e: dict, pid: str) -> tuple:
+    """The slots for a queue entry on this printer without asking anyone: ({filament id: gid}, "") or (None, why)."""
+    try:
+        p = next((x for x in archive_plan(e["sha"])["printers"] if x["id"] == pid), None)
+        plate = next((x for x in (archive.meta(e["sha"]) or {}).get("plates") or [] if x["plate"] == e["plate"]), {})
+    except logic.InventoryError as ex:
+        return None, str(ex)
+    if not p or p["why"]:
+        return None, p["why"] if p else "Printer is not connected"
+    if not plate or any(not any(archive._same_type(fe["type"], s["type"]) for s in p["slots"]) for fe in plate.get("filaments") or []):
+        return None, _QUEUE_HOLD[0]
+    # Q3: as the "Print again" dialog picks: the replacement colours chosen for the entry, else the same material in a
+    # close colour, one colour per slot. Anything less sure is left to a person.
+    spools = {x.get("name"): (x.get("spool") or {}).get("product_id") for x in _ams_view(pid)}
+    pick = archive.auto_pick(plate.get("filaments") or [], [{**x, "product_id": spools.get(x["name"])} for x in p["slots"]], e.get("prefer"))
+    return (pick, "") if pick is not None else (None, _QUEUE_HOLD[1])
+
+
 def queue_start_next(pid: str) -> str:
     """Start the next print of the queue on this printer (a button at the printer, taught here or pressed via the Home
     Assistant integration: pressing it says the build plate is empty). Only what "Start" in the queue would start; the slots are picked by material and color. Returns its name."""
@@ -2173,6 +2207,9 @@ def queue_start_next(pid: str) -> str:
         raise logic.InventoryError("Printer is not connected")
     e = next((x for x in v["entries"] if x.get("ready") == pid), None)
     if not e:
+        held = next((x for x in v["entries"] if x.get("held") == pid), None)
+        if held:
+            raise logic.InventoryError(held["why"])
         if pr.get("busy"):
             raise logic.InventoryError("The printer is still printing")
         if not pr.get("online"):
@@ -2180,18 +2217,9 @@ def queue_start_next(pid: str) -> str:
         if not bambu.startable(_printers.get(pid)):
             raise logic.InventoryError("The printer has not reported its state yet")
         raise logic.InventoryError("Nothing in the queue for this printer")
-    p = next((x for x in archive_plan(e["sha"])["printers"] if x["id"] == pid), None)
-    if not p or p["why"]:
-        raise logic.InventoryError(p["why"] if p else "Printer is not connected")
-    plate = next((x for x in archive.meta(e["sha"])["plates"] if x["plate"] == e["plate"]), {})
-    if not plate or any(not any(archive._same_type(fe["type"], s["type"]) for s in p["slots"]) for fe in plate.get("filaments") or []):
-        raise logic.InventoryError("No loaded slot with the right material for every filament: start it in PixxelSpool")
-    # Q3: as the "Print again" dialog picks: the replacement colours chosen for the entry, else the same material in a
-    # close colour, one colour per slot. Anything less sure is left to a person.
-    spools = {x.get("name"): (x.get("spool") or {}).get("product_id") for x in _ams_view(pid)}
-    pick = archive.auto_pick(plate.get("filaments") or [], [{**x, "product_id": spools.get(x["name"])} for x in p["slots"]], e.get("prefer"))
+    pick, why = _queue_pick(e, pid)
     if pick is None:
-        raise logic.InventoryError("Start it in PixxelSpool: the colours do not match the AMS")
+        raise logic.InventoryError(why)
     archive_print(e["sha"], {"printer": pid, "plate": e["plate"], "slots": {str(k): v for k, v in pick.items()},
                              "bed_leveling": True, "timelapse": False, "queue": e["id"]})
     return e["name"]
@@ -4313,7 +4341,9 @@ def printer_plug(payload: dict = Body(...)):
     # S10: off without asking only while the printer surely does not print: connected, its state reported since then
     # and idle, finished or failed. Not connected or not known yet: it could be printing, so the page asks first.
     if not on and not payload.get("force") and not (t and bambu.startable(t)):
-        raise logic.InventoryError("The printer is printing")
+        if t and t.state.get("status") == "connected" and bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):
+            raise logic.InventoryError("The printer is printing")
+        raise logic.InventoryError("The printer's state is unknown: switch it off anyway?")
     from . import homeassistant
     try:
         homeassistant.switch(ent, on)
@@ -4380,15 +4410,19 @@ def _ctl_printer(payload: dict, printing: bool = False):
 # Q4: a print just started: the printer takes a few seconds to report it (until then it still says "finish"), and in
 # that time nothing may start a second one (a double press, the queue's next entry)
 START_PENDING_S = 90
-_start_pending: dict = {}       # printer id -> when a print was sent
+_start_pending: dict = {}       # printer id -> {at: when a print was sent, state, task: the printer's job state and task then}
 
 
 def _starting(pid: str) -> bool:
-    at = _start_pending.get(pid)
-    if at is None:
+    sp = _start_pending.get(pid)
+    if sp is None:
         return False
     t = _printers.get(pid)
-    if time.time() - at > START_PENDING_S or (t and bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing")):
+    jb = bambu.job(t.snapshot()) if t else {}
+    # any change of the state after the start (also to failed, finish or idle: the printer refused it or was done at
+    # once) is the printer's answer; a new task id alone is not (some firmware reports it while still showing "finish",
+    # and a second start in that moment is what this marker prevents)
+    if time.time() - sp["at"] > START_PENDING_S or (t and jb["state"] != sp["state"]):
         _start_pending.pop(pid, None)       # the printer took it up (or never will): its own state counts again
         return False
     return True

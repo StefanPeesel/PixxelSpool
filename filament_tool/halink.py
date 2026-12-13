@@ -88,13 +88,14 @@ def pair(code: str, name: str = "", client: str = "") -> dict:
     """Called by Home Assistant with the code from the options. Returns {"id", "key", "name"}. client: the caller's
     address; every failure answers the same, so a guesser does not learn whether a code is active at all."""
     code = re.sub(r"\D", "", str(code or ""))
-    burned = False
+    burned = locked = False
     with _lock:
         if not code_active() or _client_fails.get(client, 0) >= CLIENT_TRIES:
             raise PairError("Wrong pairing code")
         if not hmac.compare_digest(code, _code["code"]):
             _code["fails"] += 1
             _client_fails[client] = _client_fails.get(client, 0) + 1     # at most CODE_TRIES entries: then the code is gone
+            locked = _client_fails[client] == CLIENT_TRIES      # this caller is out of tries: the options say so
             if _code["fails"] >= CODE_TRIES:
                 _code.update(code="", until=0.0, fails=0, burned=time.time())
                 burned = True
@@ -111,7 +112,7 @@ def pair(code: str, name: str = "", client: str = "") -> dict:
             _code.update(code="", until=0.0, fails=0)
             _seen[entry["id"]] = time.time()
     if entry is None:
-        if burned:
+        if burned or locked:
             _on_change()
         raise PairError("Wrong pairing code")
     log.info("Home Assistant paired: %s", entry["name"])
@@ -140,7 +141,10 @@ def listing() -> dict:
     links = [{"id": x["id"], "name": x["name"], "paired": x.get("paired"), "last_seen": int(_seen[x["id"]]) if x["id"] in _seen else None}
              for x in _load()["links"]]
     return {"links": links, "code_active": code_active(), "code_left": max(0, int(_code["until"] - time.time())) if code_active() else 0,
-            "code_burned": bool(_code.get("burned")) and not code_active()}
+            "code_burned": bool(_code.get("burned")) and not code_active(),
+            # a caller used up its tries: the code still works for others, but Home Assistant (usually the only one)
+            # gets no further answer for it
+            "code_locked": code_active() and any(n >= CLIENT_TRIES for n in _client_fails.values())}
 
 
 def remove(lid: str) -> None:
