@@ -264,6 +264,15 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
             <div class="optrow" id="arcbakrow"><span>In Home Assistant backups<small class="ohint">Makes every backup bigger by the print files.</small></span><label class="tgl"><input type="checkbox" role="switch" id="arcbak" aria-label="In Home Assistant backups"><span class="tglui" aria-hidden="true"></span></label></div>
           </div>
         </section>
+        <section id="vpopt">
+          <h4>Virtual printer <span class="badge">test</span></h4>
+          <div class="optcard">
+            <div class="optrow"><span>Receive prints from Bambu Studio<small class="ohint">PixxelSpool shows up as a printer. What you send to it goes into the print queue instead of being printed.</small></span><label class="tgl"><input type="checkbox" role="switch" id="vpon" aria-label="Receive prints from Bambu Studio"><span class="tglui" aria-hidden="true"></span></label></div>
+            <div class="optrow"><span>Name in Bambu Studio</span><input type="text" id="vpname" maxlength="32" autocomplete="off"></div>
+            <div class="optrow"><span>Printer model<small class="ohint">Slice for this model. Files for other models are kept too.</small></span><select id="vpmodel"></select></div>
+            <div id="vpinfo" class="vpinfo" hidden></div>
+          </div>
+        </section>
         <section id="camopt">
           <h4>Camera</h4>
           <div class="optcard">

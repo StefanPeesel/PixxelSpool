@@ -4507,3 +4507,11 @@ button.altchip:hover { border-color: var(--accent); }
   .qside select { max-width: none; flex: 1; }
 }
 .tmflist .tmfname .sub { font-weight: 400; }
+
+/* virtual printer (options) */
+.vpinfo { padding: 4px 14px 12px; }
+.vpdl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0; }
+.vpdl dt { color: var(--muted); }
+.vpdl dd { margin: 0; font-variant-numeric: tabular-nums; user-select: all; }
+.vplog { font-size: 12px; white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 6px 0 0; }
+#vpopt .badge { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--line); vertical-align: 2px; }

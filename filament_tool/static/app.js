@@ -1527,6 +1527,40 @@ $("#arcgb").onchange = async () => {
   await saveSettings({ archive_gb: gb }); setTimeout(loadArchive, 1500);
 };
 $("#arcbak").onchange = async () => { await saveSettings({ archive_backup: $("#arcbak").checked }); };
+// ------------------------------------------------------------ virtual printer (prototype): Bambu Studio sends to PixxelSpool
+let vpData = null;
+async function loadVp() {
+  try { vpData = await api("/api/vprinter"); } catch { return; }
+  drawVp();
+}
+function drawVp() {
+  const d = vpData; if (!d) return;
+  $("#vpon").checked = d.on;
+  if (document.activeElement !== $("#vpname")) $("#vpname").value = d.name;
+  $("#vpmodel").innerHTML = Object.entries(d.models).map(([k, v]) => `<option value="${esc(k)}"${k === d.model ? " selected" : ""}>${esc(v)}</option>`).join("");
+  const box = $("#vpinfo"); box.hidden = !d.on;
+  if (!d.on) return;
+  const state = d.error ? `<p class="warn">${esc(L("Not running: {0}", d.error))}</p>`
+    : `<p class="sub">${d.running ? (d.clients ? L("Running · Bambu Studio is connected") : L("Running · waiting for Bambu Studio")) : L("Starting …")}</p>`;
+  const last = d.last ? `<p class="sub">${esc(L("Last received: {0}", d.last.name))} · ${esc(d.last.at)}</p>` : "";
+  box.innerHTML = `${state}
+    <dl class="vpdl"><dt>${L("IP address")}</dt><dd translate="no">${esc(d.ip)}</dd><dt>${L("Serial number")}</dt><dd translate="no">${esc(d.serial)}</dd>
+    <dt>${L("Access code")}</dt><dd translate="no">${esc(d.code)}</dd></dl>${last}
+    <details class="tmfinfo"><summary>${L("Set up Bambu Studio")} ⓘ</summary><ol>
+      <li>${L("Download the certificate and add its text to the end of the file printer.cer in Bambu Studio's cert folder. On a Mac it is inside the app (Show Package Contents → Contents/Resources/cert), on Windows in the program folder under resources/cert. An update of Bambu Studio replaces the file: add it again then.")}</li>
+      <li>${L("Restart Bambu Studio. The printer appears in the device list on its own; if not, add it with the IP address.")}</li>
+      <li>${L("Connect with the access code shown above.")}</li>
+      <li>${L("Send or print to it: the file lands in the print queue.")}</li></ol>
+      <p><a class="linkbtn" href="api/vprinter/ca.pem" download>${L("Download certificate")}</a></p></details>
+    ${d.events?.length ? `<details class="tmfinfo"><summary>${L("What happened")}</summary><pre class="vplog" translate="no">${esc(d.events.join("\n"))}</pre></details>` : ""}`;
+}
+async function saveVp(body) {
+  try { vpData = await api("/api/vprinter", { method: "PUT", body }); drawVp(); }
+  catch (e) { toast(e.message); }
+}
+$("#vpon").onchange = () => saveVp({ on: $("#vpon").checked });
+$("#vpname").onchange = () => saveVp({ name: $("#vpname").value });
+$("#vpmodel").onchange = () => saveVp({ model: $("#vpmodel").value });
 document.querySelectorAll("[data-amsview]").forEach((b) => (b.onclick = async () => { await saveSettings({ ams_view: b.dataset.amsview }); drawAms(); }));
 $("#fitwarn").onchange = async () => { await saveSettings({ fit_warn: $("#fitwarn").checked }); };
 $("#askempty").onchange = async () => { await saveSettings({ ask_empty: $("#askempty").checked }); };
@@ -6699,6 +6733,7 @@ $("#phoneopen") && ($("#phoneopen").onclick = () => phoneTip(true));
 $("#hamovebtn").onclick = haMove;
 $("#upopen") && ($("#upopen").onclick = () => welcome12(true));
 function fillSettings() {
+  loadVp();
   const st = SET(), set = (id, v) => { const e = $(id); if (e && document.activeElement !== e) e.value = v; };
   if (!cabDraft && !$("#cabeditor").contains(document.activeElement)) drawCabEditor();
   document.querySelectorAll("[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === (st.camera || "off")));

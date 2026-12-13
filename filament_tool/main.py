@@ -26,7 +26,7 @@ from . import settings, insights
 from . import db, jobnames, logic
 from .reader import ReaderThread
 from .homeassistant import HAThread
-from . import archive, auth, bambu, brands, camera, hms, host, logs, notices, offsite, printqueue, push, remote, stats, updater
+from . import archive, auth, bambu, brands, camera, hms, host, logs, notices, offsite, printqueue, push, remote, stats, updater, vprinter
 from . import wireless_reader
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -765,6 +765,7 @@ def on_status(status: str, detail: str) -> None:
 
 @app.on_event("startup")
 async def startup() -> None:
+    threading.Thread(target=vprinter.start, daemon=True, name="vprinter-start").start()
     global _loop
     _loop = asyncio.get_running_loop()
     host.secure_data_dir()
@@ -1864,6 +1865,59 @@ def queue_remove(qid: int):
         printqueue.remove(conn, qid)
     broadcast({"type": "queue"})
     return _queue_view()
+
+
+# ---------------------------------------------------------------- virtual printer (vprinter.py, prototype)
+
+def _vp_file(path: str, name: str, plate) -> None:
+    """A print file sent from the slicer to the virtual printer: into the archive and the queue."""
+    try:
+        raw = Path(path).read_bytes()
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    sha = archive.keep(raw, name)
+    if not sha:
+        vprinter._event(f"{name}: not a sliced file or no room in the archive, not queued")
+        return
+    m = archive.meta(sha) or {}
+    plates = [p["plate"] for p in m.get("plates") or []]
+    try:
+        with db.session(write=True) as conn:
+            printqueue.add(conn, sha, plate if plate in plates else (plates[0] if plates else 1), None, 1)
+    except ValueError as e:
+        vprinter._event(f"{name}: {e}")
+        return
+    vprinter._event(f"{name} is in the print queue")
+    notices.add("print", f"vprinter:{sha[:12]}:{int(time.time())}", "Received from the slicer: {0} – it is in the print queue",
+                [name.rsplit(".gcode.3mf", 1)[0].rsplit(".3mf", 1)[0]], "info", "queue:")
+    broadcast({"type": "queue"})
+    broadcast({"type": "archive"})
+
+
+vprinter.on_file = _vp_file
+
+
+@app.get("/api/vprinter")
+def vprinter_get():
+    return vprinter.public()
+
+
+@app.put("/api/vprinter")
+def vprinter_put(payload: dict = Body(...)):
+    vprinter.save(payload)
+    threading.Thread(target=vprinter.start, daemon=True).start()
+    time.sleep(1.5)
+    return vprinter.public()
+
+
+@app.get("/api/vprinter/ca.pem")
+def vprinter_ca():
+    from fastapi.responses import Response
+    return Response(vprinter.ca_pem(), media_type="application/x-pem-file",
+                    headers={"Content-Disposition": 'attachment; filename="pixxelspool-virtual-printer-ca.pem"'})
 
 
 def queue_next(pid: str) -> Optional[str]:

@@ -1,0 +1,620 @@
+"""Virtual printer (prototype): PixxelSpool shows up in Bambu Studio's device list like a printer in LAN mode. A file
+sent to it ("Send" or "Print") is not printed: it goes into the print archive and the print queue.
+
+What a printer in LAN mode offers, and so this does too:
+- an announcement in the home network (UDP broadcast to port 2021), so the slicer lists it;
+- MQTT over TLS on port 8883 (user "bblp", the access code as password): the slicer asks for the state and the
+  versions and sends its commands; the state of a real printer of the same model is mirrored (AMS, nozzle), always idle;
+- FTP with implicit TLS on port 990: the slicer uploads the sliced file (.gcode.3mf).
+The slicer only trusts printer certificates of the CAs in its own certificate file: the CA made here has to be added
+to it once (its file "printer.cer"). Everything received is logged, to see what a slicer version expects.
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime
+import ipaddress
+import json
+import logging
+import os
+import re
+import secrets
+import socket
+import ssl
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Optional
+
+from . import db
+
+log = logging.getLogger("vprinter")
+DIR = db.DATA_DIR / "vprinter"
+CONF = DIR / "vprinter.json"
+MQTT_PORT, FTP_PORT, SSDP_PORT = 8883, 990, 2021
+MAX_UPLOAD = 1024 ** 3
+_BAD, _BIG = "bad packet length", "file too large"      # log only
+# model code the slicer knows (its printers/<code>.json) -> serial prefix of that model (bambu.MODELS)
+MODELS = {"N2S": ("A1", "039"), "N1": ("A1 mini", "030"), "C11": ("P1P", "01S"), "C12": ("P1S", "01P"), "N7": ("P2S", "22E"),
+          "BL-P001": ("X1 Carbon", "00M"), "BL-P002": ("X1", "00W"), "C13": ("X1E", "03W"), "O1D": ("H2D", "094"),
+          "O1C": ("H2C", "31B"), "O1S": ("H2S", "093"), "O1E": ("H2D Pro", "239")}
+
+_state = {"running": False, "clients": 0, "last": None, "error": "", "events": []}
+_loop: Optional[asyncio.AbstractEventLoop] = None
+_thread: Optional[threading.Thread] = None
+_lock = threading.Lock()
+on_file = None        # set by main: on_file(path, name, plate) – a received print file
+
+
+def _event(text: str) -> None:
+    log.info(text)
+    _state["events"] = (_state["events"] + [f"{time.strftime('%H:%M:%S')} {text}"])[-40:]
+
+
+# ------------------------------------------------------------------ settings
+
+def load() -> dict:
+    try:
+        c = json.loads(CONF.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        c = {}
+    return c if isinstance(c, dict) else {}
+
+
+def save(payload: dict) -> dict:
+    c = load()
+    if "on" in payload:
+        c["on"] = bool(payload["on"])
+    if payload.get("model") in MODELS:
+        if c.get("model") != payload["model"]:
+            c.pop("serial", None)      # another model: another serial (the slicer reads the model from it too)
+        c["model"] = payload["model"]
+    if isinstance(payload.get("name"), str) and payload["name"].strip():
+        c["name"] = payload["name"].strip()[:32]
+    c.setdefault("model", "N2S")
+    c.setdefault("name", "PixxelSpool")
+    if not c.get("serial"):
+        c["serial"] = MODELS[c["model"]][1] + "00" + "".join(secrets.choice("0123456789") for _ in range(10))
+    if not re.fullmatch(r"\d{8}", str(c.get("code") or "")):
+        c["code"] = "".join(secrets.choice("0123456789") for _ in range(8))
+    DIR.mkdir(parents=True, exist_ok=True)
+    tmp = CONF.with_suffix(".tmp")
+    tmp.write_text(json.dumps(c), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(CONF)
+    return c
+
+
+def public() -> dict:
+    c = load()
+    return {"on": bool(c.get("on")), "name": c.get("name") or "PixxelSpool", "model": c.get("model") or "N2S",
+            "models": {k: v[0] for k, v in MODELS.items()}, "serial": c.get("serial") or "", "code": c.get("code") or "",
+            "ip": local_ip(), "running": _state["running"], "clients": _state["clients"], "last": _state["last"],
+            "error": _state["error"], "events": _state["events"][-15:]}
+
+
+def local_ip() -> str:
+    """The address the printers (and the slicer) reach this server at."""
+    from . import bambu
+    target = next((p["ip"] for p in bambu.printers() if p.get("ip") and not str(p["ip"]).startswith("127.")), None) or "192.0.2.1"
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect((target, 9))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+# ------------------------------------------------------------------ certificates
+
+def _certs(serial: str, ip: str) -> tuple:
+    """(CA pem path, server cert chain path, key path): a CA of its own (kept), a server certificate for this serial."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+    DIR.mkdir(parents=True, exist_ok=True)
+    ca_crt, ca_key, crt, key = DIR / "ca.pem", DIR / "ca.key", DIR / "server.pem", DIR / "server.key"
+    now = datetime.datetime.now(datetime.timezone.utc)
+    pem = serialization.Encoding.PEM
+    nokey = lambda k: k.private_bytes(pem, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption())
+    if not (ca_crt.exists() and ca_key.exists()):
+        k = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "PixxelSpool"),
+                          x509.NameAttribute(NameOID.COMMON_NAME, "PixxelSpool virtual printer CA")])
+        c = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(k.public_key())
+             .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+             .not_valid_after(now + datetime.timedelta(days=3650 * 3))
+             .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+             .add_extension(x509.KeyUsage(digital_signature=True, key_cert_sign=True, crl_sign=True, content_commitment=False,
+                                          key_encipherment=False, data_encipherment=False, key_agreement=False,
+                                          encipher_only=False, decipher_only=False), critical=True)
+             .add_extension(x509.SubjectKeyIdentifier.from_public_key(k.public_key()), critical=False)
+             .sign(k, hashes.SHA256()))
+        _write(ca_key, nokey(k), 0o600)
+        _write(ca_crt, c.public_bytes(pem))
+    ca = x509.load_pem_x509_certificate(ca_crt.read_bytes())
+    cak = serialization.load_pem_private_key(ca_key.read_bytes(), None)
+    fresh = False
+    try:
+        cur = x509.load_pem_x509_certificate(crt.read_bytes())
+        cn = cur.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
+        ips = cur.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.IPAddress)
+        fresh = cn == serial and ipaddress.ip_address(ip) in ips and cur.issuer == ca.subject and key.exists()
+    except Exception:
+        fresh = False
+    if not fresh:
+        k = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        c = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, serial)]))
+             .issuer_name(ca.subject).public_key(k.public_key()).serial_number(x509.random_serial_number())
+             .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=3650))
+             .add_extension(x509.SubjectAlternativeName([x509.DNSName(serial), x509.IPAddress(ipaddress.ip_address(ip))]), critical=False)
+             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+             .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+             .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(cak.public_key()), critical=False)
+             .sign(cak, hashes.SHA256()))
+        _write(key, nokey(k), 0o600)
+        _write(crt, c.public_bytes(pem) + ca.public_bytes(pem))
+    return ca_crt, crt, key
+
+
+def _write(p: Path, data: bytes, mode: int = 0o644) -> None:
+    tmp = p.with_suffix(p.suffix + ".tmp")
+    tmp.write_bytes(data)
+    os.chmod(tmp, mode)
+    tmp.replace(p)
+
+
+def ca_pem() -> bytes:
+    c = load()
+    if not c.get("serial"):
+        c = save({})
+    return _certs(c["serial"], local_ip())[0].read_bytes()
+
+
+# ------------------------------------------------------------------ start / stop
+
+def start() -> None:
+    """Start the services if switched on (again after a change)."""
+    global _thread
+    stop()
+    c = load()
+    if not c.get("on"):
+        return
+    c = save({})
+    _state.update(running=False, error="", clients=0)
+    _thread = threading.Thread(target=_run, args=(c,), daemon=True, name="vprinter")
+    _thread.start()
+
+
+def stop() -> None:
+    global _loop, _thread
+    lp, th = _loop, _thread
+    if lp:
+        lp.call_soon_threadsafe(lp.stop)
+    if th:
+        th.join(timeout=5)
+    _loop, _thread = None, None
+    _state["running"] = False
+
+
+def _run(c: dict) -> None:
+    global _loop
+    loop = asyncio.new_event_loop()
+    _loop = loop
+    asyncio.set_event_loop(loop)
+    try:
+        ip = local_ip()
+        _, crt, key = _certs(c["serial"], ip)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(str(crt), str(key))
+        srv = _Printer(c, ip, ctx)
+        servers = [loop.run_until_complete(asyncio.start_server(srv.mqtt, "0.0.0.0", MQTT_PORT, ssl=ctx)),
+                   loop.run_until_complete(asyncio.start_server(srv.ftp, "0.0.0.0", FTP_PORT, ssl=ctx))]
+        for port in (3000, 3002):        # bind handshake of newer slicers: only logged for now
+            try:
+                servers.append(loop.run_until_complete(asyncio.start_server(srv.probe(port), "0.0.0.0", port)))
+            except OSError as e:
+                _event(f"port {port} not open: {e}")
+        loop.create_task(srv.announce())
+        loop.create_task(srv.push_loop())
+        _state["running"] = True
+        _event(f"virtual printer {c['name']} ({MODELS[c['model']][0]}) on {ip}")
+        loop.run_forever()
+        for s in servers:
+            s.close()
+    except Exception as e:      # a port in use, no certificate …
+        _state["error"] = str(e)
+        _event(f"not started: {e}")
+    finally:
+        _state["running"] = False
+        try:
+            loop.close()
+        except Exception:
+            pass
+
+
+# ------------------------------------------------------------------ the printer
+
+class _Printer:
+    def __init__(self, c: dict, ip: str, ctx: ssl.SSLContext):
+        self.c, self.ip, self.ctx = c, ip, ctx
+        self.sn = c["serial"]
+        self.clients: list = []        # (writer, mqtt level)
+        self.pending: dict = {}        # file name -> plate from the print command
+        self._done: dict = {}          # file name -> received file, until it goes into the queue
+
+    # --- announcement (what the slicer's device list shows)
+    async def announce(self) -> None:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        msg = ("NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nServer: UPnP/1.0\r\n"
+               f"Location: {self.ip}\r\nNT: urn:bambulab-com:device:3dprinter:1\r\nUSN: {self.sn}\r\n"
+               "Cache-Control: max-age=1800\r\n"
+               f"DevModel.bambu.com: {self.c['model']}\r\nDevName.bambu.com: {self.c['name']}\r\n"
+               "DevSignal.bambu.com: -40\r\nDevConnect.bambu.com: lan\r\nDevBind.bambu.com: free\r\n"
+               "Devseclink.bambu.com: secure\r\nDevVersion.bambu.com: 01.04.00.00\r\nDevCap.bambu.com: 1\r\n\r\n").encode()
+        while True:
+            for dst in (("255.255.255.255", SSDP_PORT), ("239.255.255.250", 1990)):
+                try:
+                    s.sendto(msg, dst)
+                except OSError:
+                    pass
+            await asyncio.sleep(5)
+
+    # --- state the slicer asks for
+    def status(self, full: bool = True) -> dict:
+        from . import main
+        model = MODELS[self.c["model"]][0]
+        base = {}
+        for pid, t in list(main._printers.items()):
+            if main.bambu.model_name((main.bambu.get(pid) or {}).get("serial") or "") == model:
+                base = (t.snapshot().get("print") or {}) if t else {}
+                break
+        p = {k: v for k, v in base.items() if k not in ("hms", "print_error", "subtask_name", "gcode_file", "subtask_id", "task_id", "job_id")}
+        p.update({"command": "push_status", "msg": 0 if full else 1, "sequence_id": str(int(time.time()) % 100000),
+                  "gcode_state": "IDLE", "mc_percent": 0, "mc_remaining_time": 0, "mc_print_stage": "1", "print_type": "idle",
+                  "subtask_name": "", "gcode_file": "", "layer_num": 0, "total_layer_num": 0, "hms": [], "print_error": 0,
+                  "wifi_signal": "-40dBm", "sdcard": True, "home_flag": int(base.get("home_flag") or 0) | 0x100,
+                  "lights_report": base.get("lights_report") or [{"node": "chamber_light", "mode": "off"}],
+                  "upgrade_state": base.get("upgrade_state") or {"status": "IDLE", "progress": "0", "message": ""}})
+        p.setdefault("nozzle_temper", 25.0)
+        p.setdefault("bed_temper", 25.0)
+        p.setdefault("nozzle_diameter", "0.4")
+        return {"print": p}
+
+    def version(self, seq) -> dict:
+        mods = [{"name": "ota", "project_name": "", "sw_ver": "01.04.00.00", "hw_ver": "OTA", "sn": self.sn},
+                {"name": "mc", "project_name": "", "sw_ver": "00.00.30.00", "hw_ver": "", "sn": self.sn}]
+        return {"info": {"command": "get_version", "sequence_id": seq, "module": mods, "result": "success", "reason": ""}}
+
+    async def push_loop(self) -> None:
+        while True:
+            await asyncio.sleep(5)
+            for w, lvl in list(self.clients):
+                self._send(w, lvl, self.status(full=False))
+
+    # --- MQTT (3.1.1 and 5, only what the slicer uses)
+    def _send(self, w, lvl: int, obj: dict) -> None:
+        topic = f"device/{self.sn}/report".encode()
+        body = len(topic).to_bytes(2, "big") + topic + (b"\x00" if lvl == 5 else b"") + json.dumps(obj).encode()
+        try:
+            w.write(b"\x30" + _varint(len(body)) + body)
+        except Exception:
+            pass
+
+    async def mqtt(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        peer = w.get_extra_info("peername")
+        lvl, ok = 4, False
+        try:
+            while True:
+                head = await r.readexactly(1)
+                n = await _read_varint(r)
+                if n > 4 * 1024 * 1024:
+                    break
+                body = await r.readexactly(n)
+                kind = head[0] >> 4
+                if kind == 1:        # CONNECT
+                    i = 2 + int.from_bytes(body[:2], "big")
+                    lvl, flags = body[i], body[i + 1]
+                    i += 4
+                    if lvl == 5:
+                        pl, i = _varint_at(body, i)
+                        i += pl
+                    fields = []
+                    while i < len(body):
+                        L = int.from_bytes(body[i:i + 2], "big")
+                        fields.append(body[i + 2:i + 2 + L])
+                        i += 2 + L
+                    # client id, [will…], user, password: the last two when the flags say so
+                    user = fields[-2].decode(errors="replace") if flags & 0x80 and flags & 0x40 and len(fields) >= 3 else ""
+                    pw = fields[-1].decode(errors="replace") if flags & 0x40 and fields else ""
+                    ok = user == "bblp" and pw == self.c["code"]
+                    _event(f"MQTT connect from {peer[0]} (MQTT {lvl}, user {user or '-'}): {'ok' if ok else 'wrong access code'}")
+                    w.write(b"\x20" + (b"\x03\x00" + (b"\x00" if ok else b"\x86") + b"\x00" if lvl == 5 else b"\x02\x00" + (b"\x00" if ok else b"\x05")))
+                    if not ok:
+                        break
+                    self.clients.append((w, lvl))
+                    _state["clients"] = len(self.clients)
+                elif kind == 8:      # SUBSCRIBE
+                    pid, i = body[:2], 2
+                    if lvl == 5:
+                        pl, i = _varint_at(body, i)
+                        i += pl
+                    topics = []
+                    while i < len(body):
+                        L = int.from_bytes(body[i:i + 2], "big")
+                        topics.append(body[i + 2:i + 2 + L].decode(errors="replace"))
+                        i += 3 + L
+                    _event(f"MQTT subscribe {topics}")
+                    out = pid + (b"\x00" if lvl == 5 else b"") + b"\x00" * len(topics)
+                    w.write(b"\x90" + _varint(len(out)) + out)
+                    self._send(w, lvl, self.status())
+                elif kind == 3:      # PUBLISH
+                    qos = (head[0] >> 1) & 3
+                    L = int.from_bytes(body[:2], "big")
+                    topic, i = body[2:2 + L].decode(errors="replace"), 2 + L
+                    if qos:
+                        pid, i = body[i:i + 2], i + 2
+                        w.write(b"\x40\x02" + pid if lvl != 5 else b"\x40\x03" + pid + b"\x00")
+                    if lvl == 5:
+                        pl, i = _varint_at(body, i)
+                        i += pl
+                    self.request(w, lvl, topic, body[i:])
+                elif kind == 10:     # UNSUBSCRIBE
+                    out = body[:2] + (b"\x00" if lvl == 5 else b"")
+                    w.write(b"\xb0" + _varint(len(out)) + out)
+                elif kind == 12:     # PINGREQ
+                    w.write(b"\xd0\x00")
+                elif kind == 14:     # DISCONNECT
+                    break
+                await w.drain()
+        except (asyncio.IncompleteReadError, ConnectionError, ssl.SSLError, OSError) as e:
+            if not ok:
+                _event(f"MQTT from {peer[0] if peer else '?'} ended: {type(e).__name__} {e}")
+        finally:
+            self.clients = [x for x in self.clients if x[0] is not w]
+            _state["clients"] = len(self.clients)
+            w.close()
+
+    def request(self, w, lvl: int, topic: str, payload: bytes) -> None:
+        try:
+            msg = json.loads(payload)
+        except ValueError:
+            _event(f"MQTT {topic}: not JSON ({len(payload)} bytes)")
+            return
+        for part, cmd in ((k, v) for k, v in msg.items() if isinstance(v, dict)):
+            name, seq = cmd.get("command"), cmd.get("sequence_id", "0")
+            shown = {k: v for k, v in cmd.items() if k not in ("password", "access_code")}
+            _event(f"MQTT {part}.{name}: {json.dumps(shown)[:300]}")
+            if part == "pushing" and name == "pushall":
+                self._send(w, lvl, self.status())
+            elif part == "info" and name == "get_version":
+                self._send(w, lvl, self.version(seq))
+            elif part == "print" and name == "project_file":
+                m = re.search(r"plate_(\d+)\.gcode", str(cmd.get("param") or ""))
+                url = str(cmd.get("url") or "")
+                fname = url.rsplit("/", 1)[-1]
+                if fname:
+                    self.pending[fname] = int(m.group(1)) if m else 1
+                    self._file_plate(fname)
+                self._send(w, lvl, {"print": {"command": name, "sequence_id": seq, "result": "success", "reason": ""}})
+            else:
+                self._send(w, lvl, {part: {"command": name, "sequence_id": seq, "result": "success", "reason": ""}})
+
+    def _file_plate(self, fname: str) -> None:
+        """The print command names the plate: the file uploaded just before gets it (see ftp)."""
+        if on_file and fname in self.pending and fname in self._done:
+            path = self._done.pop(fname)
+            threading.Thread(target=on_file, args=(path, fname, self.pending.pop(fname)), daemon=True).start()
+
+    # --- FTP with implicit TLS (upload only)
+    async def ftp(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        peer = w.get_extra_info("peername")
+        say = lambda t: w.write((t + "\r\n").encode())
+        user, authed, prot, pasv, cwd = "", False, False, None, "/"
+        say("220 PixxelSpool")
+        try:
+            while True:
+                line = (await asyncio.wait_for(r.readline(), 300)).decode(errors="replace").strip()
+                if not line:
+                    break
+                cmd, _, arg = line.partition(" ")
+                cmd = cmd.upper()
+                if cmd != "PASS":
+                    _event(f"FTP {cmd} {arg}"[:200])
+                if cmd == "USER":
+                    user = arg
+                    say("331 Password required")
+                elif cmd == "PASS":
+                    authed = user == "bblp" and arg == self.c["code"]
+                    _event(f"FTP login from {peer[0]}: {'ok' if authed else 'wrong access code'}")
+                    say("230 Logged in" if authed else "530 Login incorrect")
+                elif not authed and cmd not in ("QUIT", "FEAT", "SYST", "AUTH", "PBSZ", "PROT"):
+                    say("530 Please log in")
+                elif cmd in ("SYST",):
+                    say("215 UNIX Type: L8")
+                elif cmd == "FEAT":
+                    w.write(b"211-Features:\r\n PASV\r\n EPSV\r\n SIZE\r\n PBSZ\r\n PROT\r\n UTF8\r\n211 End\r\n")
+                elif cmd == "PBSZ":
+                    say("200 PBSZ=0")
+                elif cmd == "PROT":
+                    prot = arg.upper() == "P"
+                    say("200 Protection level set")
+                elif cmd in ("TYPE", "MODE", "STRU", "OPTS", "ALLO"):
+                    say("200 OK")
+                elif cmd == "PWD":
+                    say(f'257 "{cwd}"')
+                elif cmd == "CWD":
+                    cwd = arg if arg.startswith("/") else (cwd.rstrip("/") + "/" + arg)
+                    say("250 OK")
+                elif cmd in ("MKD", "DELE", "RMD"):
+                    say("250 OK")
+                elif cmd == "SIZE":
+                    say("550 No such file")
+                elif cmd in ("PASV", "EPSV"):
+                    pasv = await _Passive.open(self.ctx if prot else None)
+                    if cmd == "EPSV":
+                        say(f"229 Entering Extended Passive Mode (|||{pasv.port}|)")
+                    else:
+                        say("227 Entering Passive Mode (%s,%d,%d)" % (self.ip.replace(".", ","), pasv.port >> 8, pasv.port & 255))
+                elif cmd in ("LIST", "NLST", "MLSD"):
+                    if not pasv:
+                        say("425 Use PASV first")
+                    else:
+                        say("150 Listing")
+                        await pasv.send(b"")
+                        pasv = None
+                        say("226 Done")
+                elif cmd in ("STOR", "APPE"):
+                    if not pasv:
+                        say("425 Use PASV first")
+                        continue
+                    name = os.path.basename(arg.replace("\\", "/")) or "print.gcode.3mf"
+                    say("150 Ready")
+                    await w.drain()
+                    path, size = await pasv.receive(DIR)
+                    pasv = None
+                    if path is None:
+                        say("552 Upload failed")
+                        continue
+                    say("226 Transfer complete")
+                    _event(f"received {name} ({size // 1024} KB)")
+                    _state["last"] = {"name": name, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "kb": size // 1024}
+                    if name.lower().endswith(".3mf"):
+                        self._done[name] = path
+                        # "Send" has no print command: after a moment the file goes in with its first plate
+                        asyncio.get_running_loop().call_later(8, self._settle, name)
+                    else:
+                        os.unlink(path)
+                elif cmd == "QUIT":
+                    say("221 Bye")
+                    break
+                elif cmd == "NOOP":
+                    say("200 OK")
+                else:
+                    say("502 Not implemented")
+                await w.drain()
+        except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, ssl.SSLError, OSError) as e:
+            _event(f"FTP from {peer[0] if peer else '?'} ended: {type(e).__name__} {e}")
+        finally:
+            w.close()
+
+    def _settle(self, name: str) -> None:
+        if name in self._done and on_file:
+            path = self._done.pop(name)
+            plate = self.pending.pop(name, None)
+            threading.Thread(target=on_file, args=(path, name, plate), daemon=True).start()
+        elif name in self.pending:
+            self._file_plate(name)
+
+    def probe(self, port: int):
+        async def handle(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+            peer = w.get_extra_info("peername")
+            try:
+                data = await asyncio.wait_for(r.read(1024), 10)
+                _event(f"port {port} from {peer[0]}: {data[:200]!r}")
+            except Exception as e:
+                _event(f"port {port} from {peer[0] if peer else '?'}: {type(e).__name__}")
+            finally:
+                w.close()
+        return handle
+
+
+class _Passive:
+    """One passive data connection (TLS when the client asked for PROT P)."""
+
+    def __init__(self):
+        self.port, self.server, self.conn = 0, None, None
+
+    @classmethod
+    async def open(cls, ctx) -> "_Passive":
+        p = cls()
+        p.conn = asyncio.get_running_loop().create_future()
+
+        async def got(r, w):
+            if not p.conn.done():
+                p.conn.set_result((r, w))
+            else:
+                w.close()
+        p.server = await asyncio.start_server(got, "0.0.0.0", 0, ssl=ctx)
+        p.port = p.server.sockets[0].getsockname()[1]
+        return p
+
+    async def _wait(self):
+        try:
+            return await asyncio.wait_for(self.conn, 30)
+        finally:
+            self.server.close()
+
+    async def send(self, data: bytes) -> None:
+        try:
+            r, w = await self._wait()
+            w.write(data)
+            await w.drain()
+            w.close()
+        except Exception:
+            pass
+
+    async def receive(self, folder: Path) -> tuple:
+        folder.mkdir(parents=True, exist_ok=True)
+        fd, path = tempfile.mkstemp(suffix=".3mf", dir=folder)
+        size = 0
+        try:
+            r, w = await self._wait()
+            with os.fdopen(fd, "wb") as fh:
+                while True:
+                    try:
+                        chunk = await asyncio.wait_for(r.read(256 * 1024), 120)
+                    except ssl.SSLError:
+                        break           # a client that closes without close_notify
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > MAX_UPLOAD:
+                        raise OSError(_BIG)
+                    fh.write(chunk)
+            w.close()
+            return path, size
+        except Exception as e:
+            _event(f"upload failed: {type(e).__name__} {e}")
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            return None, 0
+
+
+def _varint(n: int) -> bytes:
+    out = bytearray()
+    while True:
+        b, n = n & 0x7F, n >> 7
+        out.append(b | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+async def _read_varint(r) -> int:
+    n, shift = 0, 0
+    for _ in range(4):
+        b = (await r.readexactly(1))[0]
+        n |= (b & 0x7F) << shift
+        if not b & 0x80:
+            return n
+        shift += 7
+    raise ConnectionError(_BAD)
+
+
+def _varint_at(buf: bytes, i: int) -> tuple:
+    n, shift = 0, 0
+    while True:
+        b = buf[i]
+        i += 1
+        n |= (b & 0x7F) << shift
+        if not b & 0x80:
+            return n, i
+        shift += 7
