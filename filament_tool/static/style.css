@@ -4647,3 +4647,5 @@ button.altchip:hover { border-color: var(--accent); }
   .advguide .advcolsteps > .advmodel:first-child { margin-top: 18px; }
 }
 .reprint .rphint .rpalt { flex-basis: 100%; }
+.haentmail { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.haentmail a { color: var(--accent); }

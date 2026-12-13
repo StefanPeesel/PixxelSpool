@@ -6852,7 +6852,8 @@ function drawHaEnt() {
 $("#haentbtn").onclick = () => {
   const off = new Set(SET().ha_off || []);
   const body = `<div class="haentdlg">` + HA_ENT.map(([title, note, items]) => `<section><h4>${esc(L(title))}</h4>${note ? `<p class="sub">${esc(L(note))}</p>` : ""}<div class="haentgrid">`
-    + items.map(([k, label]) => `<label><input type="checkbox" data-haent="${k}"${off.has(k) ? "" : " checked"}> ${esc(L(label))}</label>`).join("") + `</div></section>`).join("") + `</div>`;
+    + items.map(([k, label]) => `<label><input type="checkbox" data-haent="${k}"${off.has(k) ? "" : " checked"}> ${esc(L(label))}</label>`).join("") + `</div></section>`).join("")
+    + `<p class="sub haentmail">${esc(L("Missing an entity? Write us an email:"))} <a href="mailto:contact@pixxelhoff.com?subject=PixxelSpool%20%E2%80%93%20Home%20Assistant" translate="no">contact@pixxelhoff.com</a></p></div>`;
   ask(body, { block: true, cls: "haentwide", title: L("Entities in Home Assistant"), ok: L("Save"),
     before: async () => {
       const ha_off = [...document.querySelectorAll(".haentdlg [data-haent]")].filter((x) => !x.checked).map((x) => x.dataset.haent);
