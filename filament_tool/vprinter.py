@@ -323,15 +323,31 @@ class _Printer:
             if main.bambu.model_name((main.bambu.get(pid) or {}).get("serial") or "") == model:
                 base = (t.snapshot().get("print") or {}) if t else {}
                 break
-        p = {k: v for k, v in base.items() if k not in ("hms", "print_error", "subtask_name", "gcode_file", "subtask_id", "task_id", "job_id")}
+        # only what the slicer needs to map filaments and check the nozzle; never the real printer's job state, or the
+        # virtual printer looks busy while the real one prints
+        p = {k: base[k] for k in ("ams", "vt_tray", "nozzle_diameter", "nozzle_type", "fun", "home_flag") if k in base}
+        if isinstance(base.get("device"), dict):
+            dev = {k: v for k, v in base["device"].items() if k in ("nozzle", "extruder", "type", "fila_switch")}
+            if isinstance(dev.get("extruder"), dict):       # its slots and nozzles, not its current state
+                dev["extruder"] = {k: v for k, v in dev["extruder"].items() if k in ("info",)}
+                for e in dev["extruder"].get("info") or []:
+                    if isinstance(e, dict):
+                        for k in ("stat", "temp", "htar", "spd"):
+                            e.pop(k, None)
+            p["device"] = dev
+        if isinstance(p.get("ams"), dict):                  # the AMS at rest (not loading or drying)
+            p["ams"] = {**p["ams"], "tray_now": "255", "tray_tar": "255", "tray_pre": "255"}
+        p.update({"ams_status": 0, "stg_cur": 255, "mc_print_sub_stage": 0, "print_gcode_action": 0, "print_real_action": 0,
+                  "gcode_file_prepare_percent": "0", "queue_number": 0, "spd_lvl": 2, "spd_mag": 100,
+                  "cooling_fan_speed": "0", "heatbreak_fan_speed": "0", "big_fan1_speed": "0", "big_fan2_speed": "0",
+                  "nozzle_target_temper": 0, "bed_target_temper": 0, "chamber_temper": 25})
         p.update({"command": "push_status", "msg": 0 if full else 1, "sequence_id": str(int(time.time()) % 100000),
                   "gcode_state": "IDLE", "mc_percent": 0, "mc_remaining_time": 0, "mc_print_stage": "1", "print_type": "idle",
                   "subtask_name": "", "gcode_file": "", "layer_num": 0, "total_layer_num": 0, "hms": [], "print_error": 0,
                   "wifi_signal": "-40dBm", "sdcard": True, "home_flag": int(base.get("home_flag") or 0) | 0x100,
                   "lights_report": base.get("lights_report") or [{"node": "chamber_light", "mode": "off"}],
                   "upgrade_state": base.get("upgrade_state") or {"status": "IDLE", "progress": "0", "message": ""}})
-        p.setdefault("nozzle_temper", 25.0)
-        p.setdefault("bed_temper", 25.0)
+        p["nozzle_temper"], p["bed_temper"] = 25.0, 25.0
         if not p.get("nozzle_diameter"):
             p["nozzle_diameter"] = "0.4"
         if not p.get("nozzle_type"):        # without it the slicer reports invalid nozzle information
