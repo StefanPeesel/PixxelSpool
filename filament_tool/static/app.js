@@ -1432,7 +1432,7 @@ function showView(v) {
   closeNav(); window.scrollTo(0, 0);
   if (v === "catalog") loadCatalog();
   if (v === "reorg") drawReorg();
-  if (v === "tools") { resetOpts(); loadRemote(); loadUpdate(); loadBrands(); loadPrices(); loadOrders(); drawBulk(); loadOffsite(); loadPush(); loadBambuCfg(); loadArchive(); }
+  if (v === "tools") { resetOpts(); loadOptsLive(); loadRemote(); loadUpdate(); loadBrands(); loadPrices(); loadOrders(); drawBulk(); loadOffsite(); loadPush(); loadBambuCfg(); loadArchive(); }
   if (v === "statsview") loadStatsView();
   if (v === "print") loadQueue();
   drawBatch();
@@ -1608,6 +1608,9 @@ function drawVp() {
     <p><a class="linkbtn" href="api/vprinter/ca.pem" download>${esc(L("Only the certificate (to add it yourself)"))}</a></p>
     ${d.events?.length ? `<details class="tmfinfo"><summary>${esc(L("What happened"))}</summary><pre class="vplog" translate="no">${esc(d.events.join("\n"))}</pre></details>` : ""}`;
   const keepOpen = box.querySelector("details")?.open, nameFocus = document.activeElement?.id === "vpname";
+  // while the name is being typed the box is not built again (that would take the focus and the text): it catches up on blur
+  if (nameFocus) { box._late = true; return; }
+  box._late = false;
   if (box._h !== html) { box._h = html; box.innerHTML = html; if (keepOpen) box.querySelector("details")?.setAttribute("open", ""); }
   const nm = $("#vpname"); if (nm && !nameFocus) nm.value = d.name_own ? d.name : "";
 }
@@ -1621,7 +1624,10 @@ async function vpCombine(f) {
     if (!f || f.size > 1048576) throw new Error(L("This is not Bambu Studio's printer.cer."));
     const own = (await f.text()).replace(/\r\n/g, "\n");
     if (!/-----BEGIN CERTIFICATE-----/.test(own)) throw new Error(L("This is not Bambu Studio's printer.cer."));
-    const ca = (await (await fetch("api/vprinter/ca.pem")).text()).trim();
+    // only a real certificate goes into the file (not an error page or the login of a proxy)
+    const res = await fetch("api/vprinter/ca.pem").catch(() => null);
+    const ca = res?.ok ? ((await res.text()).match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/) || [])[0] : null;
+    if (!ca) throw new Error(L("The certificate of PixxelSpool could not be loaded. Nothing was changed: try again."));
     const blocks = own.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) || [];
     const norm = (b) => b.replace(/\s+/g, "");
     if (blocks.some((b) => norm(b) === norm(ca))) return toast(L("The certificate is already in this file."), null, 6000);
@@ -1693,6 +1699,7 @@ $("#vpinfo").addEventListener("change", (e) => {
   if (e.target.matches("[data-vpon]")) saveVp({ on: e.target.checked });
   else if (e.target.id === "vpname") saveVp({ name: e.target.value });
 });
+$("#vpinfo").addEventListener("focusout", (e) => { if (e.target.id === "vpname" && $("#vpinfo")._late) setTimeout(drawVp); });   // what came in while typing
 $("#vpinfo").addEventListener("click", (e) => {
   const c = e.target.closest("[data-copy]");
   if (c) { copyText(c.dataset.copy); return; }
@@ -6914,16 +6921,19 @@ $("#haentbtn").onclick = () => {
 async function loadHaInt() {
   const li = $("#haintaddr"); if (!li) return;
   $("#haintyaml").textContent = "triggers:\n  - trigger: state\n    entity_id: event.my_button\nactions:\n  - action: button.press\n    target:\n      entity_id: button.a1_start_next_print";
-  let d = null; try { d = await api("api/vprinter"); } catch { /* older server */ }
+  const d = vpData;     // loaded by loadVp right before (null: an older server)
   const addr = d?.ip ? `http://${d.ip}:${d.port || 8000}` : (INGRESS ? "" : location.origin);
   li.innerHTML = esc(L("Enter the address of this PixxelSpool and the pairing code from below.")) + (addr ? ` <code translate="no">${esc(addr)}</code>` : "");
   drawHaLinks();
 }
 // Options › PixxelSpool → Home Assistant: the paired Home Assistant installations and the pairing code (halink.py)
-let haCodeShown = "", haCodeT = null;
+let haCodeShown = "", haCodeT = null, haLinksReq = 0;
 async function drawHaLinks(live = false) {
   const box = $("#halinks"); if (!box) return;
+  // an older answer that arrives late must not undo a newer one (e.g. take away a pairing code just shown)
+  const req = ++haLinksReq;
   let d; try { d = await api("api/ha/links"); } catch (e) { return; }
+  if (req !== haLinksReq) return;
   const wasCode = haCodeShown;
   if (haCodeShown && !d.code_active) {
     if (live && d.code_burned) toast(L("The pairing code was entered wrong too often and no longer works. Make a new one."));
@@ -6931,10 +6941,12 @@ async function drawHaLinks(live = false) {
     haCodeShown = "";
   }
   const when = (ts) => ago(new Date(ts * 1000).toISOString());
-  box.innerHTML = d.links.map((x) => `<div class="optrow" data-hl="${esc(x.id)}"><span>${esc(x.name)}<small class="ohint">${esc(L("paired {0}", when(x.paired)))}${x.last_seen ? " · " + esc(L("last seen {0}", when(x.last_seen))) : ""}</small></span><button class="small danger" data-hlrm>${L("Unpair")}</button></div>`).join("")
+  const html = d.links.map((x) => `<div class="optrow" data-hl="${esc(x.id)}"><span>${esc(x.name)}<small class="ohint">${esc(L("paired {0}", when(x.paired)))}${x.last_seen ? " · " + esc(L("last seen {0}", when(x.last_seen))) : ""}</small></span><button class="small danger" data-hlrm>${L("Unpair")}</button></div>`).join("")
     + (haCodeShown ? `<div class="optrow"><div class="wrcodebox halcode"><span class="sub">${L("Pairing code:")}</span> <b class="wrcode" translate="no">${esc(haCodeShown)}</b> <button type="button" class="small" data-hlcopy>${L("Copy")}</button>
         <p class="sub">${esc(L("Enter it in Home Assistant while you set up the integration. The code is valid for 10 minutes."))}</p><div class="actions"><button class="small" data-hlcancel>${L("Cancel")}</button></div></div></div>`
       : `<div class="optrow"><span>${L(d.links.length ? "Pair another Home Assistant" : "Pair Home Assistant")}<small class="ohint">${esc(L("Shows a code for the integration. Your app password never has to go into Home Assistant."))}</small></span><button class="small" data-hlpair>${L("Pair")}</button></div>`);
+  if (box._h === html) return wasCode;      // unchanged: no redraw (it would swallow a click on its buttons)
+  box._h = box.innerHTML = html;
   box.querySelector("[data-hlpair]")?.addEventListener("click", async () => {
     try { haCodeShown = (await api("api/ha/links/code", { method: "POST", body: {} })).code; } catch (e) { toast(e.message); return; }
     clearTimeout(haCodeT); haCodeT = setTimeout(() => drawHaLinks(), 601000);
@@ -6947,14 +6959,20 @@ async function drawHaLinks(live = false) {
   box.querySelectorAll("[data-hlrm]").forEach((b) => b.onclick = async () => {
     const row = b.closest("[data-hl]"), name = row.querySelector("span").firstChild.textContent;
     if (!await askConfirm(L("Unpair “{0}”? Its PixxelSpool entities stop working until you pair it again.", name), { ok: L("Unpair"), danger: true })) return;
-    try { await api(`api/ha/links/${row.dataset.hl}`, { method: "DELETE" }); drawHaLinks(); } catch (e) { toast(e.message); }
+    try { await api(`api/ha/links/${encodeURIComponent(row.dataset.hl)}`, { method: "DELETE" }); drawHaLinks(); } catch (e) { toast(e.message); }
   });
   return wasCode;
 }
-function fillSettings() {
-  loadVp();
+// the virtual printer, the next-print buttons and the pairing with Home Assistant: each a request, so only while the
+// options (or the window of the virtual printer) are shown; showView("tools") loads them on opening
+const optsLive = () => view === "tools" || listDlg?.which === "vptool";
+async function loadOptsLive() {
   loadHab();
-  loadHaInt();
+  await loadVp();
+  loadHaInt();      // takes the address from the virtual printer's answer: api/vprinter only once
+}
+function fillSettings() {
+  if (optsLive()) loadOptsLive();
   drawHaEnt();
   const st = SET(), set = (id, v) => { const e = $(id); if (e && document.activeElement !== e) e.value = v; };
   if (!cabDraft && !$("#cabeditor").contains(document.activeElement)) drawCabEditor();
@@ -8375,6 +8393,7 @@ const gText = (g) => (g > 0 && g < 1 ? L("under 1 g") : fmtW(g));   // tiny part
 // material cost for several copies, and prints a sliced file (.gcode.3mf) right away or puts it into the print queue.
 // Another material would need other temperatures and speeds: that only works by slicing again in Bambu Studio.
 let tmfPick = {}, tmfCopies = 1, tmfFile = null, tmfArc = null, tmfShot = {};    // tmfShot: the 3D switch and viewer of the picture
+let tmfPlate = null;      // a sliced file with several plates: the one shown, printed or queued (null: the first)
 const tmfFam = (f) => { const m = matOf(f.profile.replace(/^Bambu\s+/i, "") || f.type); return m === "OTHER" ? matOf(f.type) : m; };
 function tmfOptions(f, m) {
   const lab = rgb2lab(hex2rgb(f.hex)), fam = tmfFam(f);
@@ -8429,7 +8448,7 @@ function drawTmf() {
     const pr = need > 0 ? tmfPrice(f, pick ? { own, exact: pick } : m) : null, cost = pr ? need * pr.pg : null;
     if (need > 0) { totalG += need; if (cost != null) { total += cost; srcs.add(pr.src); } else costKnown = false; }
     const hex = pick?.hex || f.hex;
-    const name = pick ? `${esc(pick.line)} <span class="tmfcol">${esc(cname(pick))}</span> <span class="sub">${L("instead of {0}", orig ? `${orig.line} ${cname(orig)}` : f.profile || f.type)}</span>`
+    const name = pick ? `${esc(pick.line)} <span class="tmfcol">${esc(cname(pick))}</span> <span class="sub">${esc(L("instead of {0}", orig ? `${orig.line} ${cname(orig)}` : f.profile || f.type))}</span>`
       : m.exact ? `${esc(m.exact.line)} <span class="tmfcol">${esc(cname(m.exact))}</span>`
       : m.near ? `${esc(m.near.p.line)} <span class="tmfcol">${L("own colour")}</span> <span class="sub">≈ ${esc(cname(m.near.p))}</span>`
       : `${esc(f.profile || f.type)} <span class="tmfcol">${L("own colour")}</span>`;
@@ -8453,12 +8472,22 @@ function drawTmf() {
   const each = `${tmf.sliced && costKnown ? "" : "~"}${money(total / n)}`;
   // the picture on the left (a sliced file as in the print archive, with 3D; a project its slicer picture; else the
   // ring of the colors), the figures on the right, the filaments below
-  const plate = (tmf.plates || [])[0], mins = plate?.minutes || 0, bad = used.length - inStock;
+  // several plates: time, picture and the plate to print follow the choice. The amounts per filament are only known
+  // for the whole file, so usage and costs of a plate come from its share of the grams (costs: estimated)
+  const plates = tmf.plates || [], many = !!tmf.sliced && plates.length > 1;
+  const plate = plates.find((x) => x.plate === tmfPlate) || plates[0], mins = plate?.minutes || 0, bad = used.length - inStock;
+  const allPlG = plates.reduce((s, x) => s + (x.grams || 0), 0), share = many && plate?.grams > 0 && allPlG > 0 ? plate.grams / allPlG : null;
+  const plateSeg = many ? `<div class="seg on-always tmfplates" role="group" aria-label="${esc(L("Plate"))}">${plates.map((x) => `<button type="button" data-tplate="${x.plate}"${x === plate ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"'}>${esc(L("Plate {0}", x.plate))}</button>`).join("")}</div>` : "";
   const pic = tmf.keep ? shot3d(tmfFile?.name || "", `api/3mf/kept/${tmf.keep}/thumb?plate=${plate?.plate || 1}&big=1`)
     : tmf.thumb ? `<div class="pshot"><img src="${tmf.thumb}" alt=""></div>` : "";
   const bar = pic && segs.length > 1 ? `<span class="tmfbar" role="img" aria-label="${esc(L("Share of each color"))}">${segs.map((x) => `<i data-seg="${x.idx}" style="flex:${x.g} 1 0;background:${esc(cssCol(x.hex))}" title="${esc(x.title)}"></i>`).join("")}</span>` : "";
   const prName = String(tmf.printer || "").replace(/^Bambu Lab /, "");
-  const tiles = detTiles(
+  const tiles = share != null ? detTiles(
+    detTile(L("Usage"), esc(gText(plate.grams * n)), { foot: `${bar}<span>${esc(L("{0} on all plates", gText(allPlG * n)))}</span>`, cls: "tmfuse" }),
+    detTile(L("Costs"), srcs.size ? esc(`~${money(total * share)}`) : "–", { foot: esc(!srcs.size ? L("No prices known yet") : n > 1 ? L("{0} per print", `~${money(total * share / n)}`) : L("Share of this plate")), tip: srcTxt }),
+    mins ? detTile(L("Print time"), esc(fmtMin(mins * n)), { foot: n > 1 ? esc(L("{0} per print", fmtMin(mins))) : "" }) : "",
+    detTile(L("In storage"), `<span class="${allIn ? "okc" : "warnc"}">${allIn ? "✓ " : ""}${inStock} / ${used.length}</span>`, { foot: esc(allIn ? L("every color is there") : Lp(bad, "{0} color missing", "{0} colors missing")) }))
+  : detTiles(
     detTile(L("Usage"), `${est}${esc(gText(totalG))}`, { foot: `${bar}<span>${esc(tmf.sliced ? L("exact, from the sliced file") : L("estimated"))}</span>`, cls: "tmfuse" }),
     detTile(L("Costs"), srcs.size ? esc(costTxt) : "–", { foot: esc(!srcs.size ? L("No prices known yet") : n > 1 ? L("{0} per print", each) : !costKnown ? L("not every filament has a price") : L("Material only")), tip: srcTxt }),
     mins ? detTile(L("Print time"), esc(fmtMin(mins * n)), { foot: n > 1 ? esc(L("{0} per print", fmtMin(mins))) : "" }) : "",
@@ -8467,12 +8496,13 @@ function drawTmf() {
       ${pic || tmfRing(segs, String(used.length), esc(used.length === 1 ? L("Color") : L("Colors")))}
       <div class="tmfright">
         ${prName || tmf.nozzles?.length ? `<p class="sub rpline">${esc([prName, nozLabel((tmf.nozzles || []).map((x) => x?.diameter ?? x))].filter(Boolean).join(" · "))}</p>` : ""}
+        ${plateSeg}
         ${tiles}
         ${qtyStep(n)}
         ${tmf.sliced ? "" : info}
       </div>
     </div>
-    <h4 class="rsec">${L("Filaments")}</h4>
+    <h4 class="rsec">${L("Filaments")}${many ? ` <span class="sub">${esc(L("all plates"))}</span>` : ""}</h4>
     <ul class="shop tmflist">${rows.join("")}</ul>
     ${tmf.sliced ? `<div class="actions tmfact"><button type="button" data-tact="queue">${L("Add to queue")}</button><button type="button" class="primary" data-tact="print">${L("Print now")}</button></div>`
       : `<p class="tmfslice"><span aria-hidden="true">ⓘ</span><span>${L("To print it or put it into the queue: slice it in Bambu Studio, then File › Export › Export plate sliced file, and load the .gcode.3mf here.")}</span></p>`}` : `<p class="sub">${L("No printable objects found.")}</p>`;
@@ -8489,6 +8519,7 @@ function drawTmf() {
   out.onclick = async (e) => {
     const qs = e.target.closest("[data-qstep]"); if (qs) { e.stopPropagation(); return copies(tmfCopies + +qs.dataset.qstep); }
     const sp = e.target.closest("[data-spool]"); if (sp) return showSpool(await api(`api/spools/${sp.dataset.spool}`));
+    const tp = e.target.closest("[data-tplate]"); if (tp) { tmfPlate = +tp.dataset.tplate; return drawTmf(); }
     const pk = e.target.closest("[data-tpick]");
     if (pk) { if (pk.dataset.pid) tmfPick[pk.dataset.tpick] = +pk.dataset.pid; else delete tmfPick[pk.dataset.tpick]; return drawTmf(); }
     const a = e.target.closest("[data-tact]"); if (a && !a.disabled) return tmfAct(a);
@@ -8500,24 +8531,27 @@ function drawTmf() {
 }
 // the sliced file into the print archive (once per file), then print it or queue it with the chosen replacements
 async function tmfAct(b) {
-  if (!tmfFile) return;
+  // what is shown now is what goes out: another file loaded (or a click) while the upload runs changes nothing here
+  const file = tmfFile, keep = tmf?.keep, prefer = { ...tmfPick }, copies = tmfCopies, want = tmfPlate;
+  if (!file) return;
   b.disabled = true; b.classList.add("busy");
+  let arc = tmfArc;
   try {
-    if (tmfArc?.file !== tmfFile) {
-      const q = `?name=${encodeURIComponent(tmfFile.name)}`;
+    if (arc?.file !== file) {
+      const q = `?name=${encodeURIComponent(file.name)}`;
       let meta = null;      // the server still has the file from the check: no second upload (that one can break off behind Home Assistant)
-      if (tmf?.keep) meta = await api(`api/archive/checked/${tmf.keep}${q}`, { method: "POST" }).catch((e) => { if (e.message !== tr("Load the file again")) throw e; return null; });
-      tmfArc = { file: tmfFile, meta: meta || await postFile(`api/archive/upload${q}`, tmfFile) };
+      if (keep) meta = await api(`api/archive/checked/${keep}${q}`, { method: "POST" }).catch((e) => { if (e.message !== tr("Load the file again")) throw e; return null; });
+      arc = { file, meta: meta || await postFile(`api/archive/upload${q}`, file) };
+      if (tmfFile === file) tmfArc = arc;
     }
   } catch (e) { toast(e.message, null, 8000); return; } finally { b.disabled = false; b.classList.remove("busy"); }
-  const prefer = { ...tmfPick };
   loadArchive();
-  if (b.dataset.tact === "print") return printAgain(tmfArc.meta.sha, { prefer });
+  const pls = arc.meta.plates || [], plate = (pls.find((x) => x.plate === want) || pls[0])?.plate || 1;
+  if (b.dataset.tact === "print") return printAgain(arc.meta.sha, { prefer, plate });
   // the copies are chosen here already: straight into the queue (the next free fitting printer; the queue row can
   // change it), no second window asking the same
-  const plate = (tmfArc.meta.plates || [])[0]?.plate || 1;
-  await qSave(api("api/queue", { method: "POST", body: { sha: tmfArc.meta.sha, plate, printer: "", copies: tmfCopies, prefer } }),
-    tmfCopies > 1 ? L("{0} copies added to the queue", tmfCopies) : L("Added to the queue"));
+  await qSave(api("api/queue", { method: "POST", body: { sha: arc.meta.sha, plate, printer: "", copies, prefer } }),
+    copies > 1 ? L("{0} copies added to the queue", copies) : L("Added to the queue"));
 }
 // a file as the request body (no JSON): print files, invoices
 async function postFile(url, file) {
@@ -8566,7 +8600,7 @@ function analyze3mf(file, onProg = () => {}, ctl = {}) {
 }
 // only .3mf files; iOS greys out unknown types, so it keeps the broad list and the name is checked instead
 if (!(/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))) $("#tmffile").accept = ".3mf,model/3mf";
-$("#tmfremove").onclick = () => { tmfShot.v3d?.dispose(); tmfShot = {}; tmf = null; tmfFile = null; tmfPick = {}; tmfCopies = 1; $("#tmfname").textContent = ""; drawTmf(); };
+$("#tmfremove").onclick = () => { tmfShot.v3d?.dispose(); tmfShot = {}; tmf = null; tmfFile = null; tmfPick = {}; tmfCopies = 1; tmfPlate = null; $("#tmfname").textContent = ""; drawTmf(); };
 let tmfCtl = null;
 $("#tmffile").onchange = () => { const f = $("#tmffile").files[0]; $("#tmffile").value = ""; if (f) tmfOpen(f); };
 // nothing loaded yet: a place to drop the file, and what PixxelSpool does with each kind of file
@@ -8588,9 +8622,10 @@ function bindTmfDrop(z) {
   inp.onchange = () => { const f = inp.files[0]; inp.value = ""; if (f) tmfOpen(f); };
   z.querySelector("[data-tmfpick]").onclick = (e) => { e.preventDefault(); inp.click(); };
   const files = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
-  z.ondragover = (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; z.classList.add("dropping"); };
+  z.ondragover = (e) => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; z.classList.add("dropping"); };
   z.ondragleave = (e) => { if (!z.contains(e.relatedTarget)) z.classList.remove("dropping"); };
-  z.ondrop = (e) => { z.classList.remove("dropping"); const f = e.dataTransfer?.files?.[0]; if (!f) return; e.preventDefault(); tmfOpen(f); };
+  // stopPropagation: the drop handler of the whole window would open the same file a second time
+  z.ondrop = (e) => { z.classList.remove("dropping"); const f = e.dataTransfer?.files?.[0]; if (!f) return; e.preventDefault(); e.stopPropagation(); tmfOpen(f); };
 }
 async function tmfOpen(f) {
   if (!/\.3mf$/i.test(f.name)) return toast(L("Please choose a .3mf file (from Bambu Studio or Orca Slicer)."));
@@ -8609,9 +8644,10 @@ async function tmfOpen(f) {
     }, ctl);
     if (tmfCtl !== ctl) return;
     tmfShot.v3d?.dispose(); tmfShot = {};
-    tmf = data; tmfFile = f; tmfPick = {}; tmfCopies = 1; nameEl.textContent = f.name; drawTmf();
+    tmf = data; tmfFile = f; tmfPick = {}; tmfCopies = 1; tmfPlate = null; nameEl.textContent = f.name; drawTmf();
   } catch (e) {
     if (tmfCtl !== ctl) return;
+    tmfCtl = null; $("#tmfout .tmfdrop")?.classList.remove("busy");      // the drop zone (unchanged, so not drawn again) is free again
     tmf = ctl.prev?.tmf || null; nameEl.textContent = tmf ? ctl.prev.name : ""; drawTmf();
     if (!ctl.cancelled) toast(e.message);
   }
@@ -9034,7 +9070,8 @@ async function loadPrinter() {
 const NEW_MODELS = { H3C: "2027-06-13", P3C: "2027-06-13" };
 let newModelAsking = false;
 async function newModelNote() {
-  if (newModelAsking || !overview || document.getElementById("wizard")) return;
+  let wizOpen = false; try { wizOpen = wiz.open; } catch (e) { /* wizard not set up yet */ }
+  if (newModelAsking || !overview || wizOpen || SET().setup_done === false) return;    // not over the setup wizard
   const seen = SET().new_models_seen || [];
   const m = [...new Set((printerData?.printers || []).map((p) => p.model))].find((x) => NEW_MODELS[x] && new Date() < new Date(NEW_MODELS[x] + "T00:00:00") && !seen.includes(x));
   if (!m) return;
@@ -10900,19 +10937,20 @@ document.addEventListener("focusout", (e) => {
 // o.entry: an entry of the queue to change (copies, printer) or take out, in the same card
 async function queueAdd(meta, o = {}) {
   if (!queueData) await loadQueue();
-  const en = o.entry;
+  const en = o.entry, done = en?.done || 0;     // an entry: the copies still to print are shown and changed
   const same = (queueData?.printers || []).filter((p) => qFits(meta.model, p.model)), prs = same.filter((p) => qNoz(meta.nozzles, p.nozzles));
   const plates = meta.plates || [], nozTxt = [...new Set((meta.nozzles || []).filter(Boolean).map((n) => String(n).replace(".", DEC())))].join(" / ");
   const st = { plate: plates.some((x) => x.plate === o.plate) ? o.plate : plates[0]?.plate };
   const name = fileStem(meta.name), arc = (arcData?.files || []).find((x) => x.sha === meta.sha);
   let vals = null;
   // as the print file card of the history: the picture (or 3D) big on the left, the info and the copies on the right
-  const pr = ask(`<div class="reprint">${shot3d(name, "")}<div class="rpinfo"><div data-qabody></div>${qtyStep(Math.max(1, Math.min(99, o.copies || 1)))}
+  const pr = ask(`<div class="reprint">${shot3d(name, "")}<div class="rpinfo"><div data-qabody></div>${qtyStep(Math.max(1, Math.min(99, (o.copies || 1) - done)))}
       <p class="sub dnote qanote">${L("When a printer is free, PixxelSpool lets you know and you confirm the start.")}</p></div></div>`,
     { block: true, title: name, ok: en ? L("Save") : L("Add to queue"), cls: "reprintdlg qadddlg",
       extra: en ? [{ label: L("Remove from the queue"), value: "rm", danger: true }, ...(en.gone ? [] : [{ label: L("Download"), value: "dl" }])] : [],
       before: () => { const d = [...document.querySelectorAll(".qadddlg")].pop();
-        vals = { plate: st.plate, printer: d.querySelector('[data-qn="printer"]')?.value || null, copies: qtyOf(d) }; return true; } });
+        const ps = d.querySelector('[data-qn="printer"]');      // no choice shown: the printer stays as it is
+        vals = { plate: st.plate, ...(ps ? { printer: ps.value || null } : {}), copies: qtyOf(d) }; return true; } });
   const dlg = [...document.querySelectorAll(".qadddlg")].pop(), body = dlg.querySelector("[data-qabody]"), shot = dlg.querySelector(".pshot");
   shot.insertAdjacentHTML("afterbegin", `<img data-shotimg alt="${esc(name)}">`);
   { const im = shot.querySelector("[data-shotimg]"); im.onerror = () => { im.hidden = true; }; im.onload = () => { im.hidden = false; }; }
@@ -10939,8 +10977,9 @@ async function queueAdd(meta, o = {}) {
   if (en && ok === "rm") return qSave(api(`api/queue/${en.id}`, { method: "DELETE" }), L("Removed from the queue"));
   if (en && ok === "dl") return downloadArchived(meta.sha);
   if (ok !== true || !vals) return;
-  if (en) return qSave(api(`api/queue/${en.id}`, { method: "PATCH", body: { printer: vals.printer, copies: vals.copies } }), L("Saved"));
-  await qSave(api("api/queue", { method: "POST", body: { sha: meta.sha, ...vals, prefer: o.prefer || {} } }), L("Added to the queue"));
+  // the server counts all copies of the entry, the printed ones included
+  if (en) return qSave(api(`api/queue/${en.id}`, { method: "PATCH", body: { ...("printer" in vals ? { printer: vals.printer } : {}), copies: done + vals.copies } }), L("Saved"));
+  await qSave(api("api/queue", { method: "POST", body: { sha: meta.sha, printer: null, ...vals, prefer: o.prefer || {} } }), L("Added to the queue"));
 }
 // one recorded print; a click opens the filaments it used with grams and cost (detail rows from stats.py)
 // the plate picture from the print file (stats.save_thumb); without one an empty frame keeps the rows aligned

@@ -4488,6 +4488,7 @@ button.altchip:hover { border-color: var(--accent); }
 .tmfhero > .pshot .v3d { aspect-ratio: 1; }
 .tmfright { display: grid; gap: 10px; min-width: 0; }
 .tmfright .rpline { margin: 0; }
+.tmfright .tmfplates { flex-wrap: wrap; }      /* a sliced file with many plates: the buttons go on in a second row */
 .tmfright .dtiles, .tmfright .qstep { margin: 0; }
 .tmfright .dtiles:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tmfuse .dfoot { display: grid; gap: 6px; }
