@@ -1873,7 +1873,7 @@ def _queue_view() -> dict:
         out.append({**e, **pl["entries"][e["id"]], "name": m.get("name") or "", "model": m.get("model") or "", "gone": not m,
                     "plates": len(m.get("plates") or []), "grams": plate.get("grams"), "minutes": plate.get("minutes"),
                     "filaments": plate.get("filaments") or []})
-    return {"entries": out, "printers": [{"id": p["id"], "name": p["name"], "model": p["model"], "online": p["online"],
+    return {"entries": out, "printers": [{"id": p["id"], "name": p["name"], "model": p["model"], "nozzles": p.get("nozzles") or [], "online": p["online"],
                                           "state": p["state"], "job": p["job"], **pl["printers"][p["id"]]} for p in prs]}
 
 

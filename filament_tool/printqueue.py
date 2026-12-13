@@ -173,17 +173,32 @@ def plan(entries: list, printers: list) -> dict:
             continue
         pl = next((x for x in m.get("plates") or [] if x["plate"] == e["plate"]), None)
         minutes = float((pl or {}).get("minutes") or 0)
-        cand = [p for p in printers if fits(m.get("model"), p.get("model")) and _noz_fits(m.get("nozzles"), p.get("nozzles"))]
+        same = [p for p in printers if fits(m.get("model"), p.get("model"))]
+        cand = [p for p in same if _noz_fits(m.get("nozzles"), p.get("nozzles"))]
         info["fits"] = [p["id"] for p in cand]
+
+        def unfit(p=None):      # why no printer (or this one) fits: the model, else the nozzle the file was sliced for
+            if (p is None and not same) or (p is not None and p not in same):
+                name = str(m.get("model") or "").replace("Bambu Lab", "").strip()
+                if name:
+                    info["why"], info["why_args"] = "Sliced for {0}", [name]
+                else:
+                    info["why"] = "Sliced for another printer model"
+            else:
+                noz = " / ".join(sorted({f"{n:g}" for n in m.get("nozzles") or [] if n}))
+                info["why"], info["why_args"] = "Sliced for a {0} mm nozzle", [noz]
         if e.get("printer"):
             fixed = [p for p in printers if p["id"] == e["printer"]]
             if not fixed:
                 info["why"] = "This printer is no longer set up"
                 continue
             if fixed[0] not in cand:
-                info["why"] = "Sliced for another printer model"
+                unfit(fixed[0])
                 continue
             cand = fixed
+        if not cand:
+            unfit()
+            continue
         online = [p for p in cand if p.get("online")]
         if not online:
             info["why"] = "No fitting printer is connected" if not e.get("printer") else "Printer is not connected"

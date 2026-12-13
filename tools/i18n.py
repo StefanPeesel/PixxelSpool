@@ -24,6 +24,11 @@ LOCALES = ROOT / "locales"
 
 # Texts that are not literals in the code (values from the database or the printer)
 EXTRA = [
+    # print queue: why an entry cannot be planned (printqueue.plan, shown with tr / L)
+    "No fitting printer is connected",
+    "This printer is no longer set up",
+    "Sliced for {0}",
+    "Sliced for a {0} mm nozzle",
     # Options › Entities in Home Assistant (HA_ENT in app.js)
     "Filament today",
     "Free storage slots",

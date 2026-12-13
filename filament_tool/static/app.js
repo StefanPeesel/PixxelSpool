@@ -10567,6 +10567,8 @@ const qClock = (min) => {
   const d = new Date((queueData?.at || Date.now()) + (min || 0) * 60000);
   return (d.toDateString() === new Date().toDateString() ? "" : d.toLocaleDateString(LOCALE, { weekday: "short" }) + " ") + fmtTime(d);
 };
+// the nozzles the file was sliced for are on the printer (unknown on either side: allowed), as printqueue._noz_fits
+const qNoz = (fn, pn) => { const a = (fn || []).filter(Boolean), b = (pn || []).filter(Boolean); return !a.length || !b.length || a.every((x) => b.some((y) => Math.abs(x - y) < 0.01)); };
 const qFits = (fm, pm) => { const n = (s) => String(s || "").toLowerCase().replace("bambu lab", "").trim(); return !n(fm) || !n(pm) || n(fm) === n(pm); };
 // the product a filament of a print file names (Bambu filament id and color), as "Print again" finds it
 function qFileProduct(fe) {
@@ -10617,7 +10619,7 @@ function drawQueue() {
   const row = (e, i) => {
     const fs = fil[e.id] || [], miss = fs.filter((x) => x.state === "none"), low = fs.filter((x) => x.state === "low");
     const when = e.gone ? `<span class="warnc">${esc(L("The print file is no longer in the archive"))}</span>`
-      : e.why ? `<span class="warnc">${esc(tr(e.why))}</span>`
+      : e.why ? `<span class="warnc">${esc(e.why_args?.length ? L(e.why, ...e.why_args.map((x) => /^[\d. /]+$/.test(x) ? x.replace(/\./g, DEC()) : x)) : tr(e.why))}</span>`
       : e.ready ? `<span class="okc">${esc(pname(e.ready))} · ${esc(L("free – clear the build plate, then start"))}</span>`
       : `${esc(pname(e.printer_now))} · ${esc(L("starts about {0}", qClock(e.start_in)))}${e.end_in > e.start_in ? ` · ${esc(L("done about {0}", qClock(e.end_in)))}` : ""}`;
     const dots = fs.map((x) => `<span class="qdot ${x.state}" title="${esc(`${x.name} · ${gkg(x.need)}${x.state === "none" ? " · " + L("not in storage") : x.state === "low" ? " · " + L("may not be enough") : ""}`)}">${sw(x.prod?.hex || x.fe.color)}</span>`).join("");
@@ -10767,7 +10769,8 @@ document.addEventListener("focusout", (e) => {
 async function queueAdd(meta, o = {}) {
   if (!queueData) await loadQueue();
   const en = o.entry;
-  const plates = meta.plates || [], prs = (queueData?.printers || []).filter((p) => qFits(meta.model, p.model));
+  const same = (queueData?.printers || []).filter((p) => qFits(meta.model, p.model)), prs = same.filter((p) => qNoz(meta.nozzles, p.nozzles));
+  const plates = meta.plates || [], nozTxt = [...new Set((meta.nozzles || []).filter(Boolean).map((n) => String(n).replace(".", DEC())))].join(" / ");
   const st = { plate: plates.some((x) => x.plate === o.plate) ? o.plate : plates[0]?.plate };
   const name = fileStem(meta.name), arc = (arcData?.files || []).find((x) => x.sha === meta.sha);
   let vals = null;
@@ -10794,7 +10797,8 @@ async function queueAdd(meta, o = {}) {
           : prs.length ? detRow(L("Printer"), esc(prs[0].name)) : "",
         en && plates.length > 1 ? detRow(L("Plate"), esc(L("Plate {0}", st.plate))) : plates.length > 1 ? sel(L("Plate"), `<select data-qn="plate" aria-label="${esc(L("Plate"))}">${plates.map((x) => `<option value="${x.plate}"${x.plate === st.plate ? " selected" : ""}>${esc(L("Plate {0}", x.plate))} · ${esc(gkg(x.grams))}</option>`).join("")}</select>`) : "",
       ])}
-      ${!prs.length && (queueData?.printers || []).length ? `<p class="sub dnote warnc">${esc(L("None of your printers is the model this file was sliced for ({0}).", String(meta.model || "").replace(/^Bambu Lab /, "")))}</p>` : ""}`;
+      ${!prs.length && same.length ? `<p class="sub dnote warnc">${esc(L("Sliced for a {0} mm nozzle", nozTxt))}: ${esc(L("none of your printers has this nozzle on right now."))}</p>`
+        : !prs.length && (queueData?.printers || []).length ? `<p class="sub dnote warnc">${esc(L("None of your printers is the model this file was sliced for ({0}).", String(meta.model || "").replace(/^Bambu Lab /, "")))}</p>` : ""}`;
   };
   body.onchange = (e) => { if (e.target.dataset.qn === "plate") { st.plate = +e.target.value; draw(); } };
   draw();
