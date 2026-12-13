@@ -28,6 +28,9 @@ MIN_FREE = 1024 ** 3        # bytes the disk keeps free whatever the limit
 _lock = threading.RLock()
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 MAX_FILAMENTS = 64          # filaments a print file may use (Bambu Studio: up to 32); more is a broken or crafted file
+# all parts of a print file unpacked: G-code packs about 4:1, so a 150 MB file stays far below; more is a ZIP bomb
+# (the file is unpacked in full when it is checked and sent)
+MAX_UNZIPPED = 2 * 1024 ** 3
 
 
 def on() -> bool:
@@ -58,6 +61,8 @@ def describe(z: zipfile.ZipFile) -> dict:
     sliced plate its grams, minutes and filaments (id, type, color, grams). No plates: not a sliced print file."""
     import xml.etree.ElementTree as ET
     from . import threemf
+    if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED:
+        raise threemf.TooLarge("The file is too large.")
     model, count, fids, noz, costs = "", 0, [], [], []
     try:
         st = threemf._settings(z)
@@ -66,6 +71,8 @@ def describe(z: zipfile.ZipFile) -> dict:
         count = min(MAX_FILAMENTS, len(st.get("filament_colour") or st.get("filament_type") or []))
         fids = st.get("filament_ids") if isinstance(st.get("filament_ids"), list) else []
         costs = threemf._lst(st.get("filament_cost"))      # price per kg set in the slicer: the last guess for the costs
+    except threemf.TooLarge:
+        raise
     except (KeyError, ValueError, zipfile.BadZipFile, AttributeError):
         pass
     plates = []
@@ -129,7 +136,7 @@ def keep(data, name: str, model: str = "") -> Optional[str]:
             return sha
         try:
             info = describe(zipfile.ZipFile(io.BytesIO(raw)))
-        except zipfile.BadZipFile:
+        except (zipfile.BadZipFile, ValueError):       # ValueError: threemf.TooLarge
             return None
         if not info["plates"]:
             return None
@@ -145,7 +152,8 @@ def keep(data, name: str, model: str = "") -> Optional[str]:
             if not base.lower().endswith(".3mf"):
                 base += ".gcode.3mf"
             _write_meta(f, {"name": base, "size": len(raw), "model": info["model"] or model, "filaments": info["filaments"],
-                            "plates": info["plates"], "nozzles": info["nozzles"], "added": _now(), "used": _now()})
+                            "plates": info["plates"], "nozzles": info["nozzles"], "added": _now(), "used": _now(),
+                            "costs_read": True})       # describe() took the slicer's prices already
         except OSError as e:
             log.warning("Print archive: %s not kept: %s", name, e)
             return None
@@ -196,7 +204,10 @@ def _add_nozzles(f: Path, m: dict) -> dict:
                 if ck and 0 < ck < 10000 and "cost_kg" not in x:
                     x["cost_kg"] = ck
         cur["costs_read"] = True
-        _write_meta(f, cur)
+        try:
+            _write_meta(f, cur)
+        except OSError as e:       # a full disk must not break the queue or Home Assistant's state: read again next time
+            log.info("Print archive: %s not updated: %s", f.name, e)
     return cur
 
 
@@ -405,6 +416,82 @@ def _rgb(c: str) -> Optional[tuple]:
 def _cdist(a: str, b: str) -> float:
     x, y = _rgb(a), _rgb(b)
     return sum((p - q) ** 2 for p, q in zip(x, y)) ** 0.5 if x and y else 999.0
+
+
+def _lab(c: str) -> Optional[tuple]:
+    """sRGB hex → CIELAB (D65), as rgb2lab in app.js."""
+    rgb = _rgb(c)
+    if not rgb:
+        return None
+    f = lambda v: ((v / 255 + 0.055) / 1.055) ** 2.4 if v / 255 > 0.04045 else v / 255 / 12.92
+    r, g, b = (f(v) for v in rgb)
+    t = lambda v: v ** (1 / 3) if v > 0.008856 else 7.787 * v + 16 / 116
+    x, y, z = t((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047), t(r * 0.2126 + g * 0.7152 + b * 0.0722), \
+        t((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883)
+    return 116 * y - 16, 500 * (x - y), 200 * (y - z)
+
+
+def de00(a: str, b: str) -> float:
+    """CIEDE2000 colour difference of two hex colours (dE00 in app.js, so both pick the same slots); 99 if one is none."""
+    import math
+    l1, l2 = _lab(a), _lab(b)
+    if not l1 or not l2:
+        return 99.0
+    (L1, a1, b1), (L2, a2, b2), rad = l1, l2, math.pi / 180
+    cm = (math.hypot(a1, b1) + math.hypot(a2, b2)) / 2
+    g = 0.5 * (1 - math.sqrt(cm ** 7 / (cm ** 7 + 25 ** 7)))
+    a1p, a2p = a1 * (1 + g), a2 * (1 + g)
+    c1p, c2p = math.hypot(a1p, b1), math.hypot(a2p, b2)
+    hue = lambda y, x: math.degrees(math.atan2(y, x)) % 360
+    h1p, h2p = hue(b1, a1p), hue(b2, a2p)
+    dhp = 0.0 if c1p * c2p == 0 else h2p - h1p
+    dhp = dhp - 360 if dhp > 180 else dhp + 360 if dhp < -180 else dhp
+    dHp = 2 * math.sqrt(c1p * c2p) * math.sin(dhp / 2 * rad)
+    lm, cmp_ = (L1 + L2) / 2, (c1p + c2p) / 2
+    hm = h1p + h2p
+    if c1p * c2p != 0:
+        hm = (h1p + h2p + (360 if h1p + h2p < 360 else -360)) / 2 if abs(h1p - h2p) > 180 else (h1p + h2p) / 2
+    T = 1 - 0.17 * math.cos((hm - 30) * rad) + 0.24 * math.cos(2 * hm * rad) + 0.32 * math.cos((3 * hm + 6) * rad) \
+        - 0.2 * math.cos((4 * hm - 63) * rad)
+    sl, sc, sh = 1 + 0.015 * (lm - 50) ** 2 / math.sqrt(20 + (lm - 50) ** 2), 1 + 0.045 * cmp_, 1 + 0.015 * cmp_ * T
+    rt = -2 * math.sqrt(cmp_ ** 7 / (cmp_ ** 7 + 25 ** 7)) * math.sin(60 * math.exp(-(((hm - 275) / 25) ** 2)) * rad)
+    dl, dc, dh = (L2 - L1) / sl, (c2p - c1p) / sc, dHp / sh
+    return math.sqrt(dl ** 2 + dc ** 2 + dh ** 2 + rt * dc * dh)
+
+
+COLOR_TOL = 15      # RP_TOL in app.js: a slot further off in colour is another colour, not a match
+SAME_COLOR = 3      # two filaments this close may share one slot (as the "Print again" dialog allows)
+
+
+def auto_pick(filaments: list, slots: list, prefer: Optional[dict] = None) -> Optional[dict]:
+    """A slot for each filament of a plate without asking anyone (the button at the printer), as the "Print again"
+    dialog picks by default: a replacement colour chosen for the entry (prefer: {filament id: product id}) takes the
+    slot holding that product, else a slot of the same material within COLOR_TOL, closest first, never one already
+    given to another colour. slots: [{gid, type, color, fid, product_id}]. {filament id: gid}, or None when a filament
+    has no such slot (then a person has to choose)."""
+    prefer = {str(k): v for k, v in (prefer or {}).items()}
+    out, taken = {}, {}         # taken: gid -> colour of the filament it was given to
+    for fe in filaments:
+        pp = prefer.get(str(fe["id"]))
+        s = next((x for x in slots if pp and x.get("product_id") == pp and x["gid"] not in taken), None)
+        if s:
+            out[fe["id"]] = s["gid"]
+            taken[s["gid"]] = fe["color"]
+    pairs = []
+    for fe in filaments:
+        if fe["id"] in out:
+            continue
+        for s in slots:
+            d = de00(fe["color"], s.get("color")) if _same_type(fe["type"], s.get("type")) else 99.0
+            if d <= COLOR_TOL:      # a tie: the slot with a known spool, and the same filament line as in the file
+                pairs.append((d + (0 if s.get("product_id") else 0.01) - (0.5 if fe.get("fid") and s.get("fid") == fe["fid"] else 0), fe, s))
+    pairs.sort(key=lambda x: x[0])
+    for _, fe, s in pairs:
+        if fe["id"] in out or (s["gid"] in taken and de00(taken[s["gid"]], fe["color"]) > SAME_COLOR):
+            continue
+        out[fe["id"]] = s["gid"]
+        taken.setdefault(s["gid"], fe["color"])
+    return out if all(fe["id"] in out for fe in filaments) else None
 
 
 def _same_type(a: str, b: str) -> bool:

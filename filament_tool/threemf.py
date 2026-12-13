@@ -22,6 +22,13 @@ class ThreeMFError(Exception):
     pass
 
 
+class TooLarge(ThreeMFError, ValueError):
+    """A part of the file unpacks to far more than any real print file has (a ZIP bomb)."""
+
+
+SETTINGS_MAX = 20 * 1024 * 1024     # the project settings are some 100 KB; far more is a crafted file
+
+
 def _mat(t: Optional[str]) -> list:
     """3MF transform '12 numbers' -> 3x4 matrix (rows: m00 m01 m02 / ... / tx ty tz)."""
     if not t:
@@ -181,6 +188,8 @@ def _mem_free_mb() -> Optional[float]:
 def _settings(z: zipfile.ZipFile) -> dict:
     for name in ("Metadata/project_settings.config", "Metadata/Slic3r_PE.config"):
         if name in z.namelist():
+            if z.getinfo(name).file_size > SETTINGS_MAX:
+                raise TooLarge("The file is too large.")
             raw = z.read(name)
             try:
                 return json.loads(raw)

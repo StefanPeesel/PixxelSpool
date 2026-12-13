@@ -531,6 +531,18 @@ def job(state: dict) -> dict:
     }
 
 
+def pr_has_state(data) -> bool:
+    """A report that carries the job state (a full report, or a change of the state)."""
+    return isinstance(data, dict) and isinstance(data.get("print"), dict) and bool(data["print"].get("gcode_state"))
+
+
+def startable(t) -> bool:
+    """The printer's job state is known from this connection and lets a new print (or a move) start: idle, finished
+    or failed. An empty or unknown state, or one kept from before a reconnect, does not."""
+    return bool(t) and t.state.get("status") == "connected" and bool(getattr(t, "fresh", False)) \
+        and job(t.snapshot())["state"] in ("idle", "finish", "failed")
+
+
 def _mapping(p: dict) -> list:
     """#187: the A1 (and other models without the H2's Filament Track Switch) report only ams_mapping (-1 = unused)."""
     return p.get("mapping") or p.get("ams_mapping") or []
@@ -1252,6 +1264,9 @@ class BambuThread(threading.Thread):
         self._bits = None        # AMS presence/reading bits of the last report
         self._soon: list = []    # times at which to ask for the full state again (after a spool change)
         self._replies: dict = {}  # COD-5: the printer's answers to commands of ours: sequence_id -> (result, reason)
+        # the job state came in since this connection began: until then the state kept from before the (re)connect
+        # may be old (a print may have started meanwhile), so nothing is started on it
+        self.fresh = False
 
     def command(self, payload: dict) -> None:
         """Send a command to the printer (only while connected)."""
@@ -1494,6 +1509,7 @@ class BambuThread(threading.Thread):
 
     def _session(self, cfg: dict) -> None:
         serial = cfg["serial"]
+        self.fresh = False
         connected = threading.Event()
         lost = threading.Event()
         fail: dict = {}
@@ -1526,6 +1542,8 @@ class BambuThread(threading.Thread):
                     self._replies.pop(next(iter(self._replies)), None)
             if isinstance(data, dict) and isinstance(data.get("print"), dict) and data["print"].get("ams_mapping"):
                 self._map_at = time.time()
+            if pr_has_state(data):
+                self.fresh = True
             self._changed()
 
         c = _client(serial, cfg["code"], on_message, on_connect, on_disconnect)
@@ -1553,6 +1571,7 @@ class BambuThread(threading.Thread):
                 raise ValueError("Connection to the printer lost (switched off?)")
         finally:
             self._mqtt = None
+            self.fresh = False
             c.loop_stop()
             try:
                 c.disconnect()
@@ -1789,6 +1808,7 @@ class MockPrinter(BambuThread):
                         self.raw = json.loads(f.read_text(encoding="utf-8"))
                     break
             self._serial = cfg.get("serial") or ""
+            self.fresh = bool((self.raw.get("print") or {}).get("gcode_state"))
             self._status("connected", cfg.get("ip") or "")
             self._changed()
             while not self._reload.wait(10) and not self._stop:

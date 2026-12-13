@@ -26,11 +26,13 @@ CONF = db.DATA_DIR / "habuttons.json"
 EVENTS = ("zha_event", "hue_event", "deconz_event")
 LEARN_SECONDS = 60
 REPEAT_SECONDS = 5           # a second press within this time is the same press (some buttons send several events)
+FRESH_SECONDS = 10           # an event entity's timestamp older than this is a restored state, not a press
 
 _lock = threading.Lock()
 _learn: dict = {}            # printer id -> until when the next press is taken for it
 _learned: dict = {}          # printer id -> the button just taught (for the options to show)
 _last: dict = {}             # binding key -> time of the last press
+_last_ts: dict = {}          # event entity -> timestamp of the last press taken from it
 _state = {"connected": False, "error": ""}
 _thread: Optional[threading.Thread] = None
 _ws = None                   # the listening connection
@@ -94,7 +96,7 @@ def stop_learning() -> None:
 
 # ------------------------------------------------------------------ what a press looks like
 
-def _press(ev: dict) -> Optional[dict]:
+def _press(ev: dict, teaching: bool = False) -> Optional[dict]:
     """A button press in a Home Assistant event, as a binding: {kind, ..., label}. None if it is none."""
     t, d = ev.get("event_type"), ev.get("data") or {}
     if t in EVENTS:
@@ -112,11 +114,31 @@ def _press(ev: dict) -> Optional[dict]:
     if t == "state_changed":
         eid = d.get("entity_id") or ""
         new, old = d.get("new_state") or {}, d.get("old_state") or {}
-        if eid.startswith("event.") and new.get("state") not in (None, "unavailable", "unknown") and new.get("state") != old.get("state"):
-            et = (new.get("attributes") or {}).get("event_type") or ""
-            name = (new.get("attributes") or {}).get("friendly_name") or eid
-            return {"kind": "entity", "entity_id": eid, "command": str(et), "label": f"{name}{' · ' + et if et else ''}"}
+        if not eid.startswith("event.") or new.get("state") in (None, "unavailable", "unknown") or new.get("state") == old.get("state"):
+            return None
+        # back from unavailable (Home Assistant restarted, Zigbee/Matter reconnected) or just set up: the entity shows
+        # its last press again, which must never start a print. A button never pressed before starts at "unknown":
+        # only while teaching does that count (teaching starts nothing).
+        if old.get("state") in (None, "unavailable") or (old.get("state") == "unknown" and not teaching):
+            return None
+        ts = _stamp(new.get("state"))
+        if ts is None or abs(time.time() - ts) > FRESH_SECONDS or ts <= _last_ts.get(eid, 0):
+            return None
+        _last_ts[eid] = ts
+        et = (new.get("attributes") or {}).get("event_type") or ""
+        name = (new.get("attributes") or {}).get("friendly_name") or eid
+        return {"kind": "entity", "entity_id": eid, "command": str(et), "label": f"{name}{' · ' + et if et else ''}"}
     return None
+
+
+def _stamp(v) -> Optional[float]:
+    """An event entity's state: the ISO time of its last event (None if it is not one)."""
+    from datetime import datetime
+    try:
+        dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt.timestamp() if dt.tzinfo else None
 
 
 def _key(b: dict) -> tuple:
@@ -144,12 +166,12 @@ def _device_name(dev: str) -> str:
 
 
 def handle(ev: dict) -> None:
-    p = _press(ev)
-    if not p:
-        return
     now = time.time()
     with _lock:
         who = next((pid for pid, t in _learn.items() if t > now), None)
+        p = _press(ev, teaching=bool(who))
+        if not p:
+            return
         if who:
             log.info("Button event while teaching: %s %s", ev.get("event_type"),
                      json.dumps({k: v for k, v in (ev.get("data") or {}).items() if k in ("command", "args", "params", "endpoint_id", "cluster_id", "type", "subtype", "event")})[:300])

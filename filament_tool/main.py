@@ -77,6 +77,15 @@ def ha_user(request: Request) -> str:
     return uid if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", uid) else ""
 
 
+def _ha_key_path(request: Request) -> bool:
+    return _HA_KEY_PATHS.get(request.url.path) == request.method or (request.method == "HEAD" and request.url.path in _HA_KEY_PATHS)
+
+
+def ha_key_ok(request: Request) -> bool:
+    """A paired integration's key, on a path the integration uses."""
+    return _ha_key_path(request) and bool(halink.authenticate(request.headers.get("authorization", "")))
+
+
 def sidebar_signed_in(request: Request) -> bool:
     """#194: Home Assistant signed the user in, but any Home Assistant user may open the sidebar (also one who is no
     administrator). With an app password, a Home Assistant user therefore signs in once with it; PixxelSpool then
@@ -85,6 +94,10 @@ def sidebar_signed_in(request: Request) -> bool:
 # calls of wireless readers: they bring their own token (or the pairing code) instead of the login cookie
 _READER_PATHS = ("/api/wreader/pair", "/api/wreader/hello", "/api/wreader/scan")
 _HA_PAIR = "/api/ha/pair"     # Home Assistant sends the pairing code here, before it has its key (halink.py)
+# what the paired integration may reach with its key (pixxelspool-hacs api.py), nothing more: a leaked key must not be a
+# full login (backups with the printers' access codes, settings, factory reset, new pairing codes)
+_HA_KEY_PATHS = {"/api/ha/state": "GET", "/api/events": "GET", "/api/auth": "GET", "/api/printer/ctl": "POST",
+                 "/api/printer/move": "POST", "/api/printer/home": "POST", "/api/printer/light": "POST", "/api/queue/next": "POST"}
 _api_log = logging.getLogger("api")
 
 
@@ -153,7 +166,7 @@ async def ha_direct_access(request: Request, call_next):
     The port in the home network answers with a note; the page's files stay open (Docker's health check fetches one).
     #196: wireless readers stay allowed: they sign in with their own token (or the pairing code) and only reach this port."""
     if not _DIRECT and not request.url.path.startswith("/static/") and request.url.path not in _READER_PATHS \
-            and request.url.path != _HA_PAIR and not halink.authenticate(request.headers.get("authorization", "")) \
+            and request.url.path != _HA_PAIR and not ha_key_ok(request) \
             and (request.client.host if request.client else "") != SUPERVISOR_PEER:
         text = ("PixxelSpool: direct access is switched off. Open PixxelSpool from the Home Assistant sidebar, or "
                 "switch on “Direct access” in Home Assistant under Settings › Apps › PixxelSpool › Configuration.")
@@ -244,8 +257,12 @@ async def require_login(request: Request, call_next):
     """With an app password (Options › System) everything except the page itself, its files and the login needs a
     valid login cookie. Without a password nothing changes."""
     path = request.url.path
+    if _ha_key_path(request) and re.match(r"\s*Bearer\s+psk_", request.headers.get("authorization", "")) \
+            and not halink.authenticate(request.headers.get("authorization", "")):
+        # a key no link has (any more): also without an app password, so the integration notices and asks to pair again
+        return JSONResponse({"error": "Pair Home Assistant again: Options › PixxelSpool → Home Assistant", "pair": True}, status_code=401)
     if path in ("/", "/sw.js", "/favicon.ico") or path in _READER_PATHS or path == _HA_PAIR or path.startswith(_OPEN_PATHS) \
-            or sidebar_signed_in(request) or halink.authenticate(request.headers.get("authorization", "")):
+            or sidebar_signed_in(request) or ha_key_ok(request):
         return await call_next(request)
     tok = request.cookies.get(auth.COOKIE, "")
     if auth.valid(tok):     # SIC-2: only cookies with a session; those from before sessions sign in once more
@@ -329,6 +346,33 @@ def password_needed() -> bool:
     return not (host.KIND == "haapp" and not _DIRECT)
 
 
+def _adv_pw_error() -> logic.InventoryError:
+    return logic.InventoryError("Advanced control needs an app password: set one in Options › System first."
+                                if host.KIND != "haapp" else
+                                "Advanced control needs an app password, or direct access switched off in the app's configuration in Home Assistant.")
+
+
+def _adv_why() -> str:
+    """Why advanced control (starting prints, axes, heating …) can't be used right now, "" if it can. Checked at each
+    use, not only when it is switched on: settings from a backup, or a password reset, must not leave the printers
+    open to anyone in the network."""
+    if not settings.load().get("lan_control"):
+        return str(logic.InventoryError("Turn on advanced control in the options first"))
+    if password_needed() and not auth.enabled():
+        return str(_adv_pw_error())
+    return ""
+
+
+def adv_allowed() -> bool:
+    return not _adv_why()
+
+
+def _adv_check() -> None:
+    why = _adv_why()
+    if why:
+        raise logic.InventoryError(why)
+
+
 NOPW_KEYS = ("nopassword", "nopassword-adv", "nopassword-2", "nopassword-adv-2")
 NOPW_AGAIN_DAYS = 7
 
@@ -401,10 +445,20 @@ def auth_recovery_code(request: Request, payload: dict = Body(...)):
 def auth_off(request: Request, payload: dict = Body(...)):
     if settings.load().get("lan_control") and password_needed():
         raise logic.InventoryError("Turn off advanced control first (Options › Printer): without a password anyone in your network could control your printers.")
+    if _remote_serving():
+        raise logic.InventoryError("Turn off remote access first (Options › System): without a password anyone with its address could open PixxelSpool.")
     _auth_change_allowed(request, payload)
     auth.disable()
     password_hint()
     return {"ok": True}
+
+
+def _remote_serving() -> bool:
+    """PixxelSpool's remote access (Tailscale HTTPS address) is on. Not known (Tailscale missing or not answering): off."""
+    try:
+        return bool(remote._ts()) and remote.serve_on()
+    except Exception:       # noqa: BLE001 - Tailscale not answering
+        return False
 
 
 # ------------------------------------------------------------ passkeys (only while the password is on)
@@ -1683,7 +1737,7 @@ def archive_toolpath(sha: str, plate: int = 0, gz: int = 0, detail: str = "std")
         data = toolpath.cached(archive.path(sha), plate or (m["plates"][0]["plate"] if m.get("plates") else 1), detail)
     except (KeyError, OSError):
         raise logic.InventoryError("The print file has no paths for this plate")
-    except (zipfile.BadZipFile, zlib.error, EOFError):      # ARC-9: damaged inside (the directory alone was fine)
+    except (zipfile.BadZipFile, zlib.error, EOFError, ValueError):      # ARC-9: damaged inside (the directory alone was fine); ValueError: threemf.TooLarge
         raise logic.InventoryError("The print file is damaged")
     return Response(data if gz else gzip.decompress(data), media_type="application/octet-stream",
                     headers={"Cache-Control": "no-cache"})
@@ -1693,6 +1747,11 @@ def archive_toolpath(sha: str, plate: int = 0, gz: int = 0, detail: str = "std")
 def archive_remove(sha: str):
     _archived(sha)
     return {"ok": archive.remove(sha)}
+
+
+def _noz_fits(m: dict, t) -> bool:
+    """The nozzle(s) the file was sliced for are on the printer (mounted, or in the H2C's hotend rack)."""
+    return printqueue._noz_fits(m.get("nozzles"), bambu.nozzle_sizes(t.snapshot()))
 
 
 def _model_fits(model: str, cfg: dict) -> bool:
@@ -1713,14 +1772,20 @@ def archive_plan(sha: str):
         why = ""
         if not _model_fits(m.get("model"), cfg):
             why = "Sliced for another printer model"
-        elif not settings.load().get("lan_control"):
-            why = "Turn on advanced control in the options first"
+        elif t and not _noz_fits(m, t):
+            why = str(logic.InventoryError("Sliced for another nozzle size"))
+        elif _adv_why():
+            why = _adv_why()
         elif not t or t.state.get("status") != "connected":
             why = "Printer is not connected"
         elif bambu.signed(t.snapshot().get("print") or {}) or t.state.get("locked"):
             why = "The printer allows this only in LAN-only mode with developer mode"
         elif bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):
             why = "Not while the printer is printing"
+        elif _starting(pid):
+            why = str(logic.InventoryError("A print file is on its way to this printer already"))
+        elif not bambu.startable(t):
+            why = str(logic.InventoryError("The printer has not reported its state yet"))
         slots = []
         if t and not why:
             for x in bambu.ha_trays(t.snapshot(), bambu.model_name(cfg.get("serial") or "")):
@@ -1780,6 +1845,8 @@ def archive_print(sha: str, payload: dict = Body(...)):
     cfg = bambu.get(t.pid) or {}
     if not _model_fits(m.get("model"), cfg):
         raise logic.InventoryError("Sliced for another printer model")
+    if not _noz_fits(m, t):
+        raise logic.InventoryError("Sliced for another nozzle size")
     pl = next((p for p in m.get("plates") or [] if p["plate"] == int(str(plate).removesuffix(".0"))), None)
     if not pl:
         raise logic.InventoryError("This plate is not in the print file")
@@ -1798,7 +1865,7 @@ def archive_print(sha: str, payload: dict = Body(...)):
     if not archive.intact(sha):     # ARC-9: a damaged file is not sent to the printer
         raise logic.InventoryError("The print file is damaged")
     with _reprint_lock:         # ARC-3: the same printer is not sent a second file while the first one is still on its way
-        if t.pid in _reprinting:
+        if t.pid in _reprinting or _starting(t.pid):    # _starting: checked again here, a second request may have waited
             raise logic.InventoryError("A print file is on its way to this printer already")
         _reprinting.add(t.pid)
     try:
@@ -1810,6 +1877,8 @@ def archive_print(sha: str, payload: dict = Body(...)):
         base = remote.rsplit("/", 1)[-1]
         name = base[:-len(".gcode.3mf")] if base.lower().endswith(".gcode.3mf") else base.rsplit(".", 1)[0]
         r = t.start_print(remote, name, pl["plate"], m1, m2, payload.get("bed_leveling") is not False, bool(payload.get("timelapse")))
+        if r["ok"]:
+            _start_pending[t.pid] = time.time()     # Q4: busy until the printer reports the print (see _starting)
     finally:
         with _reprint_lock:
             _reprinting.discard(t.pid)
@@ -1820,8 +1889,9 @@ def archive_print(sha: str, payload: dict = Body(...)):
         raise logic.InventoryError("The printer refused the command")
     archive.touch(sha)
     if payload.get("queue") not in (None, ""):         # started from the print queue: one copy of it done
+        # S9: only when it is this entry's file and plate (model and nozzle were checked above)
         with db.session(write=True) as conn:
-            printqueue.started(conn, payload["queue"])
+            printqueue.started(conn, payload["queue"], sha, pl["plate"])
         broadcast({"type": "queue"})
     return {"ok": True}
 
@@ -1831,30 +1901,54 @@ _reprint_lock, _reprinting = threading.Lock(), set()
 
 # ---------------------------------------------------------------- print queue (printqueue.py)
 
+_ARCHIVE_UPLOADS_MAX = 2       # files of up to 150 MB each in memory at once: more would fill a Pi's memory
+_archive_uploads = [0]
+_archive_uploads_lock = threading.Lock()
+
+
+class _UploadSlot:
+    """One of the few uploads into the archive at a time (taken before the file is read into memory)."""
+
+    def __enter__(self):
+        with _archive_uploads_lock:
+            if _archive_uploads[0] >= _ARCHIVE_UPLOADS_MAX:
+                raise logic.InventoryError("Other files are being analyzed right now. Please try again in a moment.")
+            _archive_uploads[0] += 1
+
+    def __exit__(self, *_a):
+        with _archive_uploads_lock:
+            _archive_uploads[0] -= 1
+
+
 @app.post("/api/archive/upload")
 async def archive_upload(request: Request, name: str = ""):
     """A sliced print file (.gcode.3mf) into the print archive, to print it or put it into the queue."""
-    blob = await request.body()
-    if not blob:
-        raise logic.InventoryError("No file received")
-    if len(blob) > 150 * 1024 * 1024:
-        raise logic.InventoryError("The file is too large (max. 150 MB)")
-    return await _archive_blob(blob, name)
+    with _UploadSlot():
+        blob = await request.body()
+        if not blob:
+            raise logic.InventoryError("No file received")
+        if len(blob) > 150 * 1024 * 1024:
+            raise logic.InventoryError("The file is too large (max. 150 MB)")
+        return await _archive_blob(blob, name)
 
 
 @app.post("/api/archive/checked/{token}")
 async def archive_checked(token: str, name: str = ""):
     """The print file just checked (3MF check) into the print archive, without uploading it again."""
     f = _tmf_file(token)
-    return await _archive_blob(await asyncio.to_thread(f.read_bytes), name)
+    with _UploadSlot():
+        return await _archive_blob(await asyncio.to_thread(f.read_bytes), name)
 
 
 async def _archive_blob(blob: bytes, name: str) -> dict:
     if not archive.on():
         raise logic.InventoryError("Turn on the print archive in the options first")
     import io, zipfile
+    from . import threemf
     try:
         info = await asyncio.to_thread(archive.describe, zipfile.ZipFile(io.BytesIO(blob)))
+    except threemf.TooLarge:
+        raise logic.InventoryError("The file is too large.")
     except (zipfile.BadZipFile, ValueError):
         raise logic.InventoryError("This is not a valid 3MF file.")
     if not info["plates"]:
@@ -1875,7 +1969,8 @@ def _queue_printers() -> list:
         noz = bambu.nozzle_sizes(snap) if t else []      # mounted, and on the H2C also those in its hotend rack
         out.append({"id": pid, "name": bambu.name_of(pid), "model": bambu.model_name(cfg.get("serial") or ""), "nozzles": noz,
                     "online": bool(t and t.state.get("status") == "connected"), "state": jb.get("state") or "",
-                    "left_min": jb.get("remaining_min") or 0, "job": jb.get("name") or ""})
+                    "left_min": jb.get("remaining_min") or 0, "job": jb.get("name") or "",
+                    "pending": _starting(pid), "known": bool(t and bambu.startable(t))})
     return out
 
 
@@ -1948,15 +2043,32 @@ def queue_remove(qid: int):
 
 # ---------------------------------------------------------------- virtual printer (vprinter.py, prototype)
 
+_VP_MAX = 150 * 1024 * 1024     # as an upload into the archive
+_vp_one = threading.Lock()      # one received file at a time in memory (each one comes in a thread of its own)
+
+
 def _vp_file(path: str, name: str, plate) -> None:
     """A print file sent from the slicer to the virtual printer: into the archive and the queue."""
+    with _vp_one:
+        _vp_file_one(path, name, plate)
+
+
+def _vp_file_one(path: str, name: str, plate) -> None:
+    size, raw = 0, None
     try:
-        raw = Path(path).read_bytes()
+        size = os.path.getsize(path)
+        if size <= _VP_MAX:
+            raw = Path(path).read_bytes()
+    except OSError:
+        pass
     finally:
         try:
             os.unlink(path)
         except OSError:
             pass
+    if raw is None:
+        vprinter._event(f"{name}: too large ({size // 2 ** 20} MB, at most {_VP_MAX // 2 ** 20} MB) or not readable, not queued")
+        return
     try:
         zipfile.ZipFile(io.BytesIO(raw)).testzip()
     except Exception:
@@ -2014,11 +2126,32 @@ def vprinter_ca():
 @app.put("/api/vprinter/original")
 def vprinter_original_put(payload: dict = Body(...)):
     """The slicer's own printer.cer ({"text"}), as it was before the certificate of PixxelSpool went in: kept to put it back."""
+    text = str(payload.get("text") or "")
+    if not _pem_certs(text):
+        raise logic.InventoryError("This is not a certificate file (printer.cer)")
     try:
-        vprinter.keep_original(str(payload.get("text") or "").encode())
+        vprinter.keep_original(text.encode())
     except ValueError as e:
         raise logic.InventoryError(str(e))
     return vprinter.public()
+
+
+_PEM = r"-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+?-----END CERTIFICATE-----"
+
+
+def _pem_certs(text: str) -> bool:
+    """S7: one or more valid X.509 certificates in PEM form and nothing else (the file is offered for download and
+    goes back into the slicer's folder later)."""
+    from cryptography import x509
+    blocks = re.findall(_PEM, text)
+    if not blocks or len(blocks) > 50 or re.sub(r"\s", "", re.sub(_PEM, "", text)):
+        return False
+    try:
+        for b in blocks:
+            x509.load_pem_x509_certificate(b.encode())
+    except ValueError:
+        return False
+    return True
 
 
 @app.get("/api/vprinter/original")
@@ -2042,14 +2175,23 @@ def queue_start_next(pid: str) -> str:
     if not e:
         if pr.get("busy"):
             raise logic.InventoryError("The printer is still printing")
+        if not pr.get("online"):
+            raise logic.InventoryError("Printer is not connected")
+        if not bambu.startable(_printers.get(pid)):
+            raise logic.InventoryError("The printer has not reported its state yet")
         raise logic.InventoryError("Nothing in the queue for this printer")
     p = next((x for x in archive_plan(e["sha"])["printers"] if x["id"] == pid), None)
     if not p or p["why"]:
         raise logic.InventoryError(p["why"] if p else "Printer is not connected")
-    pick = p["pick"].get(e["plate"]) or {}
     plate = next((x for x in archive.meta(e["sha"])["plates"] if x["plate"] == e["plate"]), {})
-    if not plate or any(pick.get(fe["id"]) is None for fe in plate.get("filaments") or []):
+    if not plate or any(not any(archive._same_type(fe["type"], s["type"]) for s in p["slots"]) for fe in plate.get("filaments") or []):
         raise logic.InventoryError("No loaded slot with the right material for every filament: start it in PixxelSpool")
+    # Q3: as the "Print again" dialog picks: the replacement colours chosen for the entry, else the same material in a
+    # close colour, one colour per slot. Anything less sure is left to a person.
+    spools = {x.get("name"): (x.get("spool") or {}).get("product_id") for x in _ams_view(pid)}
+    pick = archive.auto_pick(plate.get("filaments") or [], [{**x, "product_id": spools.get(x["name"])} for x in p["slots"]], e.get("prefer"))
+    if pick is None:
+        raise logic.InventoryError("Start it in PixxelSpool: the colours do not match the AMS")
     archive_print(e["sha"], {"printer": pid, "plate": e["plate"], "slots": {str(k): v for k, v in pick.items()},
                              "bed_leveling": True, "timelapse": False, "queue": e["id"]})
     return e["name"]
@@ -2109,6 +2251,8 @@ def habuttons_remove(pid: str):
 def queue_next_start(payload: dict = Body(...)):
     """Start the next print of the queue on a printer ({printer}): the "Start next print" button of the Home Assistant
     integration."""
+    if "start_next" in (settings.load().get("ha_off") or []):     # the entity switched off in Options › Home Assistant
+        raise logic.InventoryError("“Start next print” is switched off in PixxelSpool (Options › Home Assistant)")
     return {"ok": True, "name": queue_start_next(str(payload.get("printer") or ""))}
 
 
@@ -3042,7 +3186,7 @@ def ha_state(request: Request):
                          "ready": bool(nxt and nxt.get("ready") == pid),
                          "next": {"id": nxt["id"], "name": nxt["name"], "plate": nxt.get("plate"), "grams": nxt.get("grams"),
                                   "minutes": nxt.get("minutes")} if nxt else None})
-    return {"version": __version__, "advanced": bool(st.get("lan_control")), "currency": st.get("currency") or "EUR",
+    return {"version": __version__, "advanced": adv_allowed(), "currency": st.get("currency") or "EUR",
             "off": st.get("ha_off") or [],
             "emptied": [{"id": r["id"], "name": nm(r), "hex": r.get("hex")} for r in gone],     # spools used up in the last day
             "stock": {"spools": stats.get("spools"), "slots": stats.get("cabinet_slots"), "used": stats.get("cabinet_used"),
@@ -3213,7 +3357,7 @@ def threemf_kept_toolpath(tok: str, plate: int = 1, gz: int = 0, detail: str = "
         data = toolpath.cached(_tmf_file(tok), plate or 1, detail)
     except (KeyError, OSError):
         raise logic.InventoryError("The print file has no paths for this plate")
-    except (zipfile.BadZipFile, zlib.error, EOFError):
+    except (zipfile.BadZipFile, zlib.error, EOFError, ValueError):   # ValueError: threemf.TooLarge
         raise logic.InventoryError("The print file is damaged")
     return Response(data if gz else gzip.decompress(data), media_type="application/octet-stream",
                     headers={"Cache-Control": "no-cache"})
@@ -3536,10 +3680,9 @@ def get_settings():
 @app.put("/api/settings")
 def put_settings(payload: dict = Body(...)):
     old = settings.load()
-    if payload.get("lan_control") is True and not old.get("lan_control") and password_needed() and not auth.enabled():
-        raise logic.InventoryError("Advanced control needs an app password: set one in Options › System first."
-                                   if host.KIND != "haapp" else
-                                   "Advanced control needs an app password, or direct access switched off in the app's configuration in Home Assistant.")
+    # bool(): settings.save stores bool(value), so 1 or "yes" switch it on as well
+    if bool(payload.get("lan_control")) and not old.get("lan_control") and password_needed() and not auth.enabled():
+        raise _adv_pw_error()
     cur = settings.save(payload)
     if cur.get("lang") != old.get("lang"):
         _vp_refresh()           # its name in the slicer follows the language
@@ -3762,6 +3905,8 @@ def _restore(files: dict, remove: tuple = ()) -> dict:
             srcc.close(); dstc.close()
         if "settings.json" in files:
             settings.restore(files["settings.json"])
+            if settings.load().get("lan_control") and password_needed() and not auth.enabled():
+                settings.save({"lan_control": False})       # no printer control without a password from a backup
         if "job_names.json" in files:
             (db.DATA_DIR / "job_names.json").write_bytes(files["job_names.json"])
         for name in remove:
@@ -3880,10 +4025,10 @@ def ha_links_remove(lid: str):
 
 
 @app.post(_HA_PAIR)
-def ha_pair(payload: dict = Body(...)):
+def ha_pair(request: Request, payload: dict = Body(...)):
     """Called by the integration while it is set up, with the code from the options: gives its key."""
     try:
-        return halink.pair(payload.get("code"), payload.get("name"))
+        return halink.pair(payload.get("code"), payload.get("name"), _client_key(request))
     except halink.PairError as e:
         return JSONResponse({"error": str(e)}, status_code=403)
 
@@ -4043,9 +4188,17 @@ def bambu_config_delete(printer: str = ""):
     bambu.delete_printer(pid)
     _vp_refresh()
     _pimg_path(pid).unlink(missing_ok=True)     # #169: a new printer may get the same id
+    # Q8: ids are used again: its button, its plug and queue entries fixed to it must not pass to the next printer
+    habuttons.remove(pid)
+    plugs = dict(settings.load().get("plugs") or {})
+    if plugs.pop(pid, None):
+        settings.save({"plugs": plugs})
+    _start_pending.pop(pid, None)
     with db.session() as conn:
         conn.execute("UPDATE spools SET ams_slot = NULL, printer_id = NULL, needs_return = 1 "
                      "WHERE printer_id = ? AND ams_slot IS NOT NULL", (pid,))
+        printqueue.ensure(conn)
+        conn.execute("UPDATE queue SET printer = NULL WHERE printer = ?", (pid,))
     _sync_printers()
     broadcast({"type": "changed"})
     return {"ok": True, **bambu.public_config()}
@@ -4157,8 +4310,9 @@ def printer_plug(payload: dict = Body(...)):
         raise logic.InventoryError("No plug for this printer")
     on = _onoff(payload.get("on"))
     t = _printers.get(pid)
-    if not on and not payload.get("force") and t and t.state.get("status") == "connected" \
-            and bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):
+    # S10: off without asking only while the printer surely does not print: connected, its state reported since then
+    # and idle, finished or failed. Not connected or not known yet: it could be printing, so the page asks first.
+    if not on and not payload.get("force") and not (t and bambu.startable(t)):
         raise logic.InventoryError("The printer is printing")
     from . import homeassistant
     try:
@@ -4179,8 +4333,7 @@ def printer_plug(payload: dict = Body(...)):
 def printer_reread(payload: dict = Body(...)):
     """Let the AMS read a slot's tag again: {"printer": id, "entity": "bambu:<slot>"} (not the external holders).
     Advanced control: only with the option "lan_control" (the printer in LAN-only mode with developer mode)."""
-    if not settings.load().get("lan_control"):
-        raise logic.InventoryError("Turn on advanced control in the options first")
+    _adv_check()
     t = _printers.get(_pid(payload.get("printer") or ""))
     if not t:
         raise logic.InventoryError("Printer is not connected")
@@ -4203,17 +4356,42 @@ def printer_reread(payload: dict = Body(...)):
 
 
 def _ctl_printer(payload: dict, printing: bool = False):
-    """The printer for an advanced control command: the option on, connected, not printing (unless printing)."""
-    if not settings.load().get("lan_control"):
-        raise logic.InventoryError("Turn on advanced control in the options first")
+    """The printer for an advanced control command: the option on (with a password where one is needed), connected,
+    not printing (unless printing). Not printing also means: its state is known since it connected, and no print
+    just sent to it is still on its way."""
+    _adv_check()
     t = _printers.get(_pid(payload.get("printer") or ""))
     if not t:
         raise logic.InventoryError("Printer is not connected")
     if bambu.signed(t.snapshot().get("print") or {}):
         raise logic.InventoryError("The printer allows this only in LAN-only mode with developer mode")
-    if not printing and bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):
-        raise logic.InventoryError("Not while the printer is printing")
+    if not printing:
+        if bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):
+            raise logic.InventoryError("Not while the printer is printing")
+        if _starting(t.pid):
+            raise logic.InventoryError("A print file is on its way to this printer already")
+        if t.state.get("status") != "connected":
+            raise logic.InventoryError("Printer is not connected")
+        if not bambu.startable(t):
+            raise logic.InventoryError("The printer has not reported its state yet")
     return t
+
+
+# Q4: a print just started: the printer takes a few seconds to report it (until then it still says "finish"), and in
+# that time nothing may start a second one (a double press, the queue's next entry)
+START_PENDING_S = 90
+_start_pending: dict = {}       # printer id -> when a print was sent
+
+
+def _starting(pid: str) -> bool:
+    at = _start_pending.get(pid)
+    if at is None:
+        return False
+    t = _printers.get(pid)
+    if time.time() - at > START_PENDING_S or (t and bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing")):
+        _start_pending.pop(pid, None)       # the printer took it up (or never will): its own state counts again
+        return False
+    return True
 
 
 def _slot_setting(conn, tray: dict) -> Optional[dict]:
@@ -4228,7 +4406,7 @@ def _send_slot(tray: dict) -> None:
     """A spool assigned by hand: with advanced control on, the printer (and so Bambu Studio) is told what it is,
     instead of showing an unknown filament. In the background, a refusal only goes to the log."""
     t = _printers.get(tray.get("printer") or "")
-    if not settings.load().get("lan_control") or not t or not str(tray.get("entity", "")).startswith("bambu:") \
+    if not adv_allowed() or not t or not str(tray.get("entity", "")).startswith("bambu:") \
             or bambu.signed(t.snapshot().get("print") or {}):
         return
 
@@ -4240,7 +4418,7 @@ def _send_slot(tray: dict) -> None:
             time.sleep(60)
         with db.session() as conn:
             s = _slot_setting(conn, tray)     # still assigned there?
-        if not s or not settings.load().get("lan_control"):
+        if not s or not adv_allowed():
             return
         try:
             r = t.control("slot_info", {"gid": int(tray["entity"].split(":")[1]), **s})

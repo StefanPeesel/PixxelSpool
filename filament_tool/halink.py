@@ -3,7 +3,8 @@
 The options show a 6-digit code (valid for 10 minutes). Home Assistant sends it once, while the integration is set up,
 to /api/ha/pair and gets its own long key back. Only a hash of the key is stored (data/ha_links.json). The integration
 sends the key with every request (Authorization: Bearer …): it counts as signed in, also with an app password, and the
-password never has to be typed into Home Assistant. Removing a link makes its key invalid.
+password never has to be typed into Home Assistant – but only for the few paths the integration uses (main._HA_KEY_PATHS).
+Removing a link makes its key invalid.
 
 Once a Home Assistant is paired, the data for the integration (/api/ha/state) is only given out with a key (or to a
 signed-in browser with an app password), so nobody else in the network reads it along.
@@ -26,11 +27,13 @@ from . import db
 log = logging.getLogger("halink")
 PATH = db.DATA_DIR / "ha_links.json"
 CODE_SECONDS = 600          # a pairing code is valid this long
-CODE_TRIES = 5              # wrong codes before the current code is dropped
+CLIENT_TRIES = 5            # wrong codes from one address before it gets no further answer for this code
+CODE_TRIES = 20             # wrong codes from all addresses together before the current code is dropped
 MAX_LINKS = 10
 _lock = threading.Lock()
 _code: dict = {"code": "", "until": 0.0, "fails": 0, "burned": 0.0}
 _seen: dict = {}            # id -> time of its last request (not saved)
+_client_fails: dict = {}    # address -> wrong codes for the current code (one guesser can't burn the code for all)
 _on_change: Callable[[], None] = lambda: None
 
 
@@ -68,6 +71,7 @@ def new_code() -> dict:
     """A fresh 6-digit pairing code; an older one stops working."""
     with _lock:
         _code.update(code=f"{secrets.randbelow(1_000_000):06d}", until=time.time() + CODE_SECONDS, fails=0, burned=0.0)
+        _client_fails.clear()
         return {"code": _code["code"], "expires_in": CODE_SECONDS}
 
 
@@ -80,15 +84,17 @@ def code_active() -> bool:
     return bool(_code["code"]) and time.time() < _code["until"]
 
 
-def pair(code: str, name: str = "") -> dict:
-    """Called by Home Assistant with the code from the options. Returns {"id", "key", "name"}."""
+def pair(code: str, name: str = "", client: str = "") -> dict:
+    """Called by Home Assistant with the code from the options. Returns {"id", "key", "name"}. client: the caller's
+    address; every failure answers the same, so a guesser does not learn whether a code is active at all."""
     code = re.sub(r"\D", "", str(code or ""))
     burned = False
     with _lock:
-        if not code_active():
-            raise PairError("No pairing code active. Start pairing in PixxelSpool first.")
+        if not code_active() or _client_fails.get(client, 0) >= CLIENT_TRIES:
+            raise PairError("Wrong pairing code")
         if not hmac.compare_digest(code, _code["code"]):
             _code["fails"] += 1
+            _client_fails[client] = _client_fails.get(client, 0) + 1     # at most CODE_TRIES entries: then the code is gone
             if _code["fails"] >= CODE_TRIES:
                 _code.update(code="", until=0.0, fails=0, burned=time.time())
                 burned = True

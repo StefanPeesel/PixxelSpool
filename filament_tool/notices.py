@@ -188,12 +188,13 @@ class Watcher(threading.Thread):
                 self._record(pid, task, name, st, j.get("progress") or 0, raw)
             if st == "finish":
                 new |= add("print", f"finish:{task}", on("Print finished: {0}"), args, "ok")
-            if st in ("finish", "failed") and prev in ("prepare", "slicing", "running", "pause"):
-                new |= self._queue_note(pid, task, pn)
             elif st == "failed":
                 new |= add("print", f"failed:{task}", on("Print failed: {0}"), args, "bad")
             elif st == "pause" and prev == "running":
                 new |= add("print", f"pause:{task}:{int(j['progress'] or 0)}", on("Print paused: {0}"), args, "warn")
+            # a separate check: it must not swallow the "failed" notice above
+            if st in ("finish", "failed") and prev in ("prepare", "slicing", "running", "pause"):
+                new |= self._queue_note(pid, task, pn)
         from . import hms
         snap = b.snapshot().get("print") or {}
         msgs = hms.decode(snap.get("hms"), snap.get("print_error"), getattr(b, "_serial", ""), settings.lang())

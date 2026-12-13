@@ -142,25 +142,29 @@ def remove(conn: sqlite3.Connection, qid: int) -> None:
     conn.execute("DELETE FROM queue WHERE id = ?", (qid,))
 
 
-def started(conn: sqlite3.Connection, qid) -> None:
-    """A copy of this entry went to a printer: counted; the last one takes the entry out of the queue."""
+def started(conn: sqlite3.Connection, qid, sha: str, plate: int) -> bool:
+    """A copy of this entry went to a printer: counted; the last one takes the entry out of the queue. Only when the
+    file and plate printed are the entry's (an id from the page may be old or name another file). True if counted."""
     ensure(conn)
     try:
         qid = int(qid)
     except (TypeError, ValueError):
-        return
-    conn.execute("UPDATE queue SET done = done + 1 WHERE id = ?", (qid,))
+        return False
+    if not conn.execute("UPDATE queue SET done = done + 1 WHERE id = ? AND sha = ? AND plate = ?", (qid, sha, int(plate))).rowcount:
+        return False
     conn.execute("DELETE FROM queue WHERE id = ? AND done >= copies", (qid,))
+    return True
 
 
 def plan(entries: list, printers: list) -> dict:
-    """When each entry prints and where. printers: [{id, name, model, nozzles: [diameter], online, state, left_min}]
-    (left_min: minutes until the running print ends). Every copy goes to the fitting printer free first (or its fixed
-    printer); an entry whose file is gone, or with no fitting printer, waits without holding anything up.
-    Returns {"entries": {id: {...}}, "printers": {id: {...}}}."""
+    """When each entry prints and where. printers: [{id, name, model, nozzles: [diameter], online, state, left_min,
+    pending, known}] (left_min: minutes until the running print ends; pending: a print was just started there and the
+    printer has not taken it up yet; known: its state is known since it (re)connected). Every copy goes to the fitting
+    printer free first (or its fixed printer); an entry whose file is gone, or with no fitting printer, waits without
+    holding anything up. Returns {"entries": {id: {...}}, "printers": {id: {...}}}."""
     free, nxt = {}, {}
     for p in printers:
-        busy = p.get("state") in BUSY
+        busy = p.get("state") in BUSY or bool(p.get("pending"))
         free[p["id"]] = max(0.0, float(p.get("left_min") or 0)) if busy and p.get("online") else 0.0
     idle = dict(free)        # when each printer is done with what it prints now
     out = {}
@@ -214,9 +218,11 @@ def plan(entries: list, printers: list) -> dict:
             info["end_in"] = round(start + minutes)
     pout = {p["id"]: {"next": nxt.get(p["id"]), "free_in": round(free.get(p["id"], 0)) if p.get("online") else None,
                       "idle_in": round(idle.get(p["id"], 0)) if p.get("online") else None,
-                      "busy": p.get("state") in BUSY} for p in printers}
-    # the first entry of a printer that is free now can be started (after the plate is cleared)
+                      "busy": p.get("state") in BUSY or bool(p.get("pending"))} for p in printers}
+    # the first entry of a printer that is free now can be started (after the plate is cleared); not while its state
+    # is unknown (just reconnected, nothing reported yet)
+    known = {p["id"]: p.get("known", True) for p in printers}
     for pid, v in pout.items():
-        if v["next"] is not None and not v["busy"] and out[v["next"]]["start_in"] == 0:
+        if v["next"] is not None and not v["busy"] and known.get(pid) and out[v["next"]]["start_in"] == 0:
             out[v["next"]]["ready"] = pid
     return {"entries": out, "printers": pout}
