@@ -4496,7 +4496,7 @@ button.altchip:hover { border-color: var(--accent); }
 .qwarn { font-size: 13px; }
 .qwarn button { margin-left: 6px; }
 .qside { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; margin-left: auto; }
-.qside select { width: 190px; max-width: 210px; }
+.qside select { width: 220px; max-width: 240px; }
 .qbtns { display: inline-flex; gap: 2px; }
 .qbtns button { min-width: 30px; padding: 2px 6px; }
 @media (max-width: 700px) {

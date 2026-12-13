@@ -164,7 +164,25 @@ def path(sha: str) -> Optional[Path]:
 def meta(sha: str) -> Optional[dict]:
     f = path(sha)
     m = _read_meta(f) if f else None
+    if m and "nozzles" not in m:
+        m = _add_nozzles(f, m)
     return {**m, "sha": sha} if m else None
+
+
+def _add_nozzles(f: Path, m: dict) -> dict:
+    """Files archived before the print queue knew nozzles: read the nozzle(s) the file was sliced for once and keep
+    them with the file (an empty list when it does not say, so it is not read again)."""
+    from . import threemf
+    try:
+        with zipfile.ZipFile(f) as z:
+            noz = [n["diameter"] for n in threemf._nozzles(threemf._settings(z)) if n.get("diameter")]
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile, AttributeError):
+        noz = []
+    with _lock:
+        cur = _read_meta(f) or m
+        cur["nozzles"] = noz
+        _write_meta(f, cur)
+    return cur
 
 
 def touch(sha: str) -> None:
