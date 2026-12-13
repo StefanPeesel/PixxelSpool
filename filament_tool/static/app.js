@@ -1530,7 +1530,7 @@ $("#arcbak").onchange = async () => { await saveSettings({ archive_backup: $("#a
 // ------------------------------------------------------------ virtual printer (prototype): Bambu Studio sends to PixxelSpool
 let vpData = null;
 async function loadVp() {
-  try { vpData = await api("/api/vprinter"); } catch { return; }
+  try { vpData = await api("api/vprinter"); } catch { return; }
   drawVp();
 }
 function drawVp() {
@@ -1582,7 +1582,7 @@ $("#vpinfo").addEventListener("dragover", (e) => { const z = e.target.closest("#
 $("#vpinfo").addEventListener("dragleave", (e) => e.target.closest("#vpcer")?.classList.remove("over"));
 $("#vpinfo").addEventListener("drop", (e) => { const z = e.target.closest("#vpcer"); if (!z) return; e.preventDefault(); z.classList.remove("over"); vpCombine(e.dataTransfer.files[0]); });
 async function saveVp(body) {
-  try { vpData = await api("/api/vprinter", { method: "PUT", body }); drawVp(); }
+  try { vpData = await api("api/vprinter", { method: "PUT", body }); drawVp(); }
   catch (e) { toast(e.message); }
 }
 $("#vpon").onchange = () => saveVp({ on: $("#vpon").checked });
