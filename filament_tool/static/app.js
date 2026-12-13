@@ -1491,8 +1491,21 @@ $("#catq").oninput = () => { catFilter.q = $("#catq").value; drawCatalog(); };
 $("#onlyowned").onchange = drawCatalog;
 $("#hmsquiet").onchange = async () => { await saveSettings({ hms_quiet: $("#hmsquiet").checked }); };
 // advanced control: switched on only after the user knows what LAN-only mode costs
+// advanced control and remote access only with an app password (server: password_needed): the way to set one
+async function needPassword(text) {
+  if (wiz.open) {     // the password step comes right before: back there
+    if (await ask(text, { title: L("App password needed"), ok: L("Back to the password") })) { const k = WIZ.findIndex((x) => x.borrow === "#authtool"); if (k >= 0) { wiz.dir = -1; wiz.i = k; drawWizard(); } }
+    return;
+  }
+  if (await ask(text, { title: L("App password needed"), ok: L("Set password") })) openOpt("authtool");
+}
 $("#lanctl").onchange = async () => {
   const on = $("#lanctl").checked;
+  if (on && authSt?.needed && !authSt.enabled) {
+    $("#lanctl").checked = false;
+    return needPassword(L("With advanced control PixxelSpool can heat, move and stop your printers. So it is only available with an app password: otherwise anyone in your network could do that too.")
+      + (hostKind() === "haapp" ? " " + L("In the Home Assistant app you can instead switch off direct access in the app's configuration: then only Home Assistant's sidebar opens PixxelSpool.") : ""));
+  }
   if (on && !await askConfirm(`${esc(L("This only works when your printer runs in LAN-only mode with developer mode. In this mode you can no longer control the printer with the Bambu Handy app or through the cloud. Bambu Studio and PixxelSpool keep working in your network. For that, add the printer in Bambu Studio with its IP address and access code (the printer shows both)."))}</p>
     <p>${advPathLines()}</p>
     <p class="liab">${esc(L("PixxelSpool then sends commands straight to your printer: temperatures, fans, axes, loading and unloading. Bambu does not officially support this. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}`,
@@ -9430,7 +9443,11 @@ resetOpts();
 
 // ------------------------------------------------------------ app password (Options › System)
 var authSt = null;   // var: drawOptSums() may run before this line
-async function loadAuth() { try { authSt = await api("api/auth"); } catch (e) { return; } drawAuth(); drawOptSums(); drawRemote(); }
+async function loadAuth() {
+  try { authSt = await api("api/auth"); } catch (e) { return; }
+  drawAuth(); drawOptSums(); drawRemote();
+  try { if (wiz.open) wizSync(); } catch (e) { /* wizard not set up yet */ }    // the password step: "Later" becomes "Next"
+}
 function drawAuth() {
   const box = $("#authbox"); if (!box || !authSt) return;
   const pw = (id, ph, ac = "new-password") => `<input id="${id}" type="password" autocomplete="${ac}" placeholder="${esc(ph)}">`;
@@ -9545,6 +9562,10 @@ async function loadRemote() { if (remoteBusy) return; try { remoteSt = await api
 async function pollRemote() { try { remoteSt = await api("api/remote"); } catch (e) { return; } if (overview) drawStats(); }
 pollRemote(); setInterval(pollRemote, 120000);
 async function remoteAct(action, btn) {
+  if (["login", "on", "https_on"].includes(action) && authSt && !authSt.enabled && !$("#wizphone")) {
+    drawRemote();
+    return needPassword(L("With remote access PixxelSpool can be reached from outside your home. So it is only available with an app password."));
+  }
   if (action === "logout" && !await askConfirm(L("Sign out of remote access? You will have to sign in again afterwards."), { ok: L("Sign out"), danger: true })) return;
   if (btn) { btn.disabled = true; btn.textContent = L("One moment …"); }
   remoteBusy = true; wiz.phoneErr = "";
@@ -11830,6 +11851,7 @@ const WIZICON = {   // stroke icons for the step headers
   privacy: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
   phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 18.5h3"/>',
   adv: ADV_ICO,
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/>',
 };
 const wizHead = (ico, title, text) => `<div class="wizicon"><svg viewBox="0 0 24 24" aria-hidden="true">${WIZICON[ico]}</svg></div>
@@ -11899,6 +11921,9 @@ const WIZ = [
   { title: "Printer", borrow: "#bambutool", enter: () => loadBambuCfg(),
     ready: () => overview?.bambu?.status === "connected" || !!printerData?.printers?.some((p) => p.connected),
     intro: () => wizHead("printer", L("Connect your printer"), L("Connect your Bambu Lab printer: PixxelSpool then sees which spool is in which AMS slot, how much is left and whether it's enough for the running print.")) },
+  // app password (recommended): advanced control and remote access need it. Not in the Home Assistant app (signed in by Home Assistant)
+  { title: "Password", not: "haapp", borrow: "#authtool", enter: () => loadAuth(), get next() { return authSt?.enabled ? "Next" : "Later"; },
+    intro: () => wizHead("lock", L("App password (recommended)"), L("Without a password anyone in your network can open PixxelSpool. Advanced control and remote access need one. Each device stays signed in for 30 days.")) },
   // advanced control (optional): what it adds, what LAN-only and developer mode cost; "Later" goes on (advWizBody)
   { title: "Advanced control", tall: true, get next() { return SET().lan_control === true ? "Next" : "Later"; },
     html: () => `${wizHead("adv", L("Advanced control (optional)"), L("With it PixxelSpool can also control your printer, not only watch it. Everything else works without it. You can turn it on or off at any time in Options › Printer."))}<div id="wizadv">${advWizBody()}</div>` },
@@ -12041,7 +12066,7 @@ function openWizard(step = 0) {
   wiz.again = !!SET().setup_done;       // once more with the own data: it can be left at any time, and the look stays
   if (!wiz.again && pref("theme", "") === "") { setPref("theme", "light"); applyTheme(); }
   $("#wizclose").hidden = !wiz.again;
-  if (hostKind() === "haapp") { const k = WIZ.findIndex((x) => x.not === "haapp"); if (k >= 0) WIZ.splice(k, 1); }
+  if (hostKind() === "haapp") for (let k; (k = WIZ.findIndex((x) => x.not === "haapp")) >= 0;) WIZ.splice(k, 1);
   wiz.phone = ""; wiz.phoneLink = null; wiz.phoneErr = "";
   wiz.open = true; wiz.cabHelpSeen = false; wiz.i = Math.max(0, Math.min(WIZ.length - 1, step)); wiz.dir = 1; $("#wizard").hidden = false; document.body.classList.add("wizopen"); drawWizard();
 }

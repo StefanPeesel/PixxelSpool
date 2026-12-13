@@ -4561,3 +4561,5 @@ button.altchip:hover { border-color: var(--accent); }
 .halcode { flex: 1; margin: 0; }
 .halcode p.sub { margin: 6px 0 0; }
 .halcode .actions { margin-top: 6px; }
+/* setup wizard, password step: its own intro says it, the tool's text and the passkey note would repeat it */
+#wizbody #authtool > p.sub, #wizbody #authbox > p.sub { display: none; }

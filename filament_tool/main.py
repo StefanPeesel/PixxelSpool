@@ -281,7 +281,7 @@ def _login_cookie(request: Request, resp, remember: bool = True):
 @app.get("/api/auth")
 def auth_state(request: Request):
     on, sidebar = auth.enabled(), from_ha_sidebar(request)
-    return {"enabled": on, "ok": sidebar_signed_in(request) or auth.valid(request.cookies.get(auth.COOKIE, "")),
+    return {"enabled": on, "needed": password_needed(), "ok": sidebar_signed_in(request) or auth.valid(request.cookies.get(auth.COOKIE, "")),
             "sidebar": sidebar,  # opened in Home Assistant's sidebar: no cookie, no passkeys; one sign-in per HA user
             "host": host.KIND,   # the sign-in screen shows only the reset way that fits this platform
             "passkeys": auth.passkeys_count() if on else 0, "passkey_lib": auth.passkeys_available()}
@@ -322,6 +322,35 @@ def _auth_change_allowed(request: Request, payload: dict) -> None:
         raise logic.InventoryError(str(e))
 
 
+def password_needed() -> bool:
+    """Without an app password everyone in the network gets in. Not so in the Home Assistant app with direct access
+    off: there only Home Assistant's sidebar opens it, behind Home Assistant's own sign-in (readers and the paired
+    integration come in with their own keys)."""
+    return not (host.KIND == "haapp" and not _DIRECT)
+
+
+NOPW_KEYS = ("nopassword", "nopassword-adv")
+
+
+def password_hint() -> None:
+    """A note in the bell while no app password is set (once; deleting it keeps it away until the password is turned
+    off again). With advanced control on it says that anyone in the network can control the printers."""
+    if auth.enabled() or not password_needed() or not settings.load().get("setup_done"):
+        return
+    if settings.load().get("lan_control"):
+        notices.add("system", "nopassword-adv", "Advanced control is on without an app password: anyone in your network can control your printers. Set a password in Options › System.",
+                    level="warn", link="opt:authtool", push_too=False)
+    else:
+        notices.add("system", "nopassword", "No app password set: anyone in your network can open PixxelSpool. Set one in Options › System if others use your network.",
+                    level="info", link="opt:authtool", push_too=False)
+
+
+def _password_hint_gone() -> None:
+    with db.session() as conn:
+        conn.execute(f"DELETE FROM notices WHERE key IN ({','.join('?' * len(NOPW_KEYS))})", NOPW_KEYS)
+    broadcast({"type": "notices", **notices.unread()})
+
+
 @app.post("/api/auth/password")
 def auth_password(request: Request, payload: dict = Body(...)):
     """Turn the password on or change it. Returns the new recovery code (shown once)."""
@@ -330,6 +359,7 @@ def auth_password(request: Request, payload: dict = Body(...)):
         code = auth.set_password(str(payload.get("password") or ""))
     except ValueError as e:
         raise logic.InventoryError(str(e))
+    _password_hint_gone()
     if ha_user(request):     # no cookie for Home Assistant's address: remember the HA user instead
         auth.trust_ha_user(ha_user(request))
         return {"ok": True, "code": code}
@@ -344,8 +374,11 @@ def auth_recovery_code(request: Request, payload: dict = Body(...)):
 
 @app.post("/api/auth/off")
 def auth_off(request: Request, payload: dict = Body(...)):
+    if settings.load().get("lan_control") and password_needed():
+        raise logic.InventoryError("Turn off advanced control first (Options › Printer): without a password anyone in your network could control your printers.")
     _auth_change_allowed(request, payload)
     auth.disable()
+    password_hint()
     return {"ok": True}
 
 
@@ -798,6 +831,7 @@ async def startup() -> None:
     _watch = notices.Watcher(lambda: dict(_printers), _pname, lambda: _ha, _job_view,
                              lambda: broadcast({"type": "notices", **notices.unread()}))
     _watch.start()
+    password_hint()
     wireless_reader.start_watch()
     _batch_load()
     _audit_load()
@@ -1271,6 +1305,8 @@ def remote_status():
 def remote_action(request: Request, payload: dict = Body(...)):
     """Remote access: {"action": "login" | "https_on" | "https_off" | "on" | "off" | "logout"}."""
     act = payload.get("action")
+    if act in ("login", "on", "https_on") and not auth.enabled():
+        raise logic.InventoryError("Remote access needs an app password: set one in Options › System first.")
     try:
         if act == "login":
             return remote.login()
@@ -3372,6 +3408,10 @@ def get_settings():
 @app.put("/api/settings")
 def put_settings(payload: dict = Body(...)):
     old = settings.load()
+    if payload.get("lan_control") is True and not old.get("lan_control") and password_needed() and not auth.enabled():
+        raise logic.InventoryError("Advanced control needs an app password: set one in Options › System first."
+                                   if host.KIND != "haapp" else
+                                   "Advanced control needs an app password, or direct access switched off in the app's configuration in Home Assistant.")
     cur = settings.save(payload)
     if cur.get("lan_control") and not old.get("lan_control"):     # switched on again: try every printer once more
         for t in list(_printers.values()):
@@ -3827,6 +3867,7 @@ def setup_done():
     # notes about a change are for people who used an older version: a new installation has never seen the old way
     seen = list(settings.load().get("tips_seen") or [])
     cur = settings.save({"setup_done": True, "tips_seen": seen + [t for t in UPGRADE_TIPS if t not in seen]})
+    password_hint()
     broadcast({"type": "changed"})
     return cur
 
