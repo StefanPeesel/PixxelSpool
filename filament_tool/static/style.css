@@ -4580,16 +4580,15 @@ button.altchip:hover { border-color: var(--accent); }
 /* "Add to queue" (the print file card with the copies) and "Number of copies": the stepper centred */
 .qadddlg:not(.reprintdlg) h3 { text-align: center; }
 .qadddlg .qanote { text-align: center; }
-.qstep { display: grid; grid-template-columns: 52px 92px 52px; justify-content: center; align-items: center; gap: 14px; margin: 10px 0 0; }
-.qstep input { width: 92px; height: 64px; text-align: center; font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums;
-  border: 1px solid transparent; border-radius: 16px; background: transparent; color: var(--ink); padding: 0; }
+.qstep { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; padding: 6px 8px 6px 14px;
+  border-radius: 14px; background: color-mix(in srgb, var(--ink) 4%, transparent); font-size: 14px; }
+.qstep .qslabel { color: var(--quiet); }
+.qstep .qsctl { display: flex; align-items: center; gap: 6px; }
+.qstep input { width: 44px; height: 34px; text-align: center; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums;
+  border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--ink); padding: 0; }
 .qstep input:focus { border-color: var(--accent); background: var(--card); outline: none; }
-.qstep .qsbtn { width: 52px; height: 52px; border-radius: 99px; font-size: 26px; line-height: 1; padding: 0; display: grid; place-items: center; }
-.qstep .qsbtn[data-qstep="-1"] { grid-column: 1; }
-.qstep .qsbtn[data-qstep="1"] { grid-column: 3; }
-.qstep input { grid-column: 2; }
+.qstep .qsbtn { width: 34px; height: 34px; border-radius: 99px; font-size: 18px; line-height: 1; padding: 0; display: grid; place-items: center; }
 .qstep .qsbtn[hidden] { display: grid; visibility: hidden; }
-.qsunit { text-align: center; margin: 2px 0 8px; }
 /* the costs of advanced control outside the setup assistant (guide, question when switching on) */
 .dlg .advcost li { background: var(--wiz-chip, var(--card2, rgba(127,127,127,.12))); text-align: left; }
 .lanask .advh { text-align: left; }

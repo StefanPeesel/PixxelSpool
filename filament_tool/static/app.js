@@ -10718,9 +10718,9 @@ async function qSave(req, ok = "") {
   try { queueData = await req; queueData.at = Date.now(); drawQueue(); if (ok) toast(ok); } catch (e) { toast(tr(e.message)); loadQueue(); }
 }
 // how many copies: the number big in the middle (tap it to type), "+" on the right, "−" on the left from 2 on
-const qtyStep = (n) => `<div class="qstep"><button type="button" class="qsbtn" data-qstep="-1" aria-label="${esc(L("One less"))}"${n > 1 ? "" : " hidden"}>−</button>
+const qtyStep = (n) => `<div class="qstep"><span class="qslabel">${esc(L("Copies"))}</span><span class="qsctl"><button type="button" class="qsbtn" data-qstep="-1" aria-label="${esc(L("One less"))}"${n > 1 ? "" : " hidden"}>−</button>
   <input type="text" data-qn="copies" inputmode="numeric" pattern="[0-9]*" maxlength="2" value="${n}" aria-label="${esc(L("Copies"))}">
-  <button type="button" class="qsbtn" data-qstep="1" aria-label="${esc(L("One more"))}">+</button></div><p class="sub qsunit">${esc(L("Copies"))}</p>`;
+  <button type="button" class="qsbtn" data-qstep="1" aria-label="${esc(L("One more"))}">+</button></span></div>`;
 const qtyOf = (box) => Math.max(1, Math.min(99, Math.round(+box.querySelector('[data-qn="copies"]')?.value || 1)));
 function qtySync(box) {
   const i = box.querySelector('[data-qn="copies"]'), n = qtyOf(box);
