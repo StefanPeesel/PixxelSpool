@@ -2722,7 +2722,7 @@
  "Your storages": "Deine Lager",
  "Yours use German letters (Ü, H, V). You can change them to: {0}.": "Deine nutzen deutsche Buchstaben (Ü, H, V). Du kannst sie ändern in: {0}.",
  "Z axis": "Z-Achse",
- "a message with the name of the print and what comes next.": "eine Nachricht mit dem Namen des Drucks und was als Nächstes kommt.",
+ "a message with the name of the print and what comes next.": "Eine Nachricht mit dem Namen des Drucks und was als Nächstes kommt.",
  "a wireless button presses “Start next print”. Pressing it says the build plate is empty, so the next print of the queue starts.": "Ein Funkknopf drückt „Nächsten Druck starten“. Der Druck darauf heißt: Die Druckplatte ist leer, also startet der nächste Druck der Warteschlange.",
  "about {0} day": "etwa {0} Tag",
  "about {0} days": "etwa {0} Tage",
