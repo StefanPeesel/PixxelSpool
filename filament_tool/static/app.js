@@ -1612,7 +1612,7 @@ function drawHab() {
       : esc(L("A wireless button from Home Assistant starts the next print of the queue on this printer."));
     // the print starts without anyone looking at the plate: an orange line, the liability in its ⓘ
     const wt = L("Only press it when the build plate is empty."), wi = wt.lastIndexOf(" ") + 1;
-    const warn = `<small class="ohint habwarn">${esc(wt.slice(0, wi))}<span class="nowrap">${esc(wt.slice(wi))}<button type="button" class="ihelp" data-ihelp="${esc(L("PixxelSpool cannot see the build plate: the print starts right away. If something is still on it, the nozzle can run into it and damage the printer, the plate or the print. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}" aria-label="${esc(L("More"))}">ⓘ</button></span></small>`;
+    const warn = `<small class="ohint habwarn">${esc(wt.slice(0, wi))}<span class="nowrap ihn">${esc(wt.slice(wi))}<button type="button" class="ihelp" data-ihelp="${esc(L("PixxelSpool cannot see the build plate: the print starts right away. If something is still on it, the nozzle can run into it and damage the printer, the plate or the print. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}" aria-label="${esc(L("More"))}">ⓘ</button></span></small>`;
     const err = b && !d.connected && d.error ? `<small class="ohint warn">${esc(L("No connection to Home Assistant: {0}", d.error))}</small>` : "";
     // starting a print needs the advanced control (and the printer in LAN-only mode with developer mode): say so, keep it usable
     const locked = SET().lan_control === true && (printerData?.printers || []).find((x) => x.id === pid)?.locked;
