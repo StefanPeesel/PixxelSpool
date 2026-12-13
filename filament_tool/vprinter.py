@@ -363,7 +363,8 @@ class _Printer:
             await asyncio.wait_for(w.start_tls(self.ctx), 15)
         except (ssl.SSLError, ConnectionError, OSError, asyncio.TimeoutError) as e:
             text = str(e).lower()
-            if any(k in text for k in ("unknown ca", "certificate unknown", "bad certificate", "unsupported certificate")):
+            # Bambu Studio just drops the connection (no TLS alert) when it does not know the CA
+            if isinstance(e, ConnectionResetError) or any(k in text for k in ("unknown ca", "certificate unknown", "bad certificate", "unsupported certificate")):
                 _cert_refused(peer)
             else:
                 _event(f"MQTT from {peer}: TLS failed ({type(e).__name__})")
