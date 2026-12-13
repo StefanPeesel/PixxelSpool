@@ -107,7 +107,8 @@ def public() -> dict:
     return {"on": bool(c.get("on")), "name": c.get("name") or "PixxelSpool", "model": c.get("model") or "N2S",
             "models": {k: v[0] for k, v in MODELS.items()}, "serial": c.get("serial") or "", "code": c.get("code") or "",
             "ip": local_ip(), "running": _state["running"], "clients": _state["clients"], "last": _state["last"],
-            "error": _state["error"], "refused": _state.get("refused"), "events": _state["events"][-15:]}
+            "error": _state["error"], "refused": _state.get("refused"), "events": _state["events"][-15:],
+            "asks": _state.get("asks", 0)}
 
 
 def local_ip() -> str:
@@ -344,7 +345,9 @@ class _Printer:
         p.update({"command": "push_status", "msg": 0 if full else 1, "sequence_id": str(int(time.time()) % 100000),
                   "gcode_state": "IDLE", "mc_percent": 0, "mc_remaining_time": 0, "mc_print_stage": "1", "print_type": "idle",
                   "subtask_name": "", "gcode_file": "", "layer_num": 0, "total_layer_num": 0, "hms": [], "print_error": 0,
-                  "wifi_signal": "-40dBm", "sdcard": True, "home_flag": int(base.get("home_flag") or 0) | 0x100,
+                  "wifi_signal": "-40dBm", "sdcard": True,
+                  "home_flag": int(base.get("home_flag") or 0) | 0x100,
+                  "cali_version": 0,       # without it the slicer asks for the calibrations (extrusion_cali_get) every second
                   "lights_report": base.get("lights_report") or [{"node": "chamber_light", "mode": "off"}],
                   "upgrade_state": base.get("upgrade_state") or {"status": "IDLE", "progress": "0", "message": ""}})
         p["nozzle_temper"], p["bed_temper"] = 25.0, 25.0
@@ -478,6 +481,7 @@ class _Printer:
             shown = {k: v for k, v in cmd.items() if k not in ("password", "access_code")}
             if name in ("extrusion_cali_get", "pushall", "get_version"):     # asked over and over: not into the log
                 log.debug("MQTT %s.%s", part, name)
+                _state["asks"] = _state.get("asks", 0) + 1
             else:
                 _event(f"MQTT {part}.{name}: {json.dumps(shown)[:300]}")
             if part == "pushing" and name == "pushall":
