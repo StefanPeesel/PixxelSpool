@@ -1540,7 +1540,9 @@ function drawVp() {
   $("#vpmodel").innerHTML = Object.entries(d.models).map(([k, v]) => `<option value="${esc(k)}"${k === d.model ? " selected" : ""}>${esc(v)}</option>`).join("");
   const box = $("#vpinfo"); box.hidden = !d.on;
   if (!d.on) return;
-  const state = d.error ? `<p class="warn">${esc(L("Not running: {0}", d.error))}</p>`
+  const port = /^port:(\d+)$/.exec(d.error || "")?.[1];
+  const state = port ? `<p class="warn">${esc(L("Port {0} is used by another app, e.g. the Mosquitto broker in Home Assistant. Bambu Studio only uses this port: turn it off there (in Mosquitto: Settings → Network, empty the field {0}), then switch this on again.", port))}</p>`
+    : d.error ? `<p class="warn">${esc(L("Not running: {0}", d.error))}</p>`
     : `<p class="sub">${d.running ? (d.clients ? L("Running · Bambu Studio is connected") : L("Running · waiting for Bambu Studio")) : L("Starting …")}</p>`;
   const last = d.last ? `<p class="sub">${esc(L("Last received: {0}", d.last.name))} · ${esc(d.last.at)}</p>` : "";
   const refused = d.refused && !d.clients ? `<p class="warn">${esc(L("Bambu Studio does not trust the virtual printer. Add the certificate again (see below): an update of Bambu Studio removes it."))}</p>` : "";

@@ -1614,6 +1614,7 @@
  "Plug & play": "Plug & play",
  "Poll sensors every": "Consultar sensores cada",
  "Polling": "Consulta",
+ "Port {0} is used by another app, e.g. the Mosquitto broker in Home Assistant. Bambu Studio only uses this port: turn it off there (in Mosquitto: Settings → Network, empty the field {0}), then switch this on again.": "El puerto {0} lo usa otra app, p. ej. el broker Mosquitto de Home Assistant. Bambu Studio solo usa este puerto: desactívalo allí (en Mosquitto: Ajustes → Red, vacía el campo {0}) y vuelve a activar esto.",
  "Portrait": "Vertical",
  "Position (level and slot)": "Posición (nivel y sitio)",
  "Power supply": "Alimentación",

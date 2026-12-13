@@ -255,7 +255,8 @@ def _run(c: dict, ready: threading.Event) -> None:
         ready.set()
         loop.run_forever()
     except Exception as e:      # a port in use, no certificate …
-        _state["error"] = str(e)
+        port = next((p for p in (MQTT_PORT, FTP_PORT) if f"', {p})" in str(e)), None)
+        _state["error"] = f"port:{port}" if isinstance(e, OSError) and e.errno == errno.EADDRINUSE and port else str(e)
         _event(f"not started: {e}")
     finally:
         ready.set()
