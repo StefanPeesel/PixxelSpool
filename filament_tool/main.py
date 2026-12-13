@@ -1908,8 +1908,7 @@ def vprinter_get():
 @app.put("/api/vprinter")
 def vprinter_put(payload: dict = Body(...)):
     vprinter.save(payload)
-    threading.Thread(target=vprinter.start, daemon=True).start()
-    time.sleep(1.5)
+    vprinter.start()        # waits until it listens or gave up
     return vprinter.public()
 
 

@@ -180,32 +180,43 @@ def ca_pem() -> bytes:
 def start() -> None:
     """Start the services if switched on (again after a change)."""
     global _thread
-    stop()
-    c = load()
-    if not c.get("on"):
-        return
-    c = save({})
-    _state.update(running=False, error="", clients=0)
-    _thread = threading.Thread(target=_run, args=(c,), daemon=True, name="vprinter")
-    _thread.start()
+    with _lock:            # one start at a time (start-up and a change in the options may come together)
+        _stop()
+        c = load()
+        if not c.get("on"):
+            return
+        c = save({})
+        _state.update(running=False, error="", clients=0)
+        ready = threading.Event()
+        _thread = threading.Thread(target=_run, args=(c, ready), daemon=True, name="vprinter")
+        _thread.start()
+        ready.wait(15)     # until it listens (or gave up), so a stop right after finds its loop
 
 
 def stop() -> None:
+    with _lock:
+        _stop()
+
+
+def _stop() -> None:
     global _loop, _thread
     lp, th = _loop, _thread
     if lp:
-        lp.call_soon_threadsafe(lp.stop)
+        try:
+            lp.call_soon_threadsafe(lp.stop)
+        except RuntimeError:       # already closed
+            pass
     if th:
-        th.join(timeout=5)
+        th.join(timeout=10)
     _loop, _thread = None, None
     _state["running"] = False
 
 
-def _run(c: dict) -> None:
+def _run(c: dict, ready: threading.Event) -> None:
     global _loop
     loop = asyncio.new_event_loop()
-    _loop = loop
     asyncio.set_event_loop(loop)
+    servers = []
     try:
         ip = local_ip()
         _, crt, key = _certs(c["serial"], ip)
@@ -213,8 +224,8 @@ def _run(c: dict) -> None:
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(str(crt), str(key))
         srv = _Printer(c, ip, ctx)
-        servers = [loop.run_until_complete(asyncio.start_server(srv.mqtt, "0.0.0.0", MQTT_PORT, ssl=ctx)),
-                   loop.run_until_complete(asyncio.start_server(srv.ftp, "0.0.0.0", FTP_PORT, ssl=ctx))]
+        servers.append(loop.run_until_complete(asyncio.start_server(srv.mqtt, "0.0.0.0", MQTT_PORT, ssl=ctx)))
+        servers.append(loop.run_until_complete(asyncio.start_server(srv.ftp, "0.0.0.0", FTP_PORT, ssl=ctx)))
         for port in (3000, 3002):        # bind handshake of newer slicers: only logged for now
             try:
                 servers.append(loop.run_until_complete(asyncio.start_server(srv.probe(port), "0.0.0.0", port)))
@@ -224,15 +235,21 @@ def _run(c: dict) -> None:
         loop.create_task(srv.push_loop())
         _state["running"] = True
         _event(f"virtual printer {c['name']} ({MODELS[c['model']][0]}) on {ip}")
+        _loop = loop
+        ready.set()
         loop.run_forever()
-        for s in servers:
-            s.close()
     except Exception as e:      # a port in use, no certificate …
         _state["error"] = str(e)
         _event(f"not started: {e}")
     finally:
+        ready.set()
         _state["running"] = False
+        for sv in servers:
+            sv.close()
         try:
+            for t in asyncio.all_tasks(loop):
+                t.cancel()
+            loop.run_until_complete(asyncio.sleep(0))
             loop.close()
         except Exception:
             pass
@@ -284,7 +301,10 @@ class _Printer:
                   "upgrade_state": base.get("upgrade_state") or {"status": "IDLE", "progress": "0", "message": ""}})
         p.setdefault("nozzle_temper", 25.0)
         p.setdefault("bed_temper", 25.0)
-        p.setdefault("nozzle_diameter", "0.4")
+        if not p.get("nozzle_diameter"):
+            p["nozzle_diameter"] = "0.4"
+        if not p.get("nozzle_type"):        # without it the slicer reports invalid nozzle information
+            p["nozzle_type"] = "stainless_steel"
         return {"print": p}
 
     def version(self, seq) -> dict:
@@ -395,6 +415,9 @@ class _Printer:
                 self._send(w, lvl, self.status())
             elif part == "info" and name == "get_version":
                 self._send(w, lvl, self.version(seq))
+            elif part == "print" and name == "extrusion_cali_get":      # no calibrations: an empty list
+                self._send(w, lvl, {"print": {"command": name, "sequence_id": seq, "nozzle_diameter": cmd.get("nozzle_diameter"),
+                                              "filaments": [], "result": "success", "reason": ""}})
             elif part == "print" and name == "project_file":
                 m = re.search(r"plate_(\d+)\.gcode", str(cmd.get("param") or ""))
                 url = str(cmd.get("url") or "")
