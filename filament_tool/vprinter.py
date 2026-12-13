@@ -41,6 +41,10 @@ MODELS = {"N2S": ("A1", "039"), "N1": ("A1 mini", "030"), "C11": ("P1P", "01S"),
           "BL-P001": ("X1 Carbon", "00M"), "BL-P002": ("X1", "00W"), "C13": ("X1E", "03W"), "O1D": ("H2D", "094"),
           "O1C": ("H2C", "31B"), "O1S": ("H2S", "093"), "O1E": ("H2D Pro", "239")}
 
+# the name in the slicer's device list, in the language of PixxelSpool (one typed in the options wins)
+NAMES = {"de": "PS: Warteschlange", "en": "PS: Queue", "es": "PS: Cola", "fr": "PS: File d'attente", "nl": "PS: Wachtrij"}
+OLD_NAMES = {"PixxelSpool"} | set(NAMES.values())     # the defaults so far: they follow the language
+
 _state = {"running": False, "clients": 0, "last": None, "error": "", "events": [], "refused": None}
 _loop: Optional[asyncio.AbstractEventLoop] = None
 _thread: Optional[threading.Thread] = None
@@ -78,20 +82,50 @@ def load() -> dict:
     return c if isinstance(c, dict) else {}
 
 
+def base_name(c: dict) -> str:
+    from . import settings
+    n = str(c.get("name") or "")
+    return n if n and n not in OLD_NAMES else NAMES.get(settings.load().get("lang") or "en", NAMES["en"])
+
+
+def _codes(c: dict) -> list:
+    """The models to show up as: one virtual printer per model of the printers set up (the slicer sends a file only
+    to a printer of the model it was sliced for), else the model chosen in the options."""
+    from . import bambu
+    by_name = {v[0]: k for k, v in MODELS.items()}
+    out = []
+    for p in bambu.printers():
+        code = by_name.get(bambu.model_name(p.get("serial") or ""))
+        if code and code not in out:
+            out.append(code)
+    return out or [c.get("model") if c.get("model") in MODELS else "N2S"]
+
+
+def devices(c: dict) -> list:
+    """[{code, model, serial, name}] – what the slicer lists. All at this address, with the same access code."""
+    codes, base = _codes(c), base_name(c)
+    ser = c.get("serials") or {}
+    return [{"code": k, "model": MODELS[k][0], "serial": ser.get(k, ""),
+             "name": (base if len(codes) == 1 else f"{base} {MODELS[k][0]}")[:40]} for k in codes]
+
+
 def save(payload: dict) -> dict:
     c = load()
     if "on" in payload:
         c["on"] = bool(payload["on"])
     if payload.get("model") in MODELS:
-        if c.get("model") != payload["model"]:
-            c.pop("serial", None)      # another model: another serial (the slicer reads the model from it too)
         c["model"] = payload["model"]
-    if isinstance(payload.get("name"), str) and payload["name"].strip():
-        c["name"] = payload["name"].strip()[:32]
+    if isinstance(payload.get("name"), str):
+        n = payload["name"].strip()[:32]
+        c["name"] = "" if not n or n in OLD_NAMES else n         # empty: follow the language
     c.setdefault("model", "N2S")
-    c.setdefault("name", "PixxelSpool")
-    if not c.get("serial"):
-        c["serial"] = MODELS[c["model"]][1] + "00" + "".join(secrets.choice("0123456789") for _ in range(10))
+    ser = c.setdefault("serials", {})
+    if c.get("serial") and c["model"] not in ser:         # the one serial of before stays with its model (already added in the slicer)
+        ser[c["model"]] = c["serial"]
+    for k in _codes(c):
+        if not ser.get(k):
+            ser[k] = MODELS[k][1] + "00" + "".join(secrets.choice("0123456789") for _ in range(10))
+    c["serial"] = ser[_codes(c)[0]]
     if not re.fullmatch(r"\d{8}", str(c.get("code") or "")):
         c["code"] = "".join(secrets.choice("0123456789") for _ in range(8))
     DIR.mkdir(parents=True, exist_ok=True)
@@ -104,11 +138,12 @@ def save(payload: dict) -> dict:
 
 def public() -> dict:
     c = load()
-    return {"on": bool(c.get("on")), "name": c.get("name") or "PixxelSpool", "model": c.get("model") or "N2S",
-            "models": {k: v[0] for k, v in MODELS.items()}, "serial": c.get("serial") or "", "code": c.get("code") or "",
+    return {"on": bool(c.get("on")), "name": base_name(c), "name_own": bool(c.get("name")) and c.get("name") not in OLD_NAMES,
+            "model": c.get("model") or "N2S", "models": {k: v[0] for k, v in MODELS.items()}, "devices": devices(c),
+            "serial": c.get("serial") or "", "code": c.get("code") or "",
             "ip": local_ip(), "running": _state["running"], "clients": _state["clients"], "last": _state["last"],
             "error": _state["error"], "refused": _state.get("refused"), "events": _state["events"][-15:],
-            "asks": _state.get("asks", 0)}
+            "asks": _state.get("asks", 0), "original": original()}
 
 
 def local_ip() -> str:
@@ -127,14 +162,16 @@ def local_ip() -> str:
 
 # ------------------------------------------------------------------ certificates
 
-def _certs(serial: str, ip: str) -> tuple:
-    """(CA pem path, server cert chain path, key path): a CA of its own (kept), a server certificate for this serial."""
+def _certs(serial: str, ip: str, others: tuple = ()) -> tuple:
+    """(CA pem path, server cert chain path, key path): a CA of its own (kept), a server certificate for this serial
+    (with the serials of the other virtual printers at this address as further names)."""
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
     from cryptography.x509.oid import NameOID
     DIR.mkdir(parents=True, exist_ok=True)
-    ca_crt, ca_key, crt, key = DIR / "ca.pem", DIR / "ca.key", DIR / "server.pem", DIR / "server.key"
+    ca_crt, ca_key, crt, key = DIR / "ca.pem", DIR / "ca.key", DIR / f"server-{serial}.pem", DIR / f"server-{serial}.key"
+    names = [serial] + sorted(set(others) - {serial})
     now = datetime.datetime.now(datetime.timezone.utc)
     pem = serialization.Encoding.PEM
     nokey = lambda k: k.private_bytes(pem, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption())
@@ -160,7 +197,8 @@ def _certs(serial: str, ip: str) -> tuple:
         cur = x509.load_pem_x509_certificate(crt.read_bytes())
         cn = cur.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value
         ips = cur.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.IPAddress)
-        fresh = cn == serial and ipaddress.ip_address(ip) in ips and cur.issuer == ca.subject and key.exists()
+        dns = cur.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
+        fresh = cn == serial and ipaddress.ip_address(ip) in ips and set(dns) == set(names) and cur.issuer == ca.subject and key.exists()
     except Exception:
         fresh = False
     if not fresh:
@@ -168,7 +206,7 @@ def _certs(serial: str, ip: str) -> tuple:
         c = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, serial)]))
              .issuer_name(ca.subject).public_key(k.public_key()).serial_number(x509.random_serial_number())
              .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=3650))
-             .add_extension(x509.SubjectAlternativeName([x509.DNSName(serial), x509.IPAddress(ipaddress.ip_address(ip))]), critical=False)
+             .add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names] + [x509.IPAddress(ipaddress.ip_address(ip))]), critical=False)
              .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
              .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
              .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(cak.public_key()), critical=False)
@@ -185,11 +223,56 @@ def _write(p: Path, data: bytes, mode: int = 0o644) -> None:
     tmp.replace(p)
 
 
+ORIGINAL = DIR / "printer-original.cer"
+
+
+def keep_original(raw: bytes) -> None:
+    """The slicer's printer.cer before ours went in (only its own certificates: a file with ours in it is not kept)."""
+    if len(raw) > 1024 * 1024 or b"-----BEGIN CERTIFICATE-----" not in raw:
+        raise ValueError("This is not Bambu Studio's printer.cer.")
+    norm = lambda b: re.sub(rb"\s+", b"", b)
+    if norm(ca_pem().strip()) in norm(raw):
+        return
+    _write(ORIGINAL, raw)
+
+
+def original() -> Optional[dict]:
+    try:
+        st = ORIGINAL.stat()
+    except OSError:
+        return None
+    return {"at": time.strftime("%Y-%m-%d", time.localtime(st.st_mtime)), "kb": max(1, st.st_size // 1024)}
+
+
 def ca_pem() -> bytes:
     c = load()
     if not c.get("serial"):
         c = save({})
     return _certs(c["serial"], local_ip())[0].read_bytes()
+
+
+def _contexts(devs: list, ip: str) -> dict:
+    """serial -> TLS context with its certificate. The slicer names the printer it means (SNI): the first context
+    switches to that one's; without a name it keeps the first (its certificate names all serials anyway)."""
+    out = {}
+    for d in devs:
+        _, crt, key = _certs(d["serial"], ip, tuple(x["serial"] for x in devs))
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(str(crt), str(key))
+        # no TLS 1.3 session tickets: the slicer never reads them on the upload connection, so it closes that with a
+        # reset, and Linux then drops the end of the file that was not read yet
+        ctx.num_tickets = 0
+        out[d["serial"]] = ctx
+    first = out[devs[0]["serial"]]
+
+    def pick(sslobj, name, _ctx):
+        if name:
+            _state["sni"] = name
+            if name in out and out[name] is not first:
+                sslobj.context = out[name]
+    first.sni_callback = pick
+    return out
 
 
 # ------------------------------------------------------------------ start / stop
@@ -236,16 +319,11 @@ def _run(c: dict, ready: threading.Event) -> None:
     servers = []
     try:
         ip = local_ip()
-        _, crt, key = _certs(c["serial"], ip)
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        ctx.load_cert_chain(str(crt), str(key))
-        # no TLS 1.3 session tickets: the slicer never reads them on the upload connection, so it closes that with a
-        # reset, and Linux then drops the end of the file that was not read yet
-        ctx.num_tickets = 0
-        srv = _Printer(c, ip, ctx)
+        devs = [d for d in devices(c) if d["serial"]]
+        ctxs = _contexts(devs, ip)
+        srv = _Printer(c, ip, ctxs[devs[0]["serial"]], devs)
         servers.append(loop.run_until_complete(_listen(srv.mqtt_tls, MQTT_PORT)))     # TLS by hand: see mqtt_tls
-        servers.append(loop.run_until_complete(_listen(srv.ftp, FTP_PORT, ctx)))
+        servers.append(loop.run_until_complete(_listen(srv.ftp, FTP_PORT, srv.ctx)))
         for port in (3000, 3002):        # bind handshake of newer slicers: only logged for now
             try:
                 servers.append(loop.run_until_complete(_listen(srv.probe(port), port)))
@@ -254,7 +332,7 @@ def _run(c: dict, ready: threading.Event) -> None:
         loop.create_task(srv.announce())
         loop.create_task(srv.push_loop())
         _state["running"] = True
-        _event(f"virtual printer {c['name']} ({MODELS[c['model']][0]}) on {ip}")
+        _event("virtual printer " + ", ".join(f"{d['name']} ({d['model']})" for d in devs) + f" on {ip}")
         _loop = loop
         ready.set()
         loop.run_forever()
@@ -290,9 +368,11 @@ async def _listen(handler, port: int, ctx=None):
 # ------------------------------------------------------------------ the printer
 
 class _Printer:
-    def __init__(self, c: dict, ip: str, ctx: ssl.SSLContext):
-        self.c, self.ip, self.ctx = c, ip, ctx
-        self.sn = c["serial"]
+    def __init__(self, c: dict, ip: str, ctx: ssl.SSLContext, devs: list):
+        self.c, self.ip, self.ctx, self.devs = c, ip, ctx, devs
+        self.by_sn = {d["serial"]: d for d in devs}
+        self.sn = devs[0]["serial"]       # the first: for a connection that has not named its printer yet
+        self.conn_sn: dict = {}           # writer -> the serial its slicer subscribed to
         self.clients: list = []        # (writer, mqtt level)
         self.pending: dict = {}        # file name -> plate from the print command
         self._done: dict = {}          # file name -> received file, until it goes into the queue
@@ -301,24 +381,26 @@ class _Printer:
     async def announce(self) -> None:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        msg = ("NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nServer: UPnP/1.0\r\n"
-               f"Location: {self.ip}\r\nNT: urn:bambulab-com:device:3dprinter:1\r\nUSN: {self.sn}\r\n"
-               "Cache-Control: max-age=1800\r\n"
-               f"DevModel.bambu.com: {self.c['model']}\r\nDevName.bambu.com: {self.c['name']}\r\n"
-               "DevSignal.bambu.com: -40\r\nDevConnect.bambu.com: lan\r\nDevBind.bambu.com: free\r\n"
-               "Devseclink.bambu.com: secure\r\nDevVersion.bambu.com: 01.04.00.00\r\nDevCap.bambu.com: 1\r\n\r\n").encode()
+        msgs = [("NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nServer: UPnP/1.0\r\n"
+                 f"Location: {self.ip}\r\nNT: urn:bambulab-com:device:3dprinter:1\r\nUSN: {d['serial']}\r\n"
+                 "Cache-Control: max-age=1800\r\n"
+                 f"DevModel.bambu.com: {d['code']}\r\nDevName.bambu.com: {d['name']}\r\n"
+                 "DevSignal.bambu.com: -40\r\nDevConnect.bambu.com: lan\r\nDevBind.bambu.com: free\r\n"
+                 "Devseclink.bambu.com: secure\r\nDevVersion.bambu.com: 01.04.00.00\r\nDevCap.bambu.com: 1\r\n\r\n").encode()
+                for d in self.devs]
         while True:
-            for dst in (("255.255.255.255", SSDP_PORT), ("239.255.255.250", 1990)):
-                try:
-                    s.sendto(msg, dst)
-                except OSError:
-                    pass
+            for msg in msgs:
+                for dst in (("255.255.255.255", SSDP_PORT), ("239.255.255.250", 1990)):
+                    try:
+                        s.sendto(msg, dst)
+                    except OSError:
+                        pass
             await asyncio.sleep(5)
 
     # --- state the slicer asks for
-    def status(self, full: bool = True) -> dict:
+    def status(self, full: bool = True, sn: str = "") -> dict:
         from . import main
-        model = MODELS[self.c["model"]][0]
+        model = (self.by_sn.get(sn) or self.devs[0])["model"]
         base = {}
         for pid, t in list(main._printers.items()):
             if main.bambu.model_name((main.bambu.get(pid) or {}).get("serial") or "") == model:
@@ -357,20 +439,21 @@ class _Printer:
             p["nozzle_type"] = "stainless_steel"
         return {"print": p}
 
-    def version(self, seq) -> dict:
-        mods = [{"name": "ota", "project_name": "", "sw_ver": "01.04.00.00", "hw_ver": "OTA", "sn": self.sn},
-                {"name": "mc", "project_name": "", "sw_ver": "00.00.30.00", "hw_ver": "", "sn": self.sn}]
+    def version(self, seq, sn: str = "") -> dict:
+        sn = sn or self.sn
+        mods = [{"name": "ota", "project_name": "", "sw_ver": "01.04.00.00", "hw_ver": "OTA", "sn": sn},
+                {"name": "mc", "project_name": "", "sw_ver": "00.00.30.00", "hw_ver": "", "sn": sn}]
         return {"info": {"command": "get_version", "sequence_id": seq, "module": mods, "result": "success", "reason": ""}}
 
     async def push_loop(self) -> None:
         while True:
             await asyncio.sleep(5)
             for w, lvl in list(self.clients):
-                self._send(w, lvl, self.status(full=False))
+                self._send(w, lvl, self.status(full=False, sn=self.conn_sn.get(w, "")))
 
     # --- MQTT (3.1.1 and 5, only what the slicer uses)
     def _send(self, w, lvl: int, obj: dict) -> None:
-        topic = f"device/{self.sn}/report".encode()
+        topic = f"device/{self.conn_sn.get(w) or self.sn}/report".encode()
         body = len(topic).to_bytes(2, "big") + topic + (b"\x00" if lvl == 5 else b"") + json.dumps(obj).encode()
         try:
             w.write(b"\x30" + _varint(len(body)) + body)
@@ -392,6 +475,8 @@ class _Printer:
                 _event(f"MQTT from {peer}: TLS failed ({type(e).__name__})")
             w.close()
             return
+        sni = _state.pop("sni", None)       # which printer the slicer asked for (none: the first certificate)
+        _event(f"MQTT from {peer}: TLS ok, for {self.by_sn[sni]['name'] if sni in self.by_sn else (sni or 'no name')}")
         await self.mqtt(r, w)
 
     async def mqtt(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
@@ -440,9 +525,13 @@ class _Printer:
                         topics.append(body[i + 2:i + 2 + L].decode(errors="replace"))
                         i += 3 + L
                     _event(f"MQTT subscribe {topics}")
+                    for t in topics:        # device/<serial>/report: the virtual printer this slicer connection means
+                        m = re.fullmatch(r"device/([^/]+)/report", t)
+                        if m and m.group(1) in self.by_sn:
+                            self.conn_sn[w] = m.group(1)
                     out = pid + (b"\x00" if lvl == 5 else b"") + b"\x00" * len(topics)
                     w.write(b"\x90" + _varint(len(out)) + out)
-                    self._send(w, lvl, self.status())
+                    self._send(w, lvl, self.status(sn=self.conn_sn.get(w, "")))
                 elif kind == 3:      # PUBLISH
                     qos = (head[0] >> 1) & 3
                     L = int.from_bytes(body[:2], "big")
@@ -467,6 +556,7 @@ class _Printer:
                 _event(f"MQTT from {peer[0] if peer else '?'} ended: {type(e).__name__} {e}")
         finally:
             self.clients = [x for x in self.clients if x[0] is not w]
+            self.conn_sn.pop(w, None)
             _state["clients"] = len(self.clients)
             w.close()
 
@@ -484,10 +574,15 @@ class _Printer:
                 _state["asks"] = _state.get("asks", 0) + 1
             else:
                 _event(f"MQTT {part}.{name}: {json.dumps(shown)[:300]}")
+            sn = self.conn_sn.get(w, "")
+            if not sn:
+                m = re.fullmatch(r"device/([^/]+)/request", topic)
+                if m and m.group(1) in self.by_sn:
+                    sn = self.conn_sn[w] = m.group(1)
             if part == "pushing" and name == "pushall":
-                self._send(w, lvl, self.status())
+                self._send(w, lvl, self.status(sn=sn))
             elif part == "info" and name == "get_version":
-                self._send(w, lvl, self.version(seq))
+                self._send(w, lvl, self.version(seq, sn))
             elif part == "print" and name == "extrusion_cali_get":      # no calibrations: an empty list
                 self._send(w, lvl, {"print": {"command": name, "sequence_id": seq, "nozzle_diameter": cmd.get("nozzle_diameter"),
                                               "filaments": [], "result": "success", "reason": ""}})
@@ -634,7 +729,7 @@ class _Printer:
                         _event(f"port {port} from {peer[0]}: {cmd.get('command')}")
                         if cmd.get("command") == "detect":
                             out = json.dumps({"login": {"command": "detect", "sequence_id": cmd.get("sequence_id", "0"),
-                                                        "id": self.sn, "model": self.c["model"], "name": self.c["name"],
+                                                        "id": self.sn, "model": self.devs[0]["code"], "name": self.devs[0]["name"],
                                                         "version": "01.04.00.00", "bind": "free", "connect": "lan",
                                                         "dev_cap": 1}}, separators=(",", ":")).encode()
                             w.write(b"\xa5\xa5" + (len(out) + 6).to_bytes(2, "little") + out + b"\xa7\xa7")

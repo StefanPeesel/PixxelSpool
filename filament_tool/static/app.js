@@ -1547,34 +1547,71 @@ async function loadVp() {
   try { vpData = await api("api/vprinter"); } catch { return; }
   drawVp();
 }
+let vpOs = /Win/.test(navigator.platform || navigator.userAgent) ? "win" : "mac";
 function drawVp() {
   const d = vpData; if (!d) return;
   $("#vpon").checked = d.on;
-  if (document.activeElement !== $("#vpname")) $("#vpname").value = d.name;
-  $("#vpmodel").innerHTML = Object.entries(d.models).map(([k, v]) => `<option value="${esc(k)}"${k === d.model ? " selected" : ""}>${esc(v)}</option>`).join("");
-  const box = $("#vpinfo"); box.hidden = !d.on;
-  if (!d.on) return;
   const port = /^port:(\d+)$/.exec(d.error || "")?.[1];
-  const state = port ? `<p class="warn">${esc(L("Port {0} is used by another app, e.g. the Mosquitto broker in Home Assistant. Bambu Studio only uses this port: turn it off there (in Mosquitto: Settings → Network, empty the field {0}), then switch this on again.", port))}</p>`
+  const refused = d.on && d.refused && !d.clients;
+  // the compact row in Options › Printer: on/off, what it does now, the details in a window
+  const st = $("#vpstate");
+  st.textContent = !d.on ? L("Send from Bambu Studio straight into the print queue.")
+    : port ? L("Port {0} is used by another app", port) : d.error ? L("Not running: {0}", d.error)
+    : refused ? L("Bambu Studio does not trust it: add the certificate again")
+    : d.running ? (d.clients ? L("Running · Bambu Studio is connected") : L("Running · waiting for Bambu Studio")) : L("Starting …");
+  st.classList.toggle("warn", !!(d.on && (port || d.error || refused)));
+  const box = $("#vpinfo");
+  if (!box) return;
+  const state = !d.on ? "" : port ? `<p class="warn">${esc(L("Port {0} is used by another app, e.g. the Mosquitto broker in Home Assistant. Bambu Studio only uses this port: turn it off there (in Mosquitto: Settings → Network, empty the field {0}), then switch this on again.", port))}</p>`
     : d.error ? `<p class="warn">${esc(L("Not running: {0}", d.error))}</p>`
-    : `<p class="sub">${d.running ? (d.clients ? L("Running · Bambu Studio is connected") : L("Running · waiting for Bambu Studio")) : L("Starting …")}</p>`;
+    : `<p class="sub">${esc(d.running ? (d.clients ? L("Running · Bambu Studio is connected") : L("Running · waiting for Bambu Studio")) : L("Starting …"))}</p>`;
   const last = d.last ? `<p class="sub">${esc(L("Last received: {0}", d.last.name))} · ${esc(d.last.at)}</p>` : "";
-  const refused = d.refused && !d.clients ? `<p class="warn">${esc(L("Bambu Studio does not trust the virtual printer. Add the certificate again (see below): an update of Bambu Studio removes it."))}</p>` : "";
-  box.innerHTML = `${state}${refused}
-    <dl class="vpdl"><dt>${L("IP address")}</dt><dd translate="no">${esc(d.ip)}</dd><dt>${L("Serial number")}</dt><dd translate="no">${esc(d.serial)}</dd>
-    <dt>${L("Access code")}</dt><dd translate="no">${esc(d.code)}</dd></dl>${last}
-    <details class="tmfinfo"><summary>${L("Set up Bambu Studio")} ⓘ</summary><ol>
-      <li>${L("Quit Bambu Studio and open its folder cert. On a Mac: right-click Bambu Studio in Programs → Show Package Contents → Contents → Resources → cert. On Windows: the program folder → resources → cert.")}</li>
-      <li>${L("Drag the file printer.cer from there onto the field below. You get it back with the certificate of PixxelSpool added (the file stays on this device).")}
-        <label class="vpcer" id="vpcer"><input type="file" accept=".cer,.pem,.crt" hidden>${L("Drop printer.cer here or choose it")}</label>
-        ${INGRESS && d.port ? `<p class="sub">${L("No download inside Home Assistant? Open PixxelSpool in the browser and do it there:")} <a href="http://${esc(d.ip)}:${esc(String(d.port))}/#vprinter" target="_blank" rel="noopener" translate="no">${esc(d.ip)}:${esc(String(d.port))}</a></p>` : ""}</li>
-      <li>${L("Drag the new printer.cer into the folder cert and replace the old one. Bambu Lab's own certificates stay in it.")}</li>
-      <li>${L("Start Bambu Studio and add the printer with the IP address and the access code shown above.")}</li>
-      <li>${L("Send or print to it: the file lands in the print queue.")}</li></ol>
-      <p class="sub">${L("An update of Bambu Studio puts the old file back: then do steps 1 to 3 again. PixxelSpool tells you when that is needed.")}</p>
-      <p><a class="linkbtn" href="api/vprinter/ca.pem" download>${L("Only the certificate (to add it yourself)")}</a></p></details>
-    ${d.events?.length ? `<details class="tmfinfo"><summary>${L("What happened")}</summary><pre class="vplog" translate="no">${esc(d.events.join("\n"))}</pre></details>` : ""}`;
-  if (d.refused && !d.clients) box.querySelector("details")?.setAttribute("open", "");      // the steps to add the certificate
+  const refusedP = refused ? `<p class="warn">${esc(L("Bambu Studio does not trust the virtual printer. Add the certificate again (see below): an update of Bambu Studio removes it."))}</p>` : "";
+  const devs = d.devices || [];
+  const many = devs.length > 1;
+  const dl = `<dl class="vpdl"><dt>${esc(L("IP address"))}</dt><dd translate="no">${esc(d.ip)}</dd>
+    <dt>${esc(L("Access code"))}</dt><dd translate="no">${esc(d.code)}</dd>
+    ${devs.map((x) => `<dt>${esc(many ? x.model : L("Serial number"))}</dt><dd translate="no">${many ? `${esc(x.name)} · ` : ""}${esc(x.serial)}</dd>`).join("")}</dl>
+    ${many ? `<p class="sub">${esc(L("One virtual printer per model of your printers: Bambu Studio only sends a file to a printer of the model it was sliced for. Add each one you need."))}</p>` : ""}`;
+  const mac = vpOs === "mac";
+  const steps = mac ? [
+    L("Quit Bambu Studio."),
+    L("In the Finder, open Programs, right-click Bambu Studio › Show Package Contents, then Contents › Resources › cert."),
+    L("Drag the file printer.cer from there onto the field below. PixxelSpool keeps the original and gives you a new printer.cer (in Downloads)."),
+    L("Drag the new printer.cer into the folder cert and choose Replace. The Mac asks for your password or for permission to change the app: allow it."),
+  ] : [
+    L("Quit Bambu Studio (also in the notification area next to the clock)."),
+    L("In Explorer, open the folder C:\\Program Files\\Bambu Studio\\resources\\cert."),
+    L("Drag the file printer.cer from there onto the field below. PixxelSpool keeps the original and gives you a new printer.cer (in Downloads)."),
+    L("Copy the new printer.cer into the folder cert and choose Replace. Windows asks for administrator permission: allow it."),
+  ];
+  const drop = `<label class="vpcer" id="vpcer"><input type="file" accept=".cer,.pem,.crt" hidden>${esc(L("Drop printer.cer here or choose it"))}</label>
+    ${INGRESS && d.port ? `<p class="sub">${esc(L("No download inside Home Assistant? Open PixxelSpool in the browser and do it there:"))} <a href="http://${esc(d.ip)}:${esc(String(d.port))}/#vprinter" target="_blank" rel="noopener" translate="no">${esc(d.ip)}:${esc(String(d.port))}</a></p>` : ""}`;
+  const orig = d.original ? `<p class="sub vporig">${esc(L("Original printer.cer kept ({0}). To undo everything, put it back into the folder cert:", d.original.at))} <a class="linkbtn" href="api/vprinter/original" download="printer.cer">${esc(L("Download original"))}</a></p>`
+    : `<p class="sub vporig">${esc(L("PixxelSpool keeps the original file when you drop it here. Make a copy of it yourself too, e.g. on the desktop."))}</p>`;
+  const html = `<div class="vpwarn"><b>${esc(L("Not for beginners"))}</b>
+      <p>${esc(L("This changes Bambu Studio: you replace a certificate file in its program folder, so that Bambu Studio trusts PixxelSpool like a printer. An update of Bambu Studio undoes it, and a later version may stop working with it. Use at your own risk."))}</p>
+      <p>${esc(L("Easier and without any change: slice in Bambu Studio, export the file (File › Export › Export plate sliced file) and load it in Check 3MF. From there it goes into the queue as well."))} <a href="#" data-vptmf>${esc(L("Open Check 3MF"))}</a></p></div>
+    <div class="optcard">
+      <div class="optrow"><span>${esc(L("Receive prints from Bambu Studio"))}<small class="ohint">${esc(L("PixxelSpool shows up as a printer. What you send to it goes into the print queue instead of being printed."))}</small></span><label class="tgl"><input type="checkbox" role="switch" data-vpon${d.on ? " checked" : ""} aria-label="${esc(L("Receive prints from Bambu Studio"))}"><span class="tglui" aria-hidden="true"></span></label></div>
+      <div class="optrow"><span>${esc(L("Name in Bambu Studio"))}</span><input type="text" id="vpname" maxlength="32" autocomplete="off" placeholder="${esc(d.name)}"></div>
+      ${d.on ? `<div class="vpstat">${state}${refusedP}${dl}${last}</div>` : ""}
+    </div>
+    <h4>${esc(L("Set up Bambu Studio"))}</h4>
+    <div class="seg on-always vpos"><button type="button" data-vpos="mac"${mac ? ' class="on"' : ""}>macOS</button><button type="button" data-vpos="win"${mac ? "" : ' class="on"'}>Windows</button></div>
+    <ol class="vpsteps">${steps.map((t, i) => `<li>${esc(t)}${i === 2 ? drop + orig : ""}</li>`).join("")}
+      <li>${esc(many ? L("Start Bambu Studio. The virtual printers show up in the device list; connect each with the access code above. If one does not show up: add it with the IP address.") : L("Start Bambu Studio. The virtual printer shows up in the device list; connect with the access code above. If it does not show up: add it with the IP address."))}</li>
+      <li>${esc(L("Slice for your printer and send or print to the virtual printer of the same model: the file lands in the print queue."))}</li></ol>
+    <p class="sub">${esc(L("An update of Bambu Studio puts the old file back: then do steps 1 to 4 again. PixxelSpool tells you when that is needed."))}</p>
+    <p><a class="linkbtn" href="api/vprinter/ca.pem" download>${esc(L("Only the certificate (to add it yourself)"))}</a></p>
+    ${d.events?.length ? `<details class="tmfinfo"><summary>${esc(L("What happened"))}</summary><pre class="vplog" translate="no">${esc(d.events.join("\n"))}</pre></details>` : ""}`;
+  const keepOpen = box.querySelector("details")?.open, nameFocus = document.activeElement?.id === "vpname";
+  if (box._h !== html) { box._h = html; box.innerHTML = html; if (keepOpen) box.querySelector("details")?.setAttribute("open", ""); }
+  const nm = $("#vpname"); if (nm && !nameFocus) nm.value = d.name_own ? d.name : "";
+}
+function openVp() {
+  openListDlg("vptool");
+  loadVp();
 }
 // printer.cer of the slicer + our CA, put together in the browser (the slicer's file is not sent anywhere)
 async function vpCombine(f) {
@@ -1586,6 +1623,7 @@ async function vpCombine(f) {
     const blocks = own.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) || [];
     const norm = (b) => b.replace(/\s+/g, "");
     if (blocks.some((b) => norm(b) === norm(ca))) return toast(L("The certificate is already in this file."), null, 6000);
+    await api("api/vprinter/original", { method: "PUT", body: { text: own } }).then((d) => { vpData = d; drawVp(); }).catch(() => {});
     const out = own.replace(/\s*$/, "\n") + ca + "\n";
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([out], { type: "application/x-x509-ca-cert" }));
     a.download = "printer.cer"; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -1648,8 +1686,16 @@ async function saveVp(body) {
   catch (e) { toast(e.message); }
 }
 $("#vpon").onchange = () => saveVp({ on: $("#vpon").checked });
-$("#vpname").onchange = () => saveVp({ name: $("#vpname").value });
-$("#vpmodel").onchange = () => saveVp({ model: $("#vpmodel").value });
+$("#vpsetup").onclick = openVp;
+$("#vpinfo").addEventListener("change", (e) => {
+  if (e.target.matches("[data-vpon]")) saveVp({ on: e.target.checked });
+  else if (e.target.id === "vpname") saveVp({ name: e.target.value });
+});
+$("#vpinfo").addEventListener("click", (e) => {
+  const os = e.target.closest("[data-vpos]");
+  if (os) { vpOs = os.dataset.vpos; drawVp(); return; }
+  if (e.target.closest("[data-vptmf]")) { e.preventDefault(); closeListDlg(); showView("print"); openListDlg("tmf"); }
+});
 document.querySelectorAll("[data-amsview]").forEach((b) => (b.onclick = async () => { await saveSettings({ ams_view: b.dataset.amsview }); drawAms(); }));
 $("#fitwarn").onchange = async () => { await saveSettings({ fit_warn: $("#fitwarn").checked }); };
 $("#askempty").onchange = async () => { await saveSettings({ ask_empty: $("#askempty").checked }); };
@@ -2311,7 +2357,7 @@ async function openSlotHash() {
   if (location.hash === "#queue" && overview) { history.replaceState(null, "", location.pathname + location.search); return showQueue(); }
   if (location.hash === "#vprinter" && overview) {     // from the link in the card under Home Assistant: the setup steps
     history.replaceState(null, "", location.pathname + location.search);
-    openOpt("vpopt"); await loadVp(); $("#vpopt details")?.setAttribute("open", ""); return $("#vpopt")?.scrollIntoView({ block: "start" });
+    return openOpt("vpopt");
   }
   const co = location.hash.match(/^#color=(\d+)$/);
   if (co && overview) {
@@ -9503,6 +9549,7 @@ function openOpt(id) {
   (t.closest(".tool") || t).classList.add("open"); t.scrollIntoView({ block: "start" });      // also a part of a section, e.g. the network backup
   if (id === "logtool") loadLogs();
   if (id === "systool") { loadSystem(); loadCache(); }
+  if (id === "vpopt") openVp();       // the notice "add the certificate again": the steps
 }
 resetOpts();
 

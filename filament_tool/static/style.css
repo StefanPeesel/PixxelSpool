@@ -3224,7 +3224,7 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 #log .logdet { overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 #log .logtime { align-self: center; padding-top: 0; }
 /* 1.1: print page. Project, 3MF and picture open as windows from buttons; no job = a small status tile */
-#print > #project, #print > #tmf, #print > #imgpick, #print > #arctool { display: none !important; }
+#print > #project, #print > #tmf, #print > #imgpick, #print > #arctool, #print > #vptool { display: none !important; }
 /* print archive: the list, "Print again" */
 /* print archive, built like Statistics › Prints: tiles, printer filter and search, the files as cards (phones: one
    column, picture left); "Print again" like the print card of the history: picture left, tiles and lists right */
@@ -4561,7 +4561,7 @@ button.altchip:hover { border-color: var(--accent); }
 .vpdl dt { color: var(--muted); }
 .vpdl dd { margin: 0; font-variant-numeric: tabular-nums; user-select: all; }
 .vplog { font-size: 12px; white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 6px 0 0; }
-#vpopt .badge, #haouttool .badge { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--line); vertical-align: 2px; }
+#vpopt .badge, #vptool .badge, #haouttool .badge { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--line); vertical-align: 2px; }
 .qcard.qdropfile { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .vpcer { display: block; margin: 8px 0 4px; padding: 16px; border: 2px dashed var(--line); border-radius: 14px; text-align: center; cursor: pointer; color: var(--muted); }
 .vpcer:hover, .vpcer.over { border-color: var(--accent); color: var(--accent); }
@@ -4649,3 +4649,24 @@ button.altchip:hover { border-color: var(--accent); }
 .reprint .rphint .rpalt { flex-basis: 100%; }
 .haentmail { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
 .haentmail a { color: var(--accent); }
+
+/* virtual printer: a compact row under the printers, the rest in a window */
+.vpcard { margin-top: 10px; }
+.vpcard .optrow { align-items: center; }
+.vptitle { font-weight: 600; }
+.vpact { display: flex; align-items: center; gap: 10px; flex: none; }
+#vpstate.warn { color: var(--warn); }
+.badge.alpha { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.dlg.listdlg:has(> #vptool) { width: min(640px, calc(100vw - 48px)); }
+#vptool .vpinfo { padding: 0; }
+#vptool h4 { margin: 18px 0 8px; }
+.vpwarn { border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent);
+  border-radius: 14px; padding: 10px 14px; margin: 6px 0 14px; }
+.vpwarn b { color: var(--warn); }
+.vpwarn p { margin: 6px 0 0; font-size: 14px; }
+.vpstat { padding: 4px 14px 10px; }
+.vpos { margin-bottom: 8px; }
+.vpsteps { padding-left: 22px; margin: 6px 0; }
+.vpsteps li { margin: 6px 0; }
+.vporig { margin: 2px 0 6px; }
+.bbcard:has(> ul[hidden]):has(> .optfoot[hidden]) + .vpcard { display: none; }    /* no printer yet: nothing to stand in for */

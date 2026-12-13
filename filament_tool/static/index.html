@@ -237,6 +237,9 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
       <h3>Printer</h3>
       <p class="sub nowiz">Connects locally on your home network – no cloud, no Bambu account.</p>
       <div class="optcard bbcard"><ul id="bbList" class="bblist"></ul><div class="optfoot" id="bbAddRow"><button class="small" id="bbAdd">+ Add printer</button></div></div>
+      <div class="optcard vpcard nowiz" id="vpopt">
+        <div class="optrow"><span><span class="vptitle">Virtual printer <span class="badge alpha" title="Alpha: for experienced users">α Alpha</span></span><small class="ohint" id="vpstate">Send from Bambu Studio straight into the print queue.</small></span><div class="vpact"><button type="button" class="small" id="vpsetup">Details</button><label class="tgl"><input type="checkbox" role="switch" id="vpon" aria-label="Virtual printer"><span class="tglui" aria-hidden="true"></span></label></div></div>
+      </div>
       <div id="bbForm" class="bbform" hidden>
         <b id="bbFormTitle"></b>
         <div class="optrow"><span>Name</span><input id="bbName" type="text" maxlength="40" placeholder="e.g. H2C workshop" autocomplete="off"></div>
@@ -262,15 +265,6 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
             <div class="optrow"><span>Keep print files<small class="ohint">To print them again or open them in Bambu Studio. Printing again needs the advanced control (LAN mode).</small></span><label class="tgl"><input type="checkbox" role="switch" id="arcon" aria-label="Keep print files"><span class="tglui" aria-hidden="true"></span></label></div>
             <div class="optrow"><span>Room for print files<small class="ohint" id="arcuse"></small></span><select id="arcgb"><option value="1">1 GB</option><option value="2">2 GB</option><option value="5">5 GB</option><option value="10">10 GB</option><option value="20">20 GB</option><option value="50">50 GB</option></select></div>
             <div class="optrow" id="arcbakrow"><span>In Home Assistant backups<small class="ohint">Makes every backup bigger by the print files.</small></span><label class="tgl"><input type="checkbox" role="switch" id="arcbak" aria-label="In Home Assistant backups"><span class="tglui" aria-hidden="true"></span></label></div>
-          </div>
-        </section>
-        <section id="vpopt">
-          <h4>Virtual printer <span class="badge">test</span></h4>
-          <div class="optcard">
-            <div class="optrow"><span>Receive prints from Bambu Studio<small class="ohint">PixxelSpool shows up as a printer. What you send to it goes into the print queue instead of being printed.</small></span><label class="tgl"><input type="checkbox" role="switch" id="vpon" aria-label="Receive prints from Bambu Studio"><span class="tglui" aria-hidden="true"></span></label></div>
-            <div class="optrow"><span>Name in Bambu Studio</span><input type="text" id="vpname" maxlength="32" autocomplete="off"></div>
-            <div class="optrow"><span>Printer model<small class="ohint">Slice for this model. Files for other models are kept too.</small></span><select id="vpmodel"></select></div>
-            <div id="vpinfo" class="vpinfo" hidden></div>
           </div>
         </section>
         <section id="camopt">
@@ -589,6 +583,10 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
         <div class="imgwrap" id="imgwrap" hidden><canvas id="imgcv"></canvas></div>
         <ol id="imgpoints" class="imgpoints"></ol>
       </div>
+    </div>
+    <div class="tool" id="vptool">
+      <h3>Virtual printer <span class="badge alpha">α Alpha</span></h3>
+      <div id="vpinfo" class="vpinfo"></div>
     </div>
     <div class="tool" id="arctool">
       <h3>Print archive</h3>

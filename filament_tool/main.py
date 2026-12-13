@@ -1984,6 +1984,13 @@ def _vp_file(path: str, name: str, plate) -> None:
 vprinter.on_file = _vp_file
 
 
+def _vp_refresh() -> None:
+    """The virtual printers follow the models of the printers and the language: start them again (in the background,
+    a start waits until it listens)."""
+    if vprinter.load().get("on"):
+        threading.Thread(target=vprinter.start, daemon=True, name="vprinter-refresh").start()
+
+
 @app.get("/api/vprinter")
 def vprinter_get(request: Request):
     # the port this server answers on: for the link that opens the page outside Home Assistant (downloads)
@@ -2002,6 +2009,26 @@ def vprinter_ca():
     from fastapi.responses import Response
     return Response(vprinter.ca_pem(), media_type="application/x-pem-file",
                     headers={"Content-Disposition": 'attachment; filename="pixxelspool-virtual-printer-ca.pem"'})
+
+
+@app.put("/api/vprinter/original")
+def vprinter_original_put(payload: dict = Body(...)):
+    """The slicer's own printer.cer ({"text"}), as it was before the certificate of PixxelSpool went in: kept to put it back."""
+    try:
+        vprinter.keep_original(str(payload.get("text") or "").encode())
+    except ValueError as e:
+        raise logic.InventoryError(str(e))
+    return vprinter.public()
+
+
+@app.get("/api/vprinter/original")
+def vprinter_original_get():
+    from fastapi.responses import Response
+    p = vprinter.ORIGINAL
+    if not p.exists():
+        raise HTTPException(404, "No original kept")
+    return Response(p.read_bytes(), media_type="application/x-x509-ca-cert",
+                    headers={"Content-Disposition": 'attachment; filename="printer.cer"'})
 
 
 def queue_start_next(pid: str) -> str:
@@ -3514,6 +3541,8 @@ def put_settings(payload: dict = Body(...)):
                                    if host.KIND != "haapp" else
                                    "Advanced control needs an app password, or direct access switched off in the app's configuration in Home Assistant.")
     cur = settings.save(payload)
+    if cur.get("lang") != old.get("lang"):
+        _vp_refresh()           # its name in the slicer follows the language
     if cur.get("lan_control") and not old.get("lan_control"):     # switched on again: try every printer once more
         for t in list(_printers.values()):
             t.state.pop("locked", None)
@@ -3993,6 +4022,7 @@ def bambu_config_put(payload: dict = Body(...)):
         raise logic.InventoryError(str(e))
     _cameras.pop(res["id"], None)
     _sync_printers(reload=res["id"])
+    _vp_refresh()
     broadcast({"type": "changed"})
     return {"ok": True, **res, **bambu.public_config()}
 
@@ -4011,6 +4041,7 @@ def bambu_config_delete(printer: str = ""):
     """Remove a printer (default: the only one). Spools in its AMS are marked 'to be put back'."""
     pid = printer or next(iter(_printers), "")
     bambu.delete_printer(pid)
+    _vp_refresh()
     _pimg_path(pid).unlink(missing_ok=True)     # #169: a new printer may get the same id
     with db.session() as conn:
         conn.execute("UPDATE spools SET ams_slot = NULL, printer_id = NULL, needs_return = 1 "
