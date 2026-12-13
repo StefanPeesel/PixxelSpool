@@ -41,7 +41,7 @@ MODELS = {"N2S": ("A1", "039"), "N1": ("A1 mini", "030"), "C11": ("P1P", "01S"),
           "BL-P001": ("X1 Carbon", "00M"), "BL-P002": ("X1", "00W"), "C13": ("X1E", "03W"), "O1D": ("H2D", "094"),
           "O1C": ("H2C", "31B"), "O1S": ("H2S", "093"), "O1E": ("H2D Pro", "239")}
 
-_state = {"running": False, "clients": 0, "last": None, "error": "", "events": []}
+_state = {"running": False, "clients": 0, "last": None, "error": "", "events": [], "refused": None}
 _loop: Optional[asyncio.AbstractEventLoop] = None
 _thread: Optional[threading.Thread] = None
 _lock = threading.Lock()
@@ -51,6 +51,21 @@ on_file = None        # set by main: on_file(path, name, plate) – a received p
 def _event(text: str) -> None:
     log.info(text)
     _state["events"] = (_state["events"] + [f"{time.strftime('%H:%M:%S')} {text}"])[-40:]
+
+
+def _cert_refused(peer: str) -> None:
+    """The slicer does not trust the virtual printer: remember it for the options and tell once a day."""
+    first = not _state.get("refused")
+    _state["refused"] = {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "peer": peer}
+    if first:
+        _event(f"MQTT from {peer}: Bambu Studio does not know the certificate")
+    try:
+        from . import notices
+        notices.add("print", f"vprinter-cert:{time.strftime('%Y-%m-%d')}",
+                    "Bambu Studio does not trust the virtual printer – add its certificate again (an update of Bambu Studio removes it)",
+                    None, "warn", "opt:vpopt")
+    except Exception:
+        log.exception("notice")
 
 
 # ------------------------------------------------------------------ settings
@@ -92,7 +107,7 @@ def public() -> dict:
     return {"on": bool(c.get("on")), "name": c.get("name") or "PixxelSpool", "model": c.get("model") or "N2S",
             "models": {k: v[0] for k, v in MODELS.items()}, "serial": c.get("serial") or "", "code": c.get("code") or "",
             "ip": local_ip(), "running": _state["running"], "clients": _state["clients"], "last": _state["last"],
-            "error": _state["error"], "events": _state["events"][-15:]}
+            "error": _state["error"], "refused": _state.get("refused"), "events": _state["events"][-15:]}
 
 
 def local_ip() -> str:
@@ -225,7 +240,7 @@ def _run(c: dict, ready: threading.Event) -> None:
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(str(crt), str(key))
         srv = _Printer(c, ip, ctx)
-        servers.append(loop.run_until_complete(_listen(srv.mqtt, MQTT_PORT, ctx)))
+        servers.append(loop.run_until_complete(_listen(srv.mqtt_tls, MQTT_PORT)))     # TLS by hand: see mqtt_tls
         servers.append(loop.run_until_complete(_listen(srv.ftp, FTP_PORT, ctx)))
         for port in (3000, 3002):        # bind handshake of newer slicers: only logged for now
             try:
@@ -339,6 +354,22 @@ class _Printer:
         except Exception:
             pass
 
+    async def mqtt_tls(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        """The slicer checks the printer certificate for this connection (not for the file upload). When it does not
+        know our CA (not added yet, or removed by an update of the slicer) it breaks off the handshake: noticed here."""
+        peer = (w.get_extra_info("peername") or ("?",))[0]
+        try:
+            await asyncio.wait_for(w.start_tls(self.ctx), 15)
+        except (ssl.SSLError, ConnectionError, OSError, asyncio.TimeoutError) as e:
+            text = str(e).lower()
+            if any(k in text for k in ("unknown ca", "certificate unknown", "bad certificate", "unsupported certificate")):
+                _cert_refused(peer)
+            else:
+                _event(f"MQTT from {peer}: TLS failed ({type(e).__name__})")
+            w.close()
+            return
+        await self.mqtt(r, w)
+
     async def mqtt(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
         peer = w.get_extra_info("peername")
         lvl, ok = 4, False
@@ -366,6 +397,8 @@ class _Printer:
                     user = fields[-2].decode(errors="replace") if flags & 0x80 and flags & 0x40 and len(fields) >= 3 else ""
                     pw = fields[-1].decode(errors="replace") if flags & 0x40 and fields else ""
                     ok = user == "bblp" and pw == self.c["code"]
+                    if ok:
+                        _state["refused"] = None
                     _event(f"MQTT connect from {peer[0]} (MQTT {lvl}, user {user or '-'}): {'ok' if ok else 'wrong access code'}")
                     w.write(b"\x20" + (b"\x03\x00" + (b"\x00" if ok else b"\x86") + b"\x00" if lvl == 5 else b"\x02\x00" + (b"\x00" if ok else b"\x05")))
                     if not ok:

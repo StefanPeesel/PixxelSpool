@@ -1543,7 +1543,8 @@ function drawVp() {
   const state = d.error ? `<p class="warn">${esc(L("Not running: {0}", d.error))}</p>`
     : `<p class="sub">${d.running ? (d.clients ? L("Running · Bambu Studio is connected") : L("Running · waiting for Bambu Studio")) : L("Starting …")}</p>`;
   const last = d.last ? `<p class="sub">${esc(L("Last received: {0}", d.last.name))} · ${esc(d.last.at)}</p>` : "";
-  box.innerHTML = `${state}
+  const refused = d.refused && !d.clients ? `<p class="warn">${esc(L("Bambu Studio does not trust the virtual printer. Add the certificate again (see below): an update of Bambu Studio removes it."))}</p>` : "";
+  box.innerHTML = `${state}${refused}
     <dl class="vpdl"><dt>${L("IP address")}</dt><dd translate="no">${esc(d.ip)}</dd><dt>${L("Serial number")}</dt><dd translate="no">${esc(d.serial)}</dd>
     <dt>${L("Access code")}</dt><dd translate="no">${esc(d.code)}</dd></dl>${last}
     <details class="tmfinfo"><summary>${L("Set up Bambu Studio")} ⓘ</summary><ol>
@@ -1553,6 +1554,7 @@ function drawVp() {
       <li>${L("Send or print to it: the file lands in the print queue.")}</li></ol>
       <p><a class="linkbtn" href="api/vprinter/ca.pem" download>${L("Download certificate")}</a></p></details>
     ${d.events?.length ? `<details class="tmfinfo"><summary>${L("What happened")}</summary><pre class="vplog" translate="no">${esc(d.events.join("\n"))}</pre></details>` : ""}`;
+  if (d.refused && !d.clients) box.querySelector("details")?.setAttribute("open", "");      // the steps to add the certificate
 }
 async function saveVp(body) {
   try { vpData = await api("/api/vprinter", { method: "PUT", body }); drawVp(); }
@@ -10389,8 +10391,8 @@ function drawQueue() {
       </span></li>`;
   };
   setHtml(box, `<div class="qhead"><h3>${L("Print queue")}</h3>${es.length ? `<span class="sub">${esc([Lp(es.reduce((s, e) => s + left(e), 0), "{0} print", "{0} prints"), mins ? fmtMin(mins) : ""].filter(Boolean).join(" · "))}</span>` : ""}
-      <label class="btn small filebtn">${L("Add print file")}<input type="file" id="qfile" accept=".3mf" hidden></label></div>
-    ${es.length ? `${prs}<ol class="qlist">${es.map(row).join("")}</ol>` : `<p class="sub">${L("Put sliced print files (.gcode.3mf) here, or prints from the archive and the history. They are printed from the top; when a printer is free, PixxelSpool tells you what comes next. Nothing starts by itself.")}</p>`}`);
+      <label class="btn small filebtn">${L("Add print file")}<input type="file" id="qfile" accept=".3mf" multiple hidden></label></div>
+    ${es.length ? `${prs}<ol class="qlist">${es.map(row).join("")}</ol>` : `<p class="sub">${L("Drag sliced print files (.gcode.3mf) here, or add prints from the archive and the history. They are printed from the top; when a printer is free, PixxelSpool tells you what comes next. Nothing starts by itself.")}</p>`}`);
   box.querySelectorAll(".qthumb img").forEach((i) => (i.onerror = () => i.remove()));
 }
 // one handler for the whole card (it is drawn anew often)
@@ -10398,11 +10400,8 @@ function drawQueue() {
   const box = $("#pqueue");
   box.onchange = async (e) => {
     if (e.target.id === "qfile") {
-      const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-      if (!/\.3mf$/i.test(f.name)) return toast(L("Please choose a sliced print file (.gcode.3mf)."));
-      try { toast(L("Uploading {0} …", f.name)); queueAdd(await postFile(`api/archive/upload?name=${encodeURIComponent(f.name)}`, f)); loadArchive(); }
-      catch (err) { toast(err.message, null, 8000); }
-      return;
+      const fs = [...e.target.files]; e.target.value = "";
+      return qUpload(fs);
     }
     const li = e.target.closest("[data-q]");
     if (li && e.target.dataset.qa === "printer") qSave(api(`api/queue/${li.dataset.q}`, { method: "PATCH", body: { printer: e.target.value || null } }));
@@ -10442,6 +10441,16 @@ function drawQueue() {
   // move by dragging (computer); on a phone with the arrows
   box.addEventListener("dragstart", (e) => { const li = e.target.closest?.("[data-q]"); if (!li) return; queueDrag = +li.dataset.q; li.classList.add("qdragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", li.dataset.q); });
   box.addEventListener("dragend", () => { queueDrag = null; box.querySelectorAll(".qdragging, .qover-a, .qover-b").forEach((x) => x.classList.remove("qdragging", "qover-a", "qover-b")); });
+  // print files dragged onto the card (e.g. from the slicer's export)
+  const files = (e) => queueDrag == null && [...(e.dataTransfer?.types || [])].includes("Files");
+  box.addEventListener("dragenter", (e) => { if (files(e)) { e.preventDefault(); box.classList.add("qdropfile"); } });
+  box.addEventListener("dragleave", (e) => { if (files(e) && !box.contains(e.relatedTarget)) box.classList.remove("qdropfile"); });
+  box.addEventListener("dragover", (e) => { if (files(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+  box.addEventListener("drop", (e) => {
+    if (!files(e)) return;
+    e.preventDefault(); box.classList.remove("qdropfile");
+    qUpload([...e.dataTransfer.files]);
+  });
   box.addEventListener("dragover", (e) => {
     const li = e.target.closest?.("[data-q]"); if (queueDrag == null || !li) return;
     e.preventDefault(); e.dataTransfer.dropEffect = "move";
@@ -10457,6 +10466,15 @@ function drawQueue() {
     ids.splice(at + (below ? 1 : 0), 0, queueDrag);
     qSave(api("api/queue/order", { method: "PUT", body: { ids } }));
   });
+}
+// upload print files one after the other, each with its "Add to queue" dialog
+async function qUpload(fs) {
+  for (const f of fs) {
+    if (!/\.3mf$/i.test(f.name)) { toast(L("Please choose a sliced print file (.gcode.3mf).")); continue; }
+    try { toast(L("Uploading {0} …", f.name)); await queueAdd(await postFile(`api/archive/upload?name=${encodeURIComponent(f.name)}`, f)); }
+    catch (err) { toast(err.message, null, 8000); }
+  }
+  loadArchive();
 }
 async function qSave(req, ok = "") {
   try { queueData = await req; queueData.at = Date.now(); drawQueue(); if (ok) toast(ok); } catch (e) { toast(tr(e.message)); loadQueue(); }
