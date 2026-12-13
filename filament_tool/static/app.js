@@ -8329,7 +8329,12 @@ async function tmfAct(b) {
   if (!tmfFile) return;
   b.disabled = true; b.classList.add("busy");
   try {
-    if (tmfArc?.file !== tmfFile) tmfArc = { file: tmfFile, meta: await postFile(`api/archive/upload?name=${encodeURIComponent(tmfFile.name)}`, tmfFile) };
+    if (tmfArc?.file !== tmfFile) {
+      const q = `?name=${encodeURIComponent(tmfFile.name)}`;
+      let meta = null;      // the server still has the file from the check: no second upload (that one can break off behind Home Assistant)
+      if (tmf?.keep) meta = await api(`api/archive/checked/${tmf.keep}${q}`, { method: "POST" }).catch((e) => { if (e.message !== tr("Load the file again")) throw e; return null; });
+      tmfArc = { file: tmfFile, meta: meta || await postFile(`api/archive/upload${q}`, tmfFile) };
+    }
   } catch (e) { toast(e.message, null, 8000); return; } finally { b.disabled = false; b.classList.remove("busy"); }
   const prefer = { ...tmfPick };
   loadArchive();

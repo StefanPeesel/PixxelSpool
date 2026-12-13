@@ -1054,6 +1054,7 @@
  "Load a 3MF file from Bambu Studio: PixxelSpool shows the filaments used, estimates the amount needed and compares everything with your storage.": "Laad een 3MF-bestand uit Bambu Studio: PixxelSpool toont de gebruikte filamenten, schat de benodigde hoeveelheid en vergelijkt alles met je opslag.",
  "Load a picture and tap the spots whose color you are looking for. For each point PixxelSpool shows the closest Bambu filaments.": "Laad een afbeelding en tik op de plekken waarvan je de kleur zoekt. Voor elk punt toont PixxelSpool de dichtstbijzijnde Bambu-filamenten.",
  "Load into {0}": "Laden in {0}",
+ "Load the file again": "Laad het bestand opnieuw",
  "Loading the 3D view …": "3D-weergave laden …",
  "Location": "Locatie",
  "Lock slot": "Plek vergrendelen",

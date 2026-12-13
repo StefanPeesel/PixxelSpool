@@ -1775,6 +1775,20 @@ async def archive_upload(request: Request, name: str = ""):
         raise logic.InventoryError("No file received")
     if len(blob) > 1024 ** 3:
         raise logic.InventoryError("The file is too large")
+    return await _archive_blob(blob, name)
+
+
+@app.post("/api/archive/checked/{token}")
+async def archive_checked(token: str, name: str = ""):
+    """The print file just checked (3MF check) into the print archive, without uploading it again."""
+    with _tmf_lock:
+        kept = _tmf_kept.get(token)
+    if not kept:
+        raise logic.InventoryError("Load the file again")
+    return await _archive_blob(kept[1], name)
+
+
+async def _archive_blob(blob: bytes, name: str) -> dict:
     if not archive.on():
         raise logic.InventoryError("Turn on the print archive in the options first")
     import io, zipfile
@@ -2966,6 +2980,23 @@ _tmf_one = threading.Lock()         # ARC-5: one analysis at a time (memory); th
 _TMF_GONE = 20                      # s without a look at a job: its page is gone, it makes room when another one waits
 
 
+_tmf_kept: dict = {}         # token -> (time, sliced print file just checked), for a while
+_TMF_KEEP_S, _TMF_KEEP_N = 3600, 3
+
+
+def _tmf_keep(blob: bytes) -> str:
+    with _tmf_lock:
+        now = time.time()
+        for k, (t, _) in list(_tmf_kept.items()):
+            if now - t > _TMF_KEEP_S:
+                _tmf_kept.pop(k, None)
+        while len(_tmf_kept) >= _TMF_KEEP_N:
+            _tmf_kept.pop(min(_tmf_kept, key=lambda k: _tmf_kept[k][0]))
+        tok = secrets.token_hex(8)
+        _tmf_kept[tok] = (now, blob)
+        return tok
+
+
 def _tmf_run(job: dict, blob: bytes) -> None:
     from . import threemf
 
@@ -2985,6 +3016,8 @@ def _tmf_run(job: dict, blob: bytes) -> None:
             job["result"] = threemf.analyze(blob, prog)
         finally:
             _tmf_one.release()
+        if (job["result"] or {}).get("sliced"):     # "Add to queue" / "Print now" take it from here: no second upload
+            job["result"]["keep"] = _tmf_keep(blob)
     except threemf.Cancelled:
         job["error"] = "Cancelled"
     except threemf.ThreeMFError as e:
