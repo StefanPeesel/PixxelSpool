@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/hero-dark.webp" width="880" alt="PixxelSpool: every spool has its place">
+  <img src="docs/img/hero-13.webp" width="880" alt="PixxelSpool: every spool has its place">
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@ any browser and needs no account and no cloud.
 </p>
 
 <p align="center">
-  <img src="docs/img/gal-dark.webp" width="880" alt="Screens: storage, spool card, printer with AMS, colors">
+  <img src="docs/img/gal-13.webp" width="880" alt="Screens: storage, print archive in 3D, printer with AMS, statistics">
 </p>
 
 > [!NOTE]
@@ -82,7 +82,7 @@ your own lines from other brands with NFC stickers, printable labels with QR cod
 passkeys, nightly backups and a light and a dark design.
 
 <p align="center">
-  <img src="docs/img/desk-dark.webp" width="760" alt="PixxelSpool on a desktop browser">
+  <img src="docs/img/desk-13.webp" width="760" alt="PixxelSpool on a desktop browser">
 </p>
 
 ## Which version is right for you?

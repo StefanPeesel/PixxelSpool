@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/hero-dark.webp" width="880" alt="PixxelSpool: Jede Rolle hat ihren Platz">
+  <img src="docs/img/hero-13.webp" width="880" alt="PixxelSpool: Jede Rolle hat ihren Platz">
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@ Hardware, öffnet sich in jedem Browser und braucht kein Konto und keine Cloud.
 </p>
 
 <p align="center">
-  <img src="docs/img/gal-dark.webp" width="880" alt="Ansichten: Lager, Rollenkarte, Drucker mit AMS, Farben">
+  <img src="docs/img/gal-13.webp" width="880" alt="Ansichten: Lager, Druckarchiv in 3D, Drucker mit AMS, Statistik">
 </p>
 
 > [!NOTE]
@@ -85,7 +85,7 @@ als Push-Nachricht, eigene Linien anderer Marken mit NFC-Aufklebern, druckbare E
 Kennwort mit Passkeys, nächtliche Sicherungen und ein helles und ein dunkles Design.
 
 <p align="center">
-  <img src="docs/img/desk-dark.webp" width="760" alt="PixxelSpool im Browser am Computer">
+  <img src="docs/img/desk-13.webp" width="760" alt="PixxelSpool im Browser am Computer">
 </p>
 
 ## Welche Variante passt zu dir?
