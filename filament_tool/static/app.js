@@ -1510,7 +1510,7 @@ $("#lanctl").onchange = async () => {
     <p>${advPathLines()}</p>
     <p class="liab">${esc(L("PixxelSpool then sends commands straight to your printer: temperatures, fans, axes, loading and unloading. Bambu does not officially support this. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}`,
     { html: true, cls: "lanask", title: L("Turn on advanced control?"), ok: L("Turn on") })) { $("#lanctl").checked = false; return; }
-  await saveSettings({ lan_control: on }); await loadPrinter();
+  await saveSettings({ lan_control: on }); await loadPrinter(); drawHab();
 };
 // advanced control on: each printer with what it allows, read from its own status (nothing is sent)
 function drawLanPrinters() {
@@ -1611,10 +1611,14 @@ function drawHab() {
       : b ? esc(b.name ? `${b.name} · ${b.label}` : b.label)
       : esc(L("A wireless button that Home Assistant knows (Zigbee, Hue, Matter …) starts the next print of the queue on its printer. Pressing it says: the build plate is empty."));
     const err = b && !d.connected && d.error ? `<small class="ohint warn">${esc(L("No connection to Home Assistant: {0}", d.error))}</small>` : "";
+    // starting a print needs the advanced control (and the printer in LAN-only mode with developer mode): say so, keep it usable
+    const locked = SET().lan_control === true && (printerData?.printers || []).find((x) => x.id === pid)?.locked;
+    const adv = lanCtl(pid) ? "" : `<small class="ohint habadv">${esc(locked ? L("Starts prints only once this printer is in LAN-only mode with developer mode.")
+      : L("Starts prints only with the advanced control. It is off for now."))} <a href="#" data-advguide="${esc(pid)}">${esc(L("How to turn it on"))}</a></small>`;
     const act = learning ? `<button class="small" data-habstop>${esc(L("Cancel"))}</button>`
       : `<button class="small" data-hablearn="${esc(pid)}">${esc(b ? L("Teach another") : L("Teach a button"))}</button>`
         + (b ? `<button class="small ghost" data-habdel="${esc(pid)}">${esc(L("Remove"))}</button>` : "");
-    const html = `<span><span class="habtitle">${esc(L("Button at the printer"))} <span class="badge">${esc(L("test"))}</span></span><small class="ohint">${what}</small>${err}</span><div class="habact">${act}</div>`;
+    const html = `<span><span class="habtitle">${esc(L("Button at the printer"))} <span class="badge">${esc(L("test"))}</span></span><small class="ohint">${what}</small>${adv}${err}</span><div class="habact">${act}</div>`;
     if (row._h !== html) { row._h = html; row.innerHTML = html; }
   });
   clearTimeout(habPoll);

@@ -4540,6 +4540,8 @@ button.altchip:hover { border-color: var(--accent); }
 .habline { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 10px; align-items: flex-start; }
 .habline > :first-child { color: var(--ink); }
 .habline .habtitle { white-space: nowrap; }
+.habline .habadv { color: var(--warn); }
+.habline .habadv a { color: var(--accent); white-space: nowrap; }
 .habline .ohint { display: block; margin-top: 2px; }
 .habline .habact { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .hablearn { color: var(--accent); animation: hablearn 1.2s ease-in-out infinite; }
