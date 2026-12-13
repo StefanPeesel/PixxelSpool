@@ -1601,9 +1601,9 @@ def archive_thumb(sha: str, plate: int = 0, big: int = 0):
 
 
 @app.get("/api/archive/{sha}/toolpath")
-def archive_toolpath(sha: str, plate: int = 0, gz: int = 0, full: int = 0):
-    """The 3D preview of a plate (toolpath.py); gz=1: gzip-compressed as kept, the browser unpacks it; full=1: with
-    the infill and inner walls a big print leaves out (up to toolpath.FULL_MAX, kept apart)."""
+def archive_toolpath(sha: str, plate: int = 0, gz: int = 0, detail: str = "std"):
+    """The 3D preview of a plate (toolpath.py); gz=1: gzip-compressed as kept, the browser unpacks it; detail: std,
+    ext or max – how much of the infill and inner walls of a big print it keeps (each kept apart)."""
     import gzip
     import zipfile
     import zlib
@@ -1611,7 +1611,7 @@ def archive_toolpath(sha: str, plate: int = 0, gz: int = 0, full: int = 0):
     from . import toolpath
     m = _archived(sha)
     try:
-        data = toolpath.cached(archive.path(sha), plate or (m["plates"][0]["plate"] if m.get("plates") else 1), bool(full))
+        data = toolpath.cached(archive.path(sha), plate or (m["plates"][0]["plate"] if m.get("plates") else 1), detail)
     except (KeyError, OSError):
         raise logic.InventoryError("The print file has no paths for this plate")
     except (zipfile.BadZipFile, zlib.error, EOFError):      # ARC-9: damaged inside (the directory alone was fine)

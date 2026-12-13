@@ -7,7 +7,8 @@ The result starts with a uint32 (little-endian) giving the length of a JSON head
 - box, bed and origin in mm;
 - the feature names;
 - whether the paths were thinned out (big prints), and what was left out ("hidden": the classes of _HIDDEN, 1 sparse
-  infill, 2 solid infill, 3 inner walls; 0: the outside itself made coarser); "full": built with full=True.
+  infill, 2 solid infill, 3 inner walls; 0: the outside itself made coarser); "detail": the level it was built for (DETAIL); "full": at
+  the highest level ("Show everything" has nothing more to show).
 
 After the head, each segment is 16 bytes:
 - x0, y0, x1, y1 and z as uint16, in 1/100 mm from the origin;
@@ -16,11 +17,11 @@ After the head, each segment is 16 bytes:
 - filament and feature (index into the head's "features") as uint8.
 
 Nearly straight runs become one segment (TOL). A big print leaves out what is hidden inside, first the sparse infill, then
-the solid infill, then the inner walls, until it fits into MAX_SEG. On request ("Show everything") the full preview keeps
-them all, up to FULL_MAX (then it leaves out the same way, and says so).
+the solid infill, then the inner walls, until it fits into the level's limit (DETAIL: std MAX_SEG, ext EXT_SEG, max
+FULL_MAX; chosen per device in Options › Appearance, "Show everything" asks for max).
 
 The result is computed once per plate (one pass over the G-code). It is kept gzip-compressed beside the archived file
-(<sha>.p<plate>.v<VERSION>.bin, the full one <sha>.p<plate>.full.v<VERSION>.bin) and goes with it (counts toward the
+(<sha>.p<plate>.v<VERSION>.bin for std, <sha>.p<plate>.<ext|max>.v<VERSION>.bin) and goes with it (counts toward the
 archive limit, archive._room).
 """
 from __future__ import annotations
@@ -41,7 +42,9 @@ from typing import Optional
 log = logging.getLogger("archive")
 VERSION = 3                 # ARC-6: 3 = capped at MAX_SEG (older, oversized previews are made again once)
 MAX_SEG = 300_000           # segments a phone still turns smoothly
-FULL_MAX = 4_000_000        # "Show everything": 64 MB of segments, what a desktop browser still draws
+EXT_SEG = 600_000           # "Extended": what a computer or tablet still turns smoothly
+FULL_MAX = 4_000_000        # "Maximum" / "Show everything": 64 MB of segments, what a desktop browser still draws
+DETAIL = {"std": MAX_SEG, "ext": EXT_SEG, "max": FULL_MAX}
 # mm a point may lie off a straight line and still be left out, by the size of the G-code (MB): a big print is
 # seen from further away
 TOL = ((15, 0.05), (40, 0.1), (None, 0.2))
@@ -316,9 +319,10 @@ def _coarser(data: bytes, ends: list, k: int, merge: bool = True) -> tuple:
     return out, new_ends
 
 
-def build(f: Path, plate: int, full: bool = False) -> tuple:
+def build(f: Path, plate: int, detail: str = "std") -> tuple:
     """The preview of a plate of a print file (see above), not compressed, as head and segments (written one after
-    the other, see cached). full: up to FULL_MAX segments instead of MAX_SEG. KeyError: the plate has no G-code."""
+    the other, see cached). detail: the level (DETAIL), how many segments at most. KeyError: the plate has no G-code."""
+    detail = detail if detail in DETAIL else "std"
     from . import threemf
     name = f"Metadata/plate_{int(plate)}.gcode"
     with zipfile.ZipFile(f) as z:
@@ -332,7 +336,7 @@ def build(f: Path, plate: int, full: bool = False) -> tuple:
         p = _Paths(bed, origin, tol)
         with z.open(info) as raw:
             p.run(io.TextIOWrapper(raw, encoding="utf-8", errors="replace"))
-    data, layers, thinned, hidden = p.result(FULL_MAX if full else MAX_SEG)
+    data, layers, thinned, hidden = p.result(DETAIL[detail])
     p.parts = None      # the segments by class are not needed any more (a Pi has little memory)
     zs = p.zs[:len(layers)]
     while len(layers) > 1 and layers[-1] == layers[-2]:     # layers without a segment at the end (end G-code)
@@ -342,24 +346,26 @@ def build(f: Path, plate: int, full: bool = False) -> tuple:
     head = {"v": VERSION, "count": n, "colors": colors, "used": sorted(p.used), "layers": layers,
             "z": [round(v, 3) if v is not None else None for v in zs],
             "box": [round(v, 2) for v in p.box] if n else None, "bed": list(bed) if bed else None,
-            "origin": list(origin), "features": p.features, "thinned": thinned, "hidden": hidden, "full": full}
+            "origin": list(origin), "features": p.features, "thinned": thinned, "hidden": hidden, "detail": detail,
+            "full": detail == "max"}
     hb = json.dumps(head, separators=(",", ":")).encode()
     hb += b" " * (-len(hb) % 4)
-    log.info("3D preview of %s, plate %d%s: %d segments, %d layers%s", f.name, plate, " (full)" if full else "", n,
+    log.info("3D preview of %s, plate %d (%s): %d segments, %d layers%s", f.name, plate, detail, n,
              len(layers), ", inner parts left out" if thinned else "")
     return struct.pack("<I", len(hb)) + hb, data
 
 
-def cached_path(f: Path, plate: int, full: bool = False) -> Path:
+def cached_path(f: Path, plate: int, detail: str = "std") -> Path:
     """The file with the preview gzip-compressed beside the archived one, built now if missing (one at a time: on a
-    Pi a big print takes a while, the full one more memory)."""
-    c = f.with_name(f"{f.stem}.p{int(plate)}{'.full' if full else ''}.v{VERSION}.bin")
+    Pi a big print takes a while, the higher levels more memory). Every level has its own file, std the old name."""
+    detail = detail if detail in DETAIL else "std"
+    c = f.with_name(f"{f.stem}.p{int(plate)}{'' if detail == 'std' else '.' + detail}.v{VERSION}.bin")
     if c.exists():
         return c
     with _build:
         if c.exists():
             return c
-        head, data = build(f, plate, full)
+        head, data = build(f, plate, detail)
         tmp = c.with_suffix(".tmp")
         try:
             with gzip.open(tmp, "wb", 6) as out:      # written as it is compressed, no second copy in memory
@@ -372,6 +378,6 @@ def cached_path(f: Path, plate: int, full: bool = False) -> Path:
         return c
 
 
-def cached(f: Path, plate: int, full: bool = False) -> bytes:
+def cached(f: Path, plate: int, detail: str = "std") -> bytes:
     """The preview gzip-compressed (see cached_path)."""
-    return cached_path(f, plate, full).read_bytes()
+    return cached_path(f, plate, detail).read_bytes()

@@ -1533,6 +1533,7 @@ $("#spacewarn").onchange = async () => { await saveSettings({ space_warn: $("#sp
 $("#calmset").onchange = () => { setPref("calm", $("#calmset").checked ? "1" : "0"); applyCalm(); };
 $("#hlpulse").onchange = () => { setPref("hlPulse", $("#hlpulse").checked ? "1" : "0"); applyCalm(); };
 $("#hldim").onchange = () => { setPref("hlDim", $("#hldim").checked ? "1" : "0"); applyCalm(); };
+$("#v3ddetail").onchange = () => setPref("v3dDetail", $("#v3ddetail").value);
 $("#showreach").onchange = async () => { await saveSettings({ show_reach: $("#showreach").checked }); if (panel) render(); drawInsights(); };
 $("#showdisc").onchange = async () => { await saveSettings({ show_discontinued: $("#showdisc").checked }); drawCatalog(); };
 // minimum stock in the catalog: own minimum of the color, else the default for every color you have (or had)
@@ -6699,6 +6700,7 @@ function fillSettings() {
   $("#arcon").checked = st.archive !== false; set("#arcgb", String(st.archive_gb ?? 5)); $("#arcbak").checked = !!st.archive_backup; $("#arcbakrow").hidden = hostKind() !== "haapp"; document.querySelectorAll("[data-amsview]").forEach((b) => b.classList.toggle("on", b.dataset.amsview === (st.ams_view === "card" ? "card" : "printer"))); $("#fitwarn").checked = st.fit_warn !== false; $("#askempty").checked = st.ask_empty !== false; $("#showreach").checked = st.show_reach !== false;
   $("#calmset").checked = pref("calm", "0") === "1";
   $("#hlpulse").checked = pref("hlPulse", "1") !== "0" && !$("#hlpulse").disabled; $("#hldim").checked = pref("hlDim", "0") === "1";
+  $("#v3ddetail").value = pref("v3dDetail", "auto");
   drawStoreOpts();
   drawRegion($("#regionbox"), () => { render(); drawPrinter?.(); toast(L("Saved")); });
   document.querySelectorAll(".cursym").forEach((e) => (e.textContent = CUR()));
@@ -9778,6 +9780,13 @@ function downloadArchived(sha) {
 // 3D preview of a print (toolpath.py): every extruded path a thin box, drawn with WebGL2 (one instance per segment).
 // Dragging turns it, pinching or the wheel zooms, two fingers or the right mouse button move it, a double click
 // resets the view; the slider shows the print up to a layer. viewer3d(box) → { load(url), dispose() }.
+// how much of a big print the 3D view shows (Options › Appearance, per device): std, ext or max (toolpath.DETAIL);
+// "auto": phones std, computers and tablets ext
+const v3dDetail = () => {
+  const v = pref("v3dDetail", "auto");
+  if (["std", "ext", "max"].includes(v)) return v;
+  return matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600 ? "std" : "ext";
+};
 function viewer3d(box) {
   box.innerHTML = `<div class="v3d"><canvas tabindex="0" role="img" aria-label="${esc(L("3D view: drag to turn, scroll or pinch to zoom."))}"></canvas><p class="v3dmsg sub"></p></div>
     <div class="v3dbar" hidden><input type="range" min="1" step="1" aria-label="${esc(L("Layer"))}"><span class="sub"></span></div>
@@ -9939,7 +9948,7 @@ function viewer3d(box) {
     const slow = setTimeout(() => { if (my === token && !head) msg.insertAdjacentHTML("beforeend", `<small class="v3dslow">${esc(L("Big prints take a moment the first time."))}</small>`); }, 5000);
     try {
       const gz = typeof DecompressionStream === "function";
-      const res = await fetch(url + (url.includes("?") ? "&" : "?") + (full ? "full=1&" : "") + (gz ? "gz=1" : "gz=0"),
+      const res = await fetch(url + (url.includes("?") ? "&" : "?") + `detail=${full ? "max" : v3dDetail()}&` + (gz ? "gz=1" : "gz=0"),
         full && AbortSignal.timeout ? { signal: AbortSignal.timeout(300000) } : {});
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(tr(d.error || d.detail || "") || L("The 3D view could not be loaded.")); }
       const buf = gz ? await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer() : await res.arrayBuffer();
