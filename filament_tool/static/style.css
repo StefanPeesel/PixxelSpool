@@ -4460,6 +4460,25 @@ button.altchip:hover { border-color: var(--accent); }
 .tmfact { margin-top: 12px; justify-content: flex-end; }
 /* the picture (or 3D, or the ring) on the left, the figures on the right, the filaments below */
 .dlg.listdlg:has(> #tmf) { width: min(880px, calc(100vw - 48px)); }
+#tmf > p.sub { display: none; }     /* the two cards below say it better */
+#tmf .imgctl[hidden] { display: none; }
+.tmfdrop { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 4px 0 14px; padding: 26px 16px; text-align: center; cursor: pointer;
+  border: 2px dashed color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 16px; transition: border-color .15s, background .15s; }
+.tmfdrop .icon { width: 30px; height: 30px; color: var(--accent); }
+.tmfdrop b { font-size: 16px; }
+.tmfdrop .sub { font-size: 13px; }
+.tmfdrop:hover, .tmfdrop.dropping { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.tmfdrop.busy { opacity: .5; pointer-events: none; }
+.tmfkinds { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tmfkind { padding: 14px 16px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.tmfkind.best { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.tmfkind h4 { margin: 0; font-size: 15px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.tmfkind h4 code { font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.tmfkind .sub { margin: 4px 0 8px; font-size: 13px; }
+.tmfkind ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; font-size: 14px; }
+.tmfkind li { display: flex; gap: 8px; }
+.tmfkind li::before { content: "✓"; color: var(--good); font-weight: 700; }
+@media (max-width: 640px) { .tmfkinds { grid-template-columns: 1fr; } }
 .tmfhero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 20px; align-items: start; margin: 14px 0 4px; }
 .tmfhero.noshot { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
 .tmfhero > .tmfring { width: 160px; height: 160px; }

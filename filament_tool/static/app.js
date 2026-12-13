@@ -8340,7 +8340,8 @@ function tmfRing(segs, total, cost) {
 function drawTmf() {
   const out = $("#tmfout");
   $("#tmfremove").hidden = !tmf; drawPrintBtns();
-  if (!tmf) { out.innerHTML = out._tmfHtml = ""; return; }
+  $("#tmf .imgctl").hidden = !tmf && !tmfCtl;
+  if (!tmf) { if (out._tmfHtml !== "empty") { out.innerHTML = tmfEmpty(); out._tmfHtml = "empty"; bindTmfDrop(out.querySelector(".tmfdrop")); } return; }
   const used = tmf.filaments.filter((f) => f.used), n = tmfCopies;
   let total = 0, totalG = 0, costKnown = true, inStock = 0;
   const tLines = [...new Set(used.map((f) => { const m = tmfMatch(f); return (m.exact || m.near?.p)?.line; }).filter(Boolean))];
@@ -8506,10 +8507,34 @@ if (!(/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "M
 $("#tmfremove").onclick = () => { tmfShot.v3d?.dispose(); tmfShot = {}; tmf = null; tmfFile = null; tmfPick = {}; tmfCopies = 1; $("#tmfname").textContent = ""; drawTmf(); };
 let tmfCtl = null;
 $("#tmffile").onchange = () => { const f = $("#tmffile").files[0]; $("#tmffile").value = ""; if (f) tmfOpen(f); };
+// nothing loaded yet: a place to drop the file, and what PixxelSpool does with each kind of file
+function tmfEmpty() {
+  const li = (t) => `<li>${esc(t)}</li>`;
+  return `<label class="tmfdrop">${icon("download")}<b>${esc(L("Drop a 3MF file here"))}</b><span class="sub">${esc(L("or"))}</span>
+      <button type="button" class="primary small" data-tmfpick>${esc(L("Choose 3MF file"))}</button><input type="file" accept=".3mf" hidden></label>
+    <div class="tmfkinds">
+      <div class="tmfkind"><h4>${esc(L("Project file"))} <code>.3mf</code></h4><p class="sub">${esc(L("Saved in Bambu Studio, not sliced yet."))}</p>
+        <ul>${li(L("Filaments and colors of the file"))}${li(L("Amounts estimated from the model"))}${li(L("Compared with your storage, with replacement colors"))}${li(L("Material costs for any number of copies"))}</ul></div>
+      <div class="tmfkind best"><h4>${esc(L("Sliced file"))} <code>.gcode.3mf</code></h4><p class="sub">${esc(L("In Bambu Studio: File › Export › Export plate sliced file."))}</p>
+        <ul>${li(L("Exact amounts and print time"))}${li(L("Picture and 3D view of the plate"))}${li(L("Compared with your storage, with replacement colors"))}${li(L("Print right away or add it to the queue"))}</ul></div>
+    </div>`;
+}
+function bindTmfDrop(z) {
+  if (!z) return;
+  const inp = z.querySelector("input");
+  if (!(/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))) inp.accept = ".3mf,model/3mf"; else inp.removeAttribute("accept");
+  inp.onchange = () => { const f = inp.files[0]; inp.value = ""; if (f) tmfOpen(f); };
+  z.querySelector("[data-tmfpick]").onclick = (e) => { e.preventDefault(); inp.click(); };
+  const files = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  z.ondragover = (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; z.classList.add("dropping"); };
+  z.ondragleave = (e) => { if (!z.contains(e.relatedTarget)) z.classList.remove("dropping"); };
+  z.ondrop = (e) => { z.classList.remove("dropping"); const f = e.dataTransfer?.files?.[0]; if (!f) return; e.preventDefault(); tmfOpen(f); };
+}
 async function tmfOpen(f) {
   if (!/\.3mf$/i.test(f.name)) return toast(L("Please choose a .3mf file (from Bambu Studio or Orca Slicer)."));
   const old = tmfCtl; old?.cancel?.();
   const ctl = tmfCtl = {}, nameEl = $("#tmfname");
+  $("#tmf .imgctl").hidden = false; $("#tmfout .tmfdrop")?.classList.add("busy");
   // the previous result stays until the new one is there, and comes back after Cancel or an error
   ctl.prev = old ? old.prev : { tmf, name: nameEl.textContent };
   nameEl.innerHTML = `<span class="tmfprog"><span class="tmfptxt"></span><progress max="1" value="0"></progress><button class="small" type="button">${L("Cancel")}</button></span>`;
