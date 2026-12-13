@@ -6586,6 +6586,7 @@ function openListDlg(which) {
   if (which === "shopping") shopOpen = true; else if (which === "orders") ordOpen = true;   // always open in the window (not remembered)
   else if (which === "imgpick") { imgOpen = true; drawImgPick(); }
   else if (which === "arctool") loadArchive();
+  else if (which === "tmf") { $("#tmfout")._tmfHtml = ""; drawTmf(); }      // the empty view too (in the language now set)
   el.classList.add("open");
   const wrap = document.createElement("div"); wrap.className = "dlgwrap";
   wrap.innerHTML = `<div class="dlg detsheet listdlg" role="dialog" aria-modal="true"><button class="sheetx" aria-label="${esc(L("Close"))}">×</button></div>`;
