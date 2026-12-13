@@ -10485,7 +10485,7 @@ async function printAgain(sha, pre = {}) {
     // (HTML) for that printer; without it (or when it gives "") the reason stays a note as before. Start print stays off.
     const blocked = !p && plan.printers.length ? plan.printers.find((x) => x.id === st.printer) || fit : null;
     const adv = blocked && typeof advancedMissingCard === "function" ? advancedMissingCard(blocked, { sha, plan, dlg, okBtn }) || "" : "";
-    body.innerHTML = `<p class="sub rpline">${esc([String(plan.model || "").replace(/^Bambu Lab /, ""), arc?.prints ? Lp(arc.prints, "printed once", "printed {0} times") : "", arc?.last ? dateShort(arc.last) : ""].filter(Boolean).join(" · "))}</p>
+    body.innerHTML = `<p class="sub rpline">${esc([String(plan.model || "").replace(/^Bambu Lab /, ""), nozLabel(plan.nozzles), arc?.prints ? Lp(arc.prints, "printed once", "printed {0} times") : "", arc?.last ? dateShort(arc.last) : ""].filter(Boolean).join(" · "))}</p>
       ${detTiles(detTile(L("Usage"), plate ? gkg(plate.grams) : "–", { foot: plate?.minutes ? esc(fmtMin(plate.minutes)) : "" }),
         costTile(arc, plate?.filaments, rpSpool))}
       ${detList([
@@ -10569,6 +10569,8 @@ const qClock = (min) => {
 };
 // the nozzles the file was sliced for are on the printer (unknown on either side: allowed), as printqueue._noz_fits
 const qNoz = (fn, pn) => { const a = (fn || []).filter(Boolean), b = (pn || []).filter(Boolean); return !a.length || !b.length || a.every((x) => b.some((y) => Math.abs(x - y) < 0.01)); };
+// the nozzle(s) a file was sliced for, as "0.2 mm nozzle" (H2 files name both nozzles: each size once)
+const nozLabel = (ns) => { const d = [...new Set((ns || []).filter(Boolean))].sort((a, b) => a - b); return d.length ? L("{0} mm nozzle", d.map((x) => String(x).replace(".", DEC())).join(" / ")) : ""; };
 const qFits = (fm, pm) => { const n = (s) => String(s || "").toLowerCase().replace("bambu lab", "").trim(); return !n(fm) || !n(pm) || n(fm) === n(pm); };
 // the product a filament of a print file names (Bambu filament id and color), as "Print again" finds it
 function qFileProduct(fe) {
@@ -10631,7 +10633,7 @@ function drawQueue() {
       <span class="qgrip" aria-hidden="true"><svg viewBox="0 0 10 16"><circle cx="3" cy="3" r="1.4"/><circle cx="7" cy="3" r="1.4"/><circle cx="3" cy="8" r="1.4"/><circle cx="7" cy="8" r="1.4"/><circle cx="3" cy="13" r="1.4"/><circle cx="7" cy="13" r="1.4"/></svg></span>
       <span class="qthumb">${e.gone ? "" : `<img src="api/archive/${esc(e.sha)}/thumb?plate=${e.plate}" alt="" loading="lazy">`}</span>
       <span class="grow qmain"><span class="qname"><b>${esc(fileStem(e.name) || L("Print job"))}</b>${left(e) > 1 ? ` <span class="qcount">${left(e)}×</span>` : ""}</span>
-        <span class="sub qmeta">${[e.plates > 1 ? L("Plate {0}", e.plate) : "", e.grams ? gkg(e.grams) : "", e.minutes ? fmtMin(e.minutes) : "", e.done ? L("{0} printed", e.done) : ""].filter(Boolean).map(esc).join(" · ")}</span>
+        <span class="sub qmeta">${[e.plates > 1 ? L("Plate {0}", e.plate) : "", nozLabel(e.nozzles), e.grams ? gkg(e.grams) : "", e.minutes ? fmtMin(e.minutes) : "", e.done ? L("{0} printed", e.done) : ""].filter(Boolean).map(esc).join(" · ")}</span>
         <span class="qwhen">${when}</span>
         ${dots ? `<span class="qdots">${dots}</span>` : ""}
         ${warn.length ? `<span class="qwarn warnc">⚠︎ ${esc(warn.join(" · "))}${shop.length ? ` <button type="button" class="small" data-qa="shop">${L("Put on the shopping list")}</button>` : ""}</span>` : ""}
@@ -10789,7 +10791,7 @@ async function queueAdd(meta, o = {}) {
     const plate = plates.find((x) => x.plate === st.plate), printer = body.querySelector('[data-qn="printer"]')?.value ?? (o.printer || "");
     shot.querySelector("[data-shotimg]").src = `api/archive/${meta.sha}/thumb?plate=${st.plate}&big=1`;
     bind3d(shot, st, `api/archive/${meta.sha}/toolpath?plate=${st.plate}`);
-    body.innerHTML = `<p class="sub rpline">${esc([String(meta.model || "").replace(/^Bambu Lab /, ""), arc?.prints ? Lp(arc.prints, "printed once", "printed {0} times") : "", arc?.last ? dateShort(arc.last) : ""].filter(Boolean).join(" · "))}</p>
+    body.innerHTML = `<p class="sub rpline">${esc([String(meta.model || "").replace(/^Bambu Lab /, ""), nozLabel(meta.nozzles), arc?.prints ? Lp(arc.prints, "printed once", "printed {0} times") : "", arc?.last ? dateShort(arc.last) : ""].filter(Boolean).join(" · "))}</p>
       ${detTiles(detTile(L("Usage"), plate ? gkg(plate.grams) : "–", { foot: plate?.minutes ? esc(fmtMin(plate.minutes)) : "" }),
         costTile(arc, plate?.filaments))}
       ${detList([

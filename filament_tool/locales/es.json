@@ -3223,6 +3223,7 @@
  "{0} min ago": "hace {0} min",
  "{0} min left": "quedan {0} min",
  "{0} missing (I2C not enabled?)": "falta {0} (¿I2C no activado?)",
+ "{0} mm nozzle": "boquilla de {0} mm",
  "{0} month not used": "{0} mes sin usar",
  "{0} months ago": "hace {0} meses",
  "{0} months not used": "{0} meses sin usar",
