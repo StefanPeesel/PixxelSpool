@@ -476,7 +476,10 @@ class _Printer:
         for part, cmd in ((k, v) for k, v in msg.items() if isinstance(v, dict)):
             name, seq = cmd.get("command"), cmd.get("sequence_id", "0")
             shown = {k: v for k, v in cmd.items() if k not in ("password", "access_code")}
-            _event(f"MQTT {part}.{name}: {json.dumps(shown)[:300]}")
+            if name in ("extrusion_cali_get", "pushall", "get_version"):     # asked over and over: not into the log
+                log.debug("MQTT %s.%s", part, name)
+            else:
+                _event(f"MQTT {part}.{name}: {json.dumps(shown)[:300]}")
             if part == "pushing" and name == "pushall":
                 self._send(w, lvl, self.status())
             elif part == "info" and name == "get_version":

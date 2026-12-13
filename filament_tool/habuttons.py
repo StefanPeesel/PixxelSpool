@@ -45,7 +45,8 @@ def load() -> list:
         b = json.loads(CONF.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    return [x for x in b if isinstance(x, dict) and x.get("printer")] if isinstance(b, list) else []
+    return [x for x in b if isinstance(x, dict) and x.get("printer") and x.get("command") not in ("attribute_updated", "attribute_report", "checkin")] \
+        if isinstance(b, list) else []
 
 
 def _save(items: list) -> None:
@@ -101,6 +102,9 @@ def _press(ev: dict) -> Optional[dict]:
         cmd = d.get("command") or d.get("type") or d.get("event") or ""
         if t == "hue_event" and d.get("type") not in (None, "short_release", "initial_press"):
             return None
+        # ZHA also reports attribute changes of a button (attribute_updated, e.g. after it rejoined): that is no press
+        if cmd in ("attribute_updated", "attribute_report", "checkin"):
+            return None
         if dev and cmd != "":
             sub = d.get("subtype") or d.get("endpoint_id") or ""
             return {"kind": "event", "event_type": t, "device": str(dev), "command": str(cmd), "sub": str(sub),
@@ -147,6 +151,8 @@ def handle(ev: dict) -> None:
     with _lock:
         who = next((pid for pid, t in _learn.items() if t > now), None)
         if who:
+            log.info("Button event while teaching: %s %s", ev.get("event_type"),
+                     json.dumps({k: v for k, v in (ev.get("data") or {}).items() if k in ("command", "args", "params", "endpoint_id", "cluster_id", "type", "subtype", "event")})[:300])
             _learn.clear()
             if p["kind"] == "event":
                 p["name"] = _device_name(p["device"])
