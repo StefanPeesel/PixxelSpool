@@ -6802,6 +6802,30 @@ applyRail();
 $("#phoneopen") && ($("#phoneopen").onclick = () => phoneTip(true));
 $("#hamovebtn").onclick = haMove;
 $("#upopen") && ($("#upopen").onclick = () => welcome12(true));
+// Options › Entities in Home Assistant: what the integration (pixxelspool-hacs) creates; settings.HA_ENTITIES has the keys
+const HA_ENT = [
+  ["PixxelSpool", "", [["queue", "Print queue"], ["spools", "Spools"], ["free_slots", "Free storage slots"], ["shopping", "To buy"],
+    ["used_today", "Filament used today"], ["cost_today", "Filament cost today"]]],
+  ["Each printer", "", [["status", "Status"], ["progress", "Progress"], ["time_left", "Time left"], ["next_print", "Next print"],
+    ["current_spool", "Current spool"], ["ams_slots", "AMS slots"], ["external_spools", "External spool holders"],
+    ["ready", "Ready for the next print"], ["not_enough_filament", "Not enough filament"], ["start_next", "Start next print"], ["light", "Light"]]],
+  ["Control", "Only with advanced control on (Options › Printer).", [["pause_resume", "Pause and resume"], ["stop", "Stop"], ["home", "Home axes"],
+    ["bed", "Move the bed or print head"], ["speed", "Print speed"]]],
+  ["Events", "For automations: one event entity, with these events.", [["event_print_finished", "Print finished"], ["event_print_failed", "Print failed"],
+    ["event_queue_ready", "Next print waits"], ["event_not_enough_filament", "Not enough filament"], ["event_spool_low", "Spool almost empty"],
+    ["event_spool_empty", "Spool empty"], ["event_below_min", "Below the minimum stock"]]],
+];
+function drawHaEnt() {
+  const box = $("#haentbox"); if (!box) return;
+  const off = new Set(SET().ha_off || []);
+  box.innerHTML = HA_ENT.map(([title, note, items]) => `<section><h4>${esc(L(title))}</h4><div class="optcard">` + items.map(([k, label]) =>
+    `<div class="optrow"><span>${esc(L(label))}</span><label class="tgl"><input type="checkbox" role="switch" data-haent="${k}"${off.has(k) ? "" : " checked"} aria-label="${esc(L(label))}"><span class="tglui" aria-hidden="true"></span></label></div>`).join("")
+    + `</div>${note ? `<p class="sub">${esc(L(note))}</p>` : ""}</section>`).join("");
+}
+$("#haentbox").addEventListener("change", (e) => {
+  if (!e.target.dataset.haent) return;
+  saveSettings({ ha_off: [...document.querySelectorAll("#haentbox [data-haent]")].filter((x) => !x.checked).map((x) => x.dataset.haent) });
+});
 // Options › Home Assistant: the address to enter in the integration (this PixxelSpool, as seen in the home network)
 async function loadHaInt() {
   const li = $("#haintaddr"); if (!li) return;
@@ -6814,6 +6838,7 @@ function fillSettings() {
   loadVp();
   loadHab();
   loadHaInt();
+  drawHaEnt();
   const st = SET(), set = (id, v) => { const e = $(id); if (e && document.activeElement !== e) e.value = v; };
   if (!cabDraft && !$("#cabeditor").contains(document.activeElement)) drawCabEditor();
   document.querySelectorAll("[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === (st.camera || "off")));
@@ -9281,7 +9306,7 @@ const TOOL_ICONS = {
   bambutool: "printer", readertool: "nfc", hatool: "home", remotetool: "globe", pushtool: "bell",
   layouttool: "grid", warntool: "alert", viewtool: "contrast", todaytool: "eye", scantool: "scan", langtool: "globe", helptool: "info",
   backuptool: "save", offsitetool: "nas", authtool: "lock", updatetool: "download", logtool: "terminal", systool: "power", resettool: "trash",
-  abouttool: "info", legaltool: "scale", usedtool: "trash",
+  abouttool: "info", legaltool: "scale", usedtool: "trash", haenttool: "home",
 };
 $("#donatebtn")?.addEventListener("click", () => showDonate(false));
 document.querySelectorAll("#tools [data-ico]").forEach((el) => { if (el.classList.contains("ico")) el.innerHTML = icon(el.dataset.ico); });

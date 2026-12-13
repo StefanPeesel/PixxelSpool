@@ -17,6 +17,15 @@ from . import __version__, db
 PATH = db.DATA_DIR / "settings.json"
 
 
+# what the Home Assistant integration (pixxelspool-hacs) can offer; Options › Home Assistant switches each on or off
+HA_ENTITIES = ("queue", "spools", "free_slots", "shopping", "used_today", "cost_today",
+               "status", "progress", "time_left", "next_print", "current_spool", "ams_slots", "external_spools", "ready",
+               "not_enough_filament", "start_next", "light",
+               "pause_resume", "stop", "home", "bed", "speed",
+               "event_print_finished", "event_print_failed", "event_queue_ready", "event_not_enough_filament",
+               "event_spool_low", "event_spool_empty", "event_below_min")
+
+
 DEFAULTS = {
     "cabinets": db.DEFAULT_CABINETS,
     # #174/beta.18: reserves, each on its own: [{"key", "code", "name", "areas", "dry", "cab"}]; "cab" = key of the storage
@@ -54,6 +63,7 @@ DEFAULTS = {
     "lang": "",               # UI language: de | en | es ("" = not chosen yet: follow the browser, fall back to English)
     "ha_on": True,            # Home Assistant on/off, credentials are kept
     "climate": {},            # per cabinet: {"temp": entity_id, "hum": entity_id, "max_hum": 50}
+    "ha_off": [],             # entities the Home Assistant integration leaves out (keys of HA_ENTITIES)
     "plugs": {},              # a plug of Home Assistant per printer: {printer id: "switch.…"}
     "room": {},               # #175: room air sensors {"temp", "hum", "co2", "pm25", "air": entity_id, "co2_max": 1000, "pm25_max": 25}
     "camera": "off",          # camera in the printer card: off | eco (1 fps) | smooth (5 fps) | max (all frames)
@@ -686,6 +696,8 @@ def save(patch: dict) -> dict:
                                 # green range in the chart: up to ok_hum, yellow from there up to the warning limit
                                 "ok_hum": _clamp(v.get("ok_hum"), 5, mx - 1, max(5, mx - 10))}
             cur["climate"] = clean
+        if isinstance(patch.get("ha_off"), list):
+            cur["ha_off"] = sorted({x for x in patch["ha_off"] if x in HA_ENTITIES})
         if isinstance(patch.get("plugs"), dict):
             cur["plugs"] = {str(k)[:20]: v for k, v in patch["plugs"].items()
                             if re.fullmatch(r"p\d{1,3}", str(k)) and isinstance(v, str) and re.fullmatch(r"switch\.[\w.]{1,120}", v)}

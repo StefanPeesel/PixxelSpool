@@ -2921,6 +2921,7 @@ def ha_state():
     q = _queue_view()
     with db.session() as conn:
         shop = insights.all_insights(conn)["shopping"]
+        gone = [r for r in logic.used_up(conn, 10) if (r.get("emptied_at") or r.get("updated_at") or "") >= time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))]
     nm = lambda p: " ".join(x for x in (p.get("line"), (p.get("name_de") if lang == "de" else p.get("name_en")) or p.get("color_name")) if x)
     buy = [{"name": nm(p), "hex": p.get("hex"), "why": "below_min"} for p in shop.get("below_min") or []] \
         + [{"name": nm(p), "hex": p.get("hex"), "why": "low"} for p in shop.get("low") or []]
@@ -2947,6 +2948,8 @@ def ha_state():
                          "next": {"id": nxt["id"], "name": nxt["name"], "plate": nxt.get("plate"), "grams": nxt.get("grams"),
                                   "minutes": nxt.get("minutes")} if nxt else None})
     return {"version": __version__, "advanced": bool(st.get("lan_control")), "currency": st.get("currency") or "EUR",
+            "off": st.get("ha_off") or [],
+            "emptied": [{"id": r["id"], "name": nm(r), "hex": r.get("hex")} for r in gone],     # spools used up in the last day
             "stock": {"spools": stats.get("spools"), "slots": stats.get("cabinet_slots"), "used": stats.get("cabinet_used"),
                       "free": max(0, (stats.get("cabinet_slots") or 0) - (stats.get("cabinet_used") or 0)),
                       "overflow": stats.get("overflow"), "in_ams": stats.get("in_ams"), "unscanned": stats.get("unscanned")},
