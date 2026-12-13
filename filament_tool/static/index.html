@@ -362,28 +362,22 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
           <p class="sub crnote hahint">Create the token in Home Assistant under Profile › Security › “Long-lived access tokens”. It is only stored locally in PixxelSpool.</p>
           <div class="optfoot"><button class="primary" id="saveHaCfg">Test connection and save</button></div>
           </div>
+          <div class="optrow nowiz" id="haPollRow"><span>Poll sensors every</span><span class="inline"><span><input id="setPoll" type="number" min="10" max="600" inputmode="numeric"> seconds</span><button class="small" id="haSync">Sync now</button></span></div>
         </div>
       </div>
       <div id="haclim">
         <p class="sub" id="haNoSens" hidden></p>
         <div class="optgroups" id="climatecfg"></div>
         <div class="optgroups nowiz" id="haMore">
-          <section id="plugsec">
-            <h4>Printer plugs</h4>
-            <div class="optcard" id="plugcfg"></div>
-            <p class="sub">Switch a printer's plug from its printer card, next to the light. Only switches of Home Assistant are listed, plugs first.</p>
-          </section>
           <section>
             <h4>Room air</h4>
             <div class="optcard" id="roomcfg"></div>
             <p class="sub">For the room the printers stand in. Above the limit, PixxelSpool reminds you to air the room.</p>
           </section>
-          <section>
-            <h4>Polling</h4>
-            <div class="optcard">
-              <div class="optrow"><span>Poll sensors every</span><span><input id="setPoll" type="number" min="10" max="600" inputmode="numeric"> seconds</span></div>
-              <div class="optfoot"><button id="haSync">Sync now</button></div>
-            </div>
+          <section id="plugsec">
+            <h4>Printer plugs</h4>
+            <div class="optcard" id="plugcfg"></div>
+            <p class="sub">You switch it in the printer card, next to the light.</p>
           </section>
         </div>
       </div>

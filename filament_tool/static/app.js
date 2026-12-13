@@ -8631,6 +8631,7 @@ $("#haclim").addEventListener("change", (e) => {
   climLimits();
   saveSettings({ ha_poll_seconds: $("#setPoll").value || 30, climate: readClimateCfg(), room: readRoomCfg() }).then(() => setTimeout(refresh, 1500));
 });
+$("#setPoll").addEventListener("change", () => saveSettings({ ha_poll_seconds: $("#setPoll").value || 30 }));
 $("#haSync").onclick = async () => {
   const b = $("#haSync"); b.disabled = true; b.textContent = L("Syncing …");
   try {
@@ -8687,7 +8688,7 @@ function drawClimateCfg() {
   // sensors that were renamed or removed in Home Assistant: nothing comes from them any more
   const used = [...Object.values(cfg).flatMap((v) => [v?.temp, v?.hum]), ...ROOM_KINDS.map(([k]) => (SET().room || {})[k])].filter(Boolean);
   const gone = list.length ? used.filter((e) => !list.some((x) => x.entity === e)).length : 0;
-  no.hidden = !!list.length && !gone; $("#haMore").hidden = !list.length; no.classList.toggle("msg", !!gone);
+  no.hidden = !!list.length && !gone; $("#haMore").hidden = $("#haPollRow").hidden = !list.length; no.classList.toggle("msg", !!gone);
   no.textContent = gone ? L("{0} of your sensors no longer exist in Home Assistant under their old name. Please pick them again.", gone)
     : list.length || haSensors === null ? "" : L("No sensors found. Is Home Assistant connected?");
   if (!list.length) { box.innerHTML = ""; return; }
@@ -8701,7 +8702,7 @@ function drawClimateCfg() {
 const haPick = (attr, label, kind, cur) => `<label class="optrow hapick"><span>${esc(label)}</span><select ${attr}><option value="">${L("none")}</option>` + (haSensors || []).filter((x) => x.kind === kind).map((x) =>
   `<option value="${esc(x.entity)}" ${x.entity === cur ? "selected" : ""}>${esc(x.name)} (${esc(x.state)} ${esc(x.unit)})</option>`).join("") +
   (cur && !(haSensors || []).some((x) => x.kind === kind && x.entity === cur) ? `<option value="${esc(cur)}" selected>${esc(L("not found"))}: ${esc(cur)}</option>` : "") + `</select></label>`;
-const haLimit = (attr, label, v, min, max, unit, of, step = 1) => `<label class="optrow" data-for="${of}"><span>${esc(label)}</span><span><input ${attr} type="number" min="${min}" max="${max}" step="${step}" inputmode="numeric" value="${v}"> ${unit}</span></label>`;
+const haLimit = (attr, label, v, min, max, unit, of, step = 1) => `<label class="optrow sublim" data-for="${of}"><span>${esc(label)}</span><span><input ${attr} type="number" min="${min}" max="${max}" step="${step}" inputmode="numeric" value="${v}"> ${unit}</span></label>`;
 function climLimits() {
   document.querySelectorAll("#haclim [data-for]").forEach((r) => {
     const s = r.closest(".optcard").querySelector(`[data-k="${r.dataset.for}"], [data-r="${r.dataset.for}"]`); r.hidden = !s?.value; });
