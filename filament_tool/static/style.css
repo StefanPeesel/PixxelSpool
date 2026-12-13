@@ -4514,7 +4514,7 @@ button.altchip:hover { border-color: var(--accent); }
 .vpdl dt { color: var(--muted); }
 .vpdl dd { margin: 0; font-variant-numeric: tabular-nums; user-select: all; }
 .vplog { font-size: 12px; white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 6px 0 0; }
-#vpopt .badge, #habopt .badge, #haint .badge { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--line); vertical-align: 2px; }
+#vpopt .badge, #habopt .badge, #haouttool .badge { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--line); vertical-align: 2px; }
 .qcard.qdropfile { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .vpcer { display: block; margin: 8px 0 4px; padding: 16px; border: 2px dashed var(--line); border-radius: 14px; text-align: center; cursor: pointer; color: var(--muted); }
 .vpcer:hover, .vpcer.over { border-color: var(--accent); color: var(--accent); }
@@ -4526,12 +4526,11 @@ button.altchip:hover { border-color: var(--accent); }
 
 
 
-.haint { margin-top: 14px; }
-.haint .optcard > p.sub:first-child { margin-top: 0; }
-.haintsteps { margin: 8px 0 4px; padding-left: 20px; }
+.haint { padding: 10px 16px; }
+.haintsteps { margin: 0; padding-left: 20px; }
 .haintsteps li { margin: 4px 0; }
 .haint code { font-size: 12px; background: var(--empty); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
-.haideas { margin-top: 8px; }
+.haideas { margin-top: 10px; }
 .haideas summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .haideas ul { padding-left: 20px; margin: 6px 0; }
 .haideas li { margin: 5px 0; }
@@ -4541,3 +4540,12 @@ button.altchip:hover { border-color: var(--accent); }
 .habrow .habact { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .hablearn { color: var(--accent); animation: hablearn 1.2s ease-in-out infinite; }
 @keyframes hablearn { 50% { opacity: .45; } }
+
+/* Options › PixxelSpool → Home Assistant: the entities to create, in a dialog */
+.dlg.askdlg.haentwide { width: min(620px, 100%); }
+.haentdlg { text-align: left; display: grid; gap: 12px; margin: 4px 0 6px; }
+.haentdlg h4 { margin: 0 0 4px; font-size: 13px; color: var(--muted); text-transform: none; }
+.haentdlg .sub { margin: 0 0 6px; font-size: 12px; }
+.haentgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 2px 14px; }
+.haentgrid label { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 14px; cursor: pointer; }
+.haentgrid input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--accent); }

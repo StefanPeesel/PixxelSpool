@@ -6816,16 +6816,21 @@ const HA_ENT = [
     ["event_spool_empty", "Spool empty"], ["event_below_min", "Below the minimum stock"]]],
 ];
 function drawHaEnt() {
-  const box = $("#haentbox"); if (!box) return;
-  const off = new Set(SET().ha_off || []);
-  box.innerHTML = HA_ENT.map(([title, note, items]) => `<section><h4>${esc(L(title))}</h4><div class="optcard">` + items.map(([k, label]) =>
-    `<div class="optrow"><span>${esc(L(label))}</span><label class="tgl"><input type="checkbox" role="switch" data-haent="${k}"${off.has(k) ? "" : " checked"} aria-label="${esc(L(label))}"><span class="tglui" aria-hidden="true"></span></label></div>`).join("")
-    + `</div>${note ? `<p class="sub">${esc(L(note))}</p>` : ""}</section>`).join("");
+  const sum = $("#haentsum"); if (!sum) return;
+  const off = new Set(SET().ha_off || []), all = HA_ENT.flatMap(([, , items]) => items);
+  sum.textContent = L("{0} of {1} on", all.filter(([k]) => !off.has(k)).length, all.length);
 }
-$("#haentbox").addEventListener("change", (e) => {
-  if (!e.target.dataset.haent) return;
-  saveSettings({ ha_off: [...document.querySelectorAll("#haentbox [data-haent]")].filter((x) => !x.checked).map((x) => x.dataset.haent) });
-});
+// the choice opens in a dialog: one compact list per group, saved with OK
+$("#haentbtn").onclick = () => {
+  const off = new Set(SET().ha_off || []);
+  const body = `<div class="haentdlg">` + HA_ENT.map(([title, note, items]) => `<section><h4>${esc(L(title))}</h4>${note ? `<p class="sub">${esc(L(note))}</p>` : ""}<div class="haentgrid">`
+    + items.map(([k, label]) => `<label><input type="checkbox" data-haent="${k}"${off.has(k) ? "" : " checked"}> ${esc(L(label))}</label>`).join("") + `</div></section>`).join("") + `</div>`;
+  ask(body, { block: true, cls: "haentwide", title: L("Entities in Home Assistant"), ok: L("Save"),
+    before: async () => {
+      const ha_off = [...document.querySelectorAll(".haentdlg [data-haent]")].filter((x) => !x.checked).map((x) => x.dataset.haent);
+      await saveSettings({ ha_off }); drawHaEnt(); return true;
+    } });
+};
 // Options › Home Assistant: the address to enter in the integration (this PixxelSpool, as seen in the home network)
 async function loadHaInt() {
   const li = $("#haintaddr"); if (!li) return;
@@ -9309,7 +9314,7 @@ const TOOL_ICONS = {
   bambutool: "printer", readertool: "nfc", hatool: "home", remotetool: "globe", pushtool: "bell",
   layouttool: "grid", warntool: "alert", viewtool: "contrast", todaytool: "eye", scantool: "scan", langtool: "globe", helptool: "info",
   backuptool: "save", offsitetool: "nas", authtool: "lock", updatetool: "download", logtool: "terminal", systool: "power", resettool: "trash",
-  abouttool: "info", legaltool: "scale", usedtool: "trash", haenttool: "home",
+  abouttool: "info", legaltool: "scale", usedtool: "trash", haouttool: "home",
 };
 $("#donatebtn")?.addEventListener("click", () => showDonate(false));
 document.querySelectorAll("#tools [data-ico]").forEach((el) => { if (el.classList.contains("ico")) el.innerHTML = icon(el.dataset.ico); });

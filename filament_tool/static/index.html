@@ -351,8 +351,8 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
       </div>
     </div>
     <div class="tool" id="hatool">
-      <h3>Home Assistant</h3>
-      <p class="sub nowiz">Home Assistant supplies temperature and humidity for your storage.</p>
+      <h3>Home Assistant → PixxelSpool</h3>
+      <p class="sub nowiz">Home Assistant supplies temperature and humidity for your storage, the room air and the printers' plugs.</p>
       <div class="optcard hacard">
         <div class="optrow nowiz"><span>Use Home Assistant<small class="ohint" id="haInfo"></small></span><label class="tgl"><input type="checkbox" role="switch" id="haon" aria-label="Use Home Assistant"><span class="tglui" aria-hidden="true"></span></label></div>
         <div id="haFields">
@@ -364,28 +364,6 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
           </div>
         </div>
       </div>
-      <section class="nowiz haint" id="haint">
-        <h4>PixxelSpool in Home Assistant <span class="badge">test</span></h4>
-        <div class="optcard">
-          <p class="sub">The other direction: the PixxelSpool integration shows your printers and the print queue in Home Assistant, with a button “Start next print” for each printer. Use them in your own automations.</p>
-          <ol class="haintsteps">
-            <li>In HACS: ⋮ › Custom repositories › add <code translate="no">https://github.com/pixxelhoff/pixxelspool-hacs</code> as “Integration”, install PixxelSpool and restart Home Assistant.</li>
-            <li>Settings › Devices &amp; services › Add integration › PixxelSpool.</li>
-            <li id="haintaddr">Enter the address of this PixxelSpool, and the app password if you set one.</li>
-          </ol>
-          <details class="haideas">
-            <summary>Ideas for automations</summary>
-            <ul>
-              <li><b>Button at the printer:</b> a wireless button presses “Start next print”. Pressing it says the build plate is empty, so the next print of the queue starts.</li>
-              <li><b>Plate empty?</b> When a printer has finished and “Next print” shows something, send a message: clear the plate.</li>
-              <li><b>Plug off after printing:</b> when the status turns to “Finished”, wait 15 minutes, then switch the printer's plug off.</li>
-              <li><b>Print finished:</b> a message with the name of the print and what comes next.</li>
-            </ul>
-            <p class="sub">Example: a button starts the next print on the A1. Choose your button's event and the printer's button entity.</p>
-            <pre class="cmd" translate="no" id="haintyaml"></pre>
-          </details>
-        </div>
-      </section>
       <div id="haclim">
         <p class="sub" id="haNoSens" hidden></p>
         <div class="optgroups" id="climatecfg"></div>
@@ -410,10 +388,30 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
         </div>
       </div>
     </div>
-    <div class="tool" id="haenttool">
-      <h3>Entities in Home Assistant</h3>
-      <p class="sub">What the PixxelSpool integration creates in Home Assistant. Switch something off and it disappears there within a few seconds.</p>
-      <div id="haentbox"></div>
+    <div class="tool" id="haouttool">
+      <h3>PixxelSpool → Home Assistant <span class="badge">test</span></h3>
+      <p class="sub">The PixxelSpool integration brings printers, storage and the print queue into Home Assistant as entities, for your dashboards and automations.</p>
+      <div class="optcard haint" id="haint">
+        <ol class="haintsteps">
+          <li>In HACS: ⋮ › Custom repositories › add <code translate="no">https://github.com/pixxelhoff/pixxelspool-hacs</code> as “Integration”, install PixxelSpool and restart Home Assistant.</li>
+          <li>Settings › Devices &amp; services › Add integration › PixxelSpool.</li>
+          <li id="haintaddr">Enter the address of this PixxelSpool, and the app password if you set one.</li>
+        </ol>
+      </div>
+      <div class="optcard">
+        <div class="optrow"><span>Entities<small class="ohint" id="haentsum"></small></span><button class="small" id="haentbtn">Choose</button></div>
+      </div>
+      <details class="haideas">
+        <summary>Ideas for automations</summary>
+        <ul>
+          <li><b>Button at the printer:</b> a wireless button presses “Start next print”. Pressing it says the build plate is empty, so the next print of the queue starts.</li>
+          <li><b>Plate empty?</b> When a printer has finished and “Next print” shows something, send a message: clear the plate.</li>
+          <li><b>Plug off after printing:</b> when the status turns to “Finished”, wait 15 minutes, then switch the printer's plug off.</li>
+          <li><b>Print finished:</b> a message with the name of the print and what comes next.</li>
+        </ul>
+        <p class="sub">Example: a button starts the next print on the A1. Choose your button's event and the printer's button entity.</p>
+        <pre class="cmd" translate="no" id="haintyaml"></pre>
+      </details>
     </div>
     </div>
     <div class="optcat" data-cat="app" data-ico="sliders">
