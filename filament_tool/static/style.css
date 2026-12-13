@@ -4599,3 +4599,4 @@ button.altchip:hover { border-color: var(--accent); }
   .advguide .advcols { display: grid; grid-template-columns: 1fr 1.25fr; gap: 28px; align-items: start; }
   .advguide .advcolsteps > .advmodel:first-child { margin-top: 18px; }
 }
+.reprint .rphint .rpalt { flex-basis: 100%; }
