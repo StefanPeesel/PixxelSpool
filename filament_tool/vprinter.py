@@ -667,8 +667,9 @@ class _Passive:
                 while True:
                     try:
                         chunk = await asyncio.wait_for(r.read(256 * 1024), 120)
-                    except ssl.SSLError:
-                        break           # a client that closes without close_notify
+                    except (ssl.SSLError, ConnectionResetError):
+                        break           # a client that closes without close_notify, or with a reset (seen on Linux);
+                                        # a cut-off file fails the 3MF check of the archive
                     if not chunk:
                         break
                     size += len(chunk)
