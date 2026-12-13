@@ -10570,7 +10570,10 @@ const qClock = (min) => {
 // the nozzles the file was sliced for are on the printer (unknown on either side: allowed), as printqueue._noz_fits
 const qNoz = (fn, pn) => { const a = (fn || []).filter(Boolean), b = (pn || []).filter(Boolean); return !a.length || !b.length || a.every((x) => b.some((y) => Math.abs(x - y) < 0.01)); };
 // the nozzle(s) a file was sliced for, as "0.2 mm nozzle" (H2 files name both nozzles: each size once)
-const nozLabel = (ns) => { const d = [...new Set((ns || []).filter(Boolean))].sort((a, b) => a - b); return d.length ? L("{0} mm nozzle", d.map((x) => String(x).replace(".", DEC())).join(" / ")) : ""; };
+const nozLabel = (ns) => {
+  const d = [...new Set((ns || []).filter(Boolean))].sort((a, b) => a - b), sizes = d.map((x) => String(x).replace(".", DEC())).join(" / ");
+  return d.length ? L("{0} mm nozzle", sizes) : "";
+};
 const qFits = (fm, pm) => { const n = (s) => String(s || "").toLowerCase().replace("bambu lab", "").trim(); return !n(fm) || !n(pm) || n(fm) === n(pm); };
 // the product a filament of a print file names (Bambu filament id and color), as "Print again" finds it
 function qFileProduct(fe) {
