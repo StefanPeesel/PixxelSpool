@@ -10421,6 +10421,7 @@ function drawQueue() {
       </span></li>`;
   };
   setHtml(box, `<div class="qhead"><h3>${L("Print queue")}</h3>${es.length ? `<span class="sub">${esc([Lp(es.reduce((s, e) => s + left(e), 0), "{0} print", "{0} prints"), mins ? fmtMin(mins) : ""].filter(Boolean).join(" · "))}</span>` : ""}
+      <button type="button" class="small icon qrefresh" data-qrefresh title="${esc(L("Refresh"))}" aria-label="${esc(L("Refresh"))}">${RELOAD_SVG}</button>
       <label class="btn small filebtn">${L("Add print file")}<input type="file" id="qfile" accept=".3mf" multiple hidden></label></div>
     ${es.length ? `${prs}<ol class="qlist">${es.map(row).join("")}</ol>` : `<p class="sub">${L("Drag sliced print files (.gcode.3mf) here, or add prints from the archive and the history. They are printed from the top; when a printer is free, PixxelSpool tells you what comes next. Nothing starts by itself.")}</p>`}`);
   box.querySelectorAll(".qthumb img").forEach((i) => (i.onerror = () => i.remove()));
@@ -10437,6 +10438,8 @@ function drawQueue() {
     if (li && e.target.dataset.qa === "printer") qSave(api(`api/queue/${li.dataset.q}`, { method: "PATCH", body: { printer: e.target.value || null } }));
   };
   box.onclick = async (e) => {
+    const rb = e.target.closest("[data-qrefresh]");
+    if (rb) { rb.classList.add("spin"); await Promise.all([loadQueue(), new Promise((r) => setTimeout(r, 400))]); return; }
     const b = e.target.closest("[data-qa]"), li = e.target.closest("[data-q]");
     if (!b || !li || b.tagName === "SELECT") return;
     const id = +li.dataset.q, en = queueData.entries.find((x) => x.id === id); if (!en) return;
