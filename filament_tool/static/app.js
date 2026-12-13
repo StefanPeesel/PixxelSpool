@@ -1609,7 +1609,9 @@ function drawHab() {
     const pid = row.dataset.habfor, b = d.buttons.find((x) => x.printer === pid), learning = d.learning.includes(pid);
     const what = learning ? `<b class="hablearn">${esc(L("Press the button now …"))}</b>`
       : b ? esc(b.name ? `${b.name} · ${b.label}` : b.label)
-      : esc(L("A wireless button that Home Assistant knows (Zigbee, Hue, Matter …) starts the next print of the queue on its printer. Pressing it says: the build plate is empty."));
+      : esc(L("A wireless button from Home Assistant starts the next print of the queue on this printer."));
+    // the print starts without anyone looking at the plate: an orange line, the liability in its ⓘ
+    const warn = `<small class="ohint habwarn">${esc(L("Only press it when the build plate is empty."))}<button type="button" class="ihelp" data-ihelp="${esc(L("PixxelSpool cannot see the build plate: the print starts right away. If something is still on it, the nozzle can run into it and damage the printer, the plate or the print. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}" aria-label="${esc(L("More"))}">ⓘ</button></small>`;
     const err = b && !d.connected && d.error ? `<small class="ohint warn">${esc(L("No connection to Home Assistant: {0}", d.error))}</small>` : "";
     // starting a print needs the advanced control (and the printer in LAN-only mode with developer mode): say so, keep it usable
     const locked = SET().lan_control === true && (printerData?.printers || []).find((x) => x.id === pid)?.locked;
@@ -1618,7 +1620,7 @@ function drawHab() {
     const act = learning ? `<button class="small" data-habstop>${esc(L("Cancel"))}</button>`
       : `<button class="small" data-hablearn="${esc(pid)}">${esc(b ? L("Teach another") : L("Teach a button"))}</button>`
         + (b ? `<button class="small ghost" data-habdel="${esc(pid)}">${esc(L("Remove"))}</button>` : "");
-    const html = `<span><span class="habtitle">${esc(L("Button at the printer"))} <span class="badge">${esc(L("test"))}</span></span><small class="ohint">${what}</small>${adv}${err}</span><div class="habact">${act}</div>`;
+    const html = `<span><span class="habtitle">${esc(L("Button at the printer"))} <span class="badge">${esc(L("test"))}</span></span><small class="ohint">${what}</small>${warn}${adv}${err}</span><div class="habact">${act}</div>`;
     if (row._h !== html) { row._h = html; row.innerHTML = html; }
   });
   clearTimeout(habPoll);
