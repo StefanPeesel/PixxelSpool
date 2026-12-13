@@ -4537,7 +4537,7 @@ button.altchip:hover { border-color: var(--accent); }
 
 .printer .pplug.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .habline[hidden] { display: none; }
-.habline { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 10px; align-items: flex-start; }
+.habline { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
 .habline > :first-child { color: var(--ink); }
 .habline .habtitle { white-space: nowrap; }
 .habline .habwarn, .habline .habadv { color: var(--warn); }

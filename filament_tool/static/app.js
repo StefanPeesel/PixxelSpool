@@ -11511,8 +11511,8 @@ function drawBambuCfg() {
   $("#bbList").innerHTML = ps.map((p) => `<li data-pid="${esc(p.id)}"><details class="ordrow"${bbOpen.has(p.id) ? " open" : ""}><summary><span class="bbpic">${printerPic(p)}</span><span><b>${esc(p.name)}</b>${p.model && p.model !== p.name ? ` <span class="sub">${esc(p.model)}</span>` : ""}
       <small class="ohint">${esc(bbStatus(p))} · ${esc(p.ip)}</small></span>${CHEV}</summary>
       <div class="ordbody"><label class="ordline tgl"><span>${L("Use this printer")}</span><input type="checkbox" role="switch" data-bbon ${p.on ? "checked" : ""}><span class="tglui" aria-hidden="true"></span></label>
-      <div class="ordline habline nowiz" data-habfor="${esc(p.id)}" hidden></div>
-      <div class="actions"><button class="small" data-bbedit>${L("Edit")}</button><button class="small" data-bbpic>${L("Change picture")}</button>${p.image ? `<button class="small" data-bbstd>${L("Standard picture")}</button>` : ""}<button class="small danger" data-bbdel>${L("Remove")}</button></div></div></details></li>`).join("");
+      <div class="actions"><button class="small" data-bbedit>${L("Edit")}</button><button class="small" data-bbpic>${L("Change picture")}</button>${p.image ? `<button class="small" data-bbstd>${L("Standard picture")}</button>` : ""}<button class="small danger" data-bbdel>${L("Remove")}</button></div>
+      <div class="ordline habline nowiz" data-habfor="${esc(p.id)}" hidden></div></div></details></li>`).join("");
   $("#bbList").hidden = !ps.length;
   drawHab();
   $("#bbList").querySelectorAll("li").forEach((li) => {
