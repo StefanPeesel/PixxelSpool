@@ -49,7 +49,10 @@ OLD_NAMES = {"PixxelSpool"} | set(NAMES.values())     # the defaults so far: the
 _NOT_MIRRORED = {"ipcam", "net", "xcam", "hms", "print_error", "job_id", "task_id", "subtask_id", "project_id", "profile_id",
                  "job_attr", "gcode_start_time", "mc_print_line_number", "s_obj", "stg", "percent", "remain_time", "layer_num",
                  "total_layer_num", "subtask_name", "gcode_file", "mc_percent", "mc_remaining_time", "prepare_per",
-                 "upload", "sequence_id", "command", "msg", "plate_idx", "mess_production_state", "online", "sdcard_state"}
+                 "upload", "sequence_id", "command", "msg", "plate_idx", "mess_production_state", "online", "sdcard_state",
+                 "job", "file", "mapping", "plate_id", "plate_cnt", "lan_task_id", "batch_id", "canvas_id", "design_id",
+                 "model_id", "fail_reason", "mc_print_error_code", "err", "err2", "mc_err", "ap_err", "queue", "queue_est",
+                 "queue_sts", "queue_total", "stg_cd", "mc_action", "mc_stage", "2D", "3D"}
 
 _state = {"running": False, "clients": 0, "last": None, "error": "", "events": [], "refused": None}
 _loop: Optional[asyncio.AbstractEventLoop] = None
@@ -373,6 +376,32 @@ async def _listen(handler, port: int, ctx=None):
 
 # ------------------------------------------------------------------ the printer
 
+def nozzle_mapping(cmd: dict, seq) -> dict:
+    """The answer to the slicer's "which nozzle prints which filament": only for its send dialog (the queue maps the
+    filaments itself when the print starts). Version 1 asks per group of filaments ({id, ext: 1 right / 2 left}),
+    version 0 per filament ({id: filament + 1, direction: 1 left / 2 right, nozzle_d, nozzle_v}) with the nozzles there
+    ({pos: 0 right, 1 left, 16+ the rack, nozzle_d, nozzle_v}). The answer: a list, the position of the nozzle for each."""
+    out = {"command": "get_auto_nozzle_mapping", "sequence_id": seq, "result": "success", "reason": "", "errno": 0, "type": "auto"}
+    if cmd.get("version") == 1 or "group_info" in cmd:
+        groups = [g for g in cmd.get("group_info") or [] if isinstance(g, dict) and isinstance(g.get("id"), int)]
+        mapping = [0] * (max((g["id"] for g in groups), default=-1) + 1)
+        for g in groups:
+            mapping[g["id"]] = 1 if g.get("ext") == 2 else 0
+        return {**out, "version": 1, "mapping": mapping}
+    fils = [f for f in cmd.get("fila_info") or [] if isinstance(f, dict) and isinstance(f.get("id"), int) and f["id"] > 0]
+    nozzles = [n for n in cmd.get("nozzle_info") or [] if isinstance(n, dict) and isinstance(n.get("pos"), int)]
+    same = lambda n, f: (str(n.get("nozzle_d")) == str(f.get("nozzle_d"))
+                         and (not f.get("nozzle_v") or n.get("nozzle_v") == f.get("nozzle_v")))
+    mapping = [0] * max((f["id"] for f in fils), default=0)
+    for f in fils:
+        if f.get("direction") == 1:
+            pos = 1
+        else:       # right: its own nozzle when it fits, else a fitting one from the rack
+            pos = next((n["pos"] for n in sorted(nozzles, key=lambda n: n["pos"]) if n["pos"] != 1 and same(n, f)), 0)
+        mapping[f["id"] - 1] = pos
+    return {**out, "version": 0, "mapping": mapping}
+
+
 class _Printer:
     def __init__(self, c: dict, ip: str, ctx: ssl.SSLContext, devs: list):
         self.c, self.ip, self.ctx, self.devs = c, ip, ctx, devs
@@ -579,7 +608,7 @@ class _Printer:
                 log.debug("MQTT %s.%s", part, name)
                 _state["asks"] = _state.get("asks", 0) + 1
             else:
-                _event(f"MQTT {part}.{name}: {json.dumps(shown)[:300]}")
+                _event(f"MQTT {part}.{name}: {json.dumps(shown)[:1500 if name == 'get_auto_nozzle_mapping' else 300]}")
             sn = self.conn_sn.get(w, "")
             if not sn:
                 m = re.fullmatch(r"device/([^/]+)/request", topic)
@@ -592,6 +621,8 @@ class _Printer:
             elif part == "print" and name == "extrusion_cali_get":      # no calibrations: an empty list
                 self._send(w, lvl, {"print": {"command": name, "sequence_id": seq, "nozzle_diameter": cmd.get("nozzle_diameter"),
                                               "filaments": [], "result": "success", "reason": ""}})
+            elif part == "print" and name == "get_auto_nozzle_mapping":     # printers with a hotend rack (H2C)
+                self._send(w, lvl, {"print": nozzle_mapping(cmd, seq)})
             elif part == "print" and name == "project_file":
                 m = re.search(r"plate_(\d+)\.gcode", str(cmd.get("param") or ""))
                 url = str(cmd.get("url") or "")
