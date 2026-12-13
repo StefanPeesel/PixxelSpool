@@ -24,6 +24,8 @@ LOCALES = ROOT / "locales"
 
 # Texts that are not literals in the code (values from the database or the printer)
 EXTRA = [
+    "Button at {0}: {1}",
+    "Started with the button on {1}: {0}",
     "The option “Reset password” is still on in Home Assistant. Please switch it off under Settings › Apps › PixxelSpool › Configuration.",
     "PixxelSpool can't start",
     "Another service already uses port {0}. Stop that service or give it another port, then start PixxelSpool again.",

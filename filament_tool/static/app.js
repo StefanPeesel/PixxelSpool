@@ -1582,6 +1582,44 @@ $("#vpinfo").addEventListener("change", (e) => { if (e.target.closest("#vpcer"))
 $("#vpinfo").addEventListener("dragover", (e) => { const z = e.target.closest("#vpcer"); if (z) { e.preventDefault(); z.classList.add("over"); } });
 $("#vpinfo").addEventListener("dragleave", (e) => e.target.closest("#vpcer")?.classList.remove("over"));
 $("#vpinfo").addEventListener("drop", (e) => { const z = e.target.closest("#vpcer"); if (!z) return; e.preventDefault(); z.classList.remove("over"); vpCombine(e.dataTransfer.files[0]); });
+// ------------------------------------------------------------ button at the printer (habuttons.py)
+let habData = null, habPrinters = [], habPoll = null;
+async function loadHab() {
+  try { [habData, habPrinters] = await Promise.all([api("api/habuttons"), api("api/queue").then((q) => q.printers)]); } catch { return; }
+  drawHab();
+}
+function drawHab() {
+  const box = $("#habinfo"); if (!box || !habData) return;
+  const d = habData;
+  const rows = habPrinters.map((p) => {
+    const b = d.buttons.find((x) => x.printer === p.id), learning = d.learning.includes(p.id);
+    const what = learning ? `<b class="hablearn">${esc(L("Press the button now …"))}</b>`
+      : b ? esc(b.name ? `${b.name} · ${b.label}` : b.label) : `<span class="muted">${esc(L("No button"))}</span>`;
+    const act = learning ? `<button class="small" data-habstop>${esc(L("Cancel"))}</button>`
+      : `<button class="small" data-hablearn="${esc(p.id)}">${esc(b ? L("Teach another") : L("Teach a button"))}</button>`
+        + (b ? `<button class="small ghost" data-habdel="${esc(p.id)}">${esc(L("Remove"))}</button>` : "");
+    return `<div class="optrow habrow"><span>${esc(p.name)}<small class="ohint">${what}</small></span><div class="habact">${act}</div></div>`;
+  }).join("");
+  const err = d.buttons.length && !d.connected && d.error ? `<p class="warn">${esc(L("No connection to Home Assistant: {0}", d.error))}</p>` : "";
+  box.innerHTML = (rows || `<p class="muted">${esc(L("No printer connected"))}</p>`) + err;
+  clearTimeout(habPoll);
+  if (d.learning.length) habPoll = setTimeout(async () => {
+    const had = d.learning[0];
+    try { habData = await api("api/habuttons"); } catch { return; }
+    if (!habData.learning.length && habData.buttons.some((x) => x.printer === had)) toast(L("Button taught"));
+    else if (!habData.learning.length) toast(L("No button pressed"));
+    drawHab();
+  }, 1500);
+}
+$("#habinfo").onclick = async (ev) => {
+  const t = ev.target.closest("button"); if (!t) return;
+  try {
+    if (t.dataset.hablearn) habData = await api("api/habuttons/learn", { method: "POST", body: { printer: t.dataset.hablearn } });
+    else if ("habstop" in t.dataset) habData = await api("api/habuttons/stop", { method: "POST", body: {} });
+    else if (t.dataset.habdel) habData = await api("api/habuttons/" + encodeURIComponent(t.dataset.habdel), { method: "DELETE" });
+    drawHab();
+  } catch (e) { toast(e.message); }
+};
 async function saveVp(body) {
   try { vpData = await api("api/vprinter", { method: "PUT", body }); drawVp(); }
   catch (e) { toast(e.message); }
@@ -6766,6 +6804,7 @@ $("#hamovebtn").onclick = haMove;
 $("#upopen") && ($("#upopen").onclick = () => welcome12(true));
 function fillSettings() {
   loadVp();
+  loadHab();
   const st = SET(), set = (id, v) => { const e = $(id); if (e && document.activeElement !== e) e.value = v; };
   if (!cabDraft && !$("#cabeditor").contains(document.activeElement)) drawCabEditor();
   document.querySelectorAll("[data-cam]").forEach((b) => b.classList.toggle("on", b.dataset.cam === (st.camera || "off")));
