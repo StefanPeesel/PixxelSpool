@@ -4541,7 +4541,8 @@ button.altchip:hover { border-color: var(--accent); }
 .habline > :first-child { color: var(--ink); }
 .habline .habtitle { white-space: nowrap; }
 .habline .habwarn, .habline .habadv { color: var(--warn); }
-.habline .habwarn .ihelp { color: inherit; vertical-align: -4px; }
+.habline .habwarn .ihelp { color: inherit; vertical-align: -5px; }
+.habline .habwarn .nowrap { white-space: nowrap; }
 .habline .habadv a { color: var(--accent); white-space: nowrap; }
 .habline .ohint { display: block; margin-top: 2px; }
 .habline .habact { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
