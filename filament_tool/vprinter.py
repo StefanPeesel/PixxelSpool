@@ -4,7 +4,7 @@ sent to it ("Send" or "Print") is not printed: it goes into the print archive an
 What a printer in LAN mode offers, and so this does too:
 - an announcement in the home network (UDP broadcast to port 2021), so the slicer lists it;
 - MQTT over TLS on port 8883 (user "bblp", the access code as password): the slicer asks for the state and the
-  versions and sends its commands; the state of a real printer of the same model is mirrored (AMS, nozzle), always idle;
+  versions and sends its commands; the state of a real printer of the same model is mirrored (AMS, nozzles, equipment; never its job), always idle;
 - FTP with implicit TLS on port 990: the slicer uploads the sliced file (.gcode.3mf).
 The slicer only trusts printer certificates of the CAs in its own certificate file: the CA made here has to be added
 to it once (its file "printer.cer"). Everything received is logged, to see what a slicer version expects.
@@ -44,6 +44,12 @@ MODELS = {"N2S": ("A1", "039"), "N1": ("A1 mini", "030"), "C11": ("P1P", "01S"),
 # the name in the slicer's device list, in the language of PixxelSpool (one typed in the options wins)
 NAMES = {"de": "PS: Warteschlange", "en": "PS: Queue", "es": "PS: Cola", "fr": "PS: File d'attente", "nl": "PS: Wachtrij"}
 OLD_NAMES = {"PixxelSpool"} | set(NAMES.values())     # the defaults so far: they follow the language
+
+# fields of the real printer that are not mirrored: its job, camera, network and errors
+_NOT_MIRRORED = {"ipcam", "net", "xcam", "hms", "print_error", "job_id", "task_id", "subtask_id", "project_id", "profile_id",
+                 "job_attr", "gcode_start_time", "mc_print_line_number", "s_obj", "stg", "percent", "remain_time", "layer_num",
+                 "total_layer_num", "subtask_name", "gcode_file", "mc_percent", "mc_remaining_time", "prepare_per",
+                 "upload", "sequence_id", "command", "msg", "plate_idx", "mess_production_state", "online", "sdcard_state"}
 
 _state = {"running": False, "clients": 0, "last": None, "error": "", "events": [], "refused": None}
 _loop: Optional[asyncio.AbstractEventLoop] = None
@@ -406,15 +412,17 @@ class _Printer:
             if main.bambu.model_name((main.bambu.get(pid) or {}).get("serial") or "") == model:
                 base = (t.snapshot().get("print") or {}) if t else {}
                 break
-        # only what the slicer needs to map filaments and check the nozzle; never the real printer's job state, or the
-        # virtual printer looks busy while the real one prints
-        p = {k: base[k] for k in ("ams", "vt_tray", "vir_slot", "nozzle_diameter", "nozzle_type", "fun", "home_flag") if k in base}
-        if isinstance(base.get("device"), dict):
-            dev = {k: v for k, v in base["device"].items() if k in ("nozzle", "extruder", "type", "fila_switch")}
-            if isinstance(dev.get("extruder"), dict):       # its slots and nozzles, cold (the slicer needs every field
-                dev["extruder"] = {k: v for k, v in dev["extruder"].items() if k in ("info", "state")}   # of an extruder, or it knows none)
-                dev["extruder"]["info"] = [{**e, **{k: 0 for k in ("htar", "spd") if k in e}, **({"temp": 25} if "temp" in e else {})}
-                                           if isinstance(e, dict) else e for e in dev["extruder"].get("info") or []]
+        # everything the real printer reports (newer models describe their AMS, nozzles and extruders in many fields),
+        # but never its job, camera or network, and always idle and cold (below)
+        p = {k: v for k, v in base.items() if k not in _NOT_MIRRORED}
+        if isinstance(p.get("device"), dict):
+            dev = {k: v for k, v in p["device"].items() if k not in ("cam", "ctc")}
+            if isinstance(dev.get("extruder"), dict) and isinstance(dev["extruder"].get("info"), list):
+                dev["extruder"] = {**dev["extruder"], "info": [
+                    {**e, **{k: 0 for k in ("htar", "spd") if k in e}, **({"temp": 25} if "temp" in e else {})}
+                    if isinstance(e, dict) else e for e in dev["extruder"]["info"]]}
+            if isinstance(dev.get("bed"), dict) and isinstance(dev["bed"].get("info"), dict):
+                dev["bed"] = {**dev["bed"], "info": {**dev["bed"]["info"], "temp": 25}}
             p["device"] = dev
         if isinstance(p.get("ams"), dict):                  # the AMS at rest (not loading or drying)
             p["ams"] = {**p["ams"], "tray_now": "255", "tray_tar": "255", "tray_pre": "255"}
