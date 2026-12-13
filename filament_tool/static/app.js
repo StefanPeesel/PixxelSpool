@@ -1548,14 +1548,37 @@ function drawVp() {
     <dl class="vpdl"><dt>${L("IP address")}</dt><dd translate="no">${esc(d.ip)}</dd><dt>${L("Serial number")}</dt><dd translate="no">${esc(d.serial)}</dd>
     <dt>${L("Access code")}</dt><dd translate="no">${esc(d.code)}</dd></dl>${last}
     <details class="tmfinfo"><summary>${L("Set up Bambu Studio")} ⓘ</summary><ol>
-      <li>${L("Download the certificate and add its text to the end of the file printer.cer in Bambu Studio's cert folder. On a Mac it is inside the app (Show Package Contents → Contents/Resources/cert), on Windows in the program folder under resources/cert. An update of Bambu Studio replaces the file: add it again then.")}</li>
-      <li>${L("Restart Bambu Studio. The printer appears in the device list on its own; if not, add it with the IP address.")}</li>
-      <li>${L("Connect with the access code shown above.")}</li>
+      <li>${L("Quit Bambu Studio and open its folder cert. On a Mac: right-click Bambu Studio in Programs → Show Package Contents → Contents → Resources → cert. On Windows: the program folder → resources → cert.")}</li>
+      <li>${L("Drag the file printer.cer from there onto the field below. You get it back with the certificate of PixxelSpool added (the file stays on this device).")}
+        <label class="vpcer" id="vpcer"><input type="file" accept=".cer,.pem,.crt" hidden>${L("Drop printer.cer here or choose it")}</label></li>
+      <li>${L("Drag the new printer.cer into the folder cert and replace the old one. Bambu Lab's own certificates stay in it.")}</li>
+      <li>${L("Start Bambu Studio and add the printer with the IP address and the access code shown above.")}</li>
       <li>${L("Send or print to it: the file lands in the print queue.")}</li></ol>
-      <p><a class="linkbtn" href="api/vprinter/ca.pem" download>${L("Download certificate")}</a></p></details>
+      <p class="sub">${L("An update of Bambu Studio puts the old file back: then do steps 1 to 3 again. PixxelSpool tells you when that is needed.")}</p>
+      <p><a class="linkbtn" href="api/vprinter/ca.pem" download>${L("Only the certificate (to add it yourself)")}</a></p></details>
     ${d.events?.length ? `<details class="tmfinfo"><summary>${L("What happened")}</summary><pre class="vplog" translate="no">${esc(d.events.join("\n"))}</pre></details>` : ""}`;
   if (d.refused && !d.clients) box.querySelector("details")?.setAttribute("open", "");      // the steps to add the certificate
 }
+// printer.cer of the slicer + our CA, put together in the browser (the slicer's file is not sent anywhere)
+async function vpCombine(f) {
+  try {
+    if (!f || f.size > 1048576) throw new Error(L("This is not Bambu Studio's printer.cer."));
+    const own = (await f.text()).replace(/\r\n/g, "\n");
+    if (!/-----BEGIN CERTIFICATE-----/.test(own)) throw new Error(L("This is not Bambu Studio's printer.cer."));
+    const ca = (await (await fetch("api/vprinter/ca.pem")).text()).trim();
+    const blocks = own.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) || [];
+    const norm = (b) => b.replace(/\s+/g, "");
+    if (blocks.some((b) => norm(b) === norm(ca))) return toast(L("The certificate is already in this file."), null, 6000);
+    const out = own.replace(/\s*$/, "\n") + ca + "\n";
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([out], { type: "application/x-x509-ca-cert" }));
+    a.download = "printer.cer"; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(L("Downloaded: printer.cer – now replace the old file with it"), null, 8000);
+  } catch (e) { toast(e.message, null, 6000); }
+}
+$("#vpinfo").addEventListener("change", (e) => { if (e.target.closest("#vpcer")) { vpCombine(e.target.files[0]); e.target.value = ""; } });
+$("#vpinfo").addEventListener("dragover", (e) => { const z = e.target.closest("#vpcer"); if (z) { e.preventDefault(); z.classList.add("over"); } });
+$("#vpinfo").addEventListener("dragleave", (e) => e.target.closest("#vpcer")?.classList.remove("over"));
+$("#vpinfo").addEventListener("drop", (e) => { const z = e.target.closest("#vpcer"); if (!z) return; e.preventDefault(); z.classList.remove("over"); vpCombine(e.dataTransfer.files[0]); });
 async function saveVp(body) {
   try { vpData = await api("/api/vprinter", { method: "PUT", body }); drawVp(); }
   catch (e) { toast(e.message); }
