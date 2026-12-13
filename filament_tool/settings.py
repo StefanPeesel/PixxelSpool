@@ -36,6 +36,7 @@ DEFAULTS = {
     "slot_letters": None,
     "app_version": "",        # the version that ran on this data last
     "tips_seen": [],          # one-time notes already shown (on any device), e.g. "reserves"
+    "nopw_hint": {"n": 0, "at": 0},     # the bell note "no app password": how often shown (twice at most) and when last
     "low_remain_pct": 5,
     "tight_pct": 15,          # print check: "tight" when less than the need plus this many percent is left
     "ams_hum_max": 0,         # AMS humidity limit in % (0 = by the loaded material)
@@ -682,6 +683,9 @@ def save(patch: dict) -> dict:
                 cur["currency"] = c
         if "containers" in patch:
             cur["containers"] = clean_containers(patch["containers"])
+        if isinstance(patch.get("nopw_hint"), dict):
+            h = patch["nopw_hint"]
+            cur["nopw_hint"] = {"n": _clamp(h.get("n", 0), 0, 9, 0), "at": max(0, int(h.get("at") or 0))}
         if isinstance(patch.get("tips_seen"), list):
             cur["tips_seen"] = [str(x)[:30] for x in patch["tips_seen"] if isinstance(x, str)][:50]
         if isinstance(patch.get("today"), dict):

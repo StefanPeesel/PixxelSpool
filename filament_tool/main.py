@@ -329,25 +329,50 @@ def password_needed() -> bool:
     return not (host.KIND == "haapp" and not _DIRECT)
 
 
-NOPW_KEYS = ("nopassword", "nopassword-adv")
+NOPW_KEYS = ("nopassword", "nopassword-adv", "nopassword-2", "nopassword-adv-2")
+NOPW_AGAIN_DAYS = 7
 
 
-def password_hint() -> None:
-    """A note in the bell while no app password is set (once; deleting it keeps it away until the password is turned
-    off again). With advanced control on it says that anyone in the network can control the printers."""
-    if auth.enabled() or not password_needed() or not settings.load().get("setup_done"):
-        return
-    if settings.load().get("lan_control"):
-        notices.add("system", "nopassword-adv", "Advanced control is on without an app password: anyone in your network can control your printers. Set a password in Options › System.",
-                    level="warn", link="opt:authtool", push_too=False)
+def password_hint() -> bool:
+    """A note in the bell while no app password is set. Removed from the bell it comes back once a week later, then
+    no more (until a password was set and removed again). With advanced control on it says that anyone in the network
+    can control the printers. True if a note was added."""
+    st = settings.load()
+    if auth.enabled() or not password_needed() or not st.get("setup_done"):
+        return False
+    with db.session() as conn:
+        if conn.execute(f"SELECT 1 FROM notices WHERE hidden = 0 AND key IN ({','.join('?' * len(NOPW_KEYS))})", NOPW_KEYS).fetchone():
+            return False        # still in the bell
+    h, now = st.get("nopw_hint") or {}, int(time.time())
+    n = int(h.get("n") or 0)
+    if n >= 2 or (n == 1 and now - int(h.get("at") or 0) < NOPW_AGAIN_DAYS * 86400):
+        return False
+    adv, sfx = st.get("lan_control"), "-2" if n else ""
+    if adv:
+        new = notices.add("system", "nopassword-adv" + sfx, "Advanced control is on without an app password: anyone in your network can control your printers. Set a password in Options › System.",
+                          level="warn", link="opt:authtool", push_too=False)
     else:
-        notices.add("system", "nopassword", "No app password set: anyone in your network can open PixxelSpool. Set one in Options › System if others use your network.",
-                    level="info", link="opt:authtool", push_too=False)
+        new = notices.add("system", "nopassword" + sfx, "No app password set: anyone in your network can open PixxelSpool. Set one in Options › System if others use your network.",
+                          level="info", link="opt:authtool", push_too=False)
+    settings.save({"nopw_hint": {"n": n + 1, "at": now}})     # also when the key was there already (shown before)
+    return new
+
+
+def _password_hint_watch() -> None:
+    """Looks now and then whether the note is due again (a week after it was removed from the bell)."""
+    while True:
+        time.sleep(6 * 3600)
+        try:
+            if password_hint():
+                broadcast({"type": "notices", **notices.unread()})
+        except Exception as e:  # never stop the loop
+            logging.getLogger("auth").warning("Password note: %s", e)
 
 
 def _password_hint_gone() -> None:
     with db.session() as conn:
         conn.execute(f"DELETE FROM notices WHERE key IN ({','.join('?' * len(NOPW_KEYS))})", NOPW_KEYS)
+    settings.save({"nopw_hint": {"n": 0, "at": 0}})     # a password removed later: the note may come again
     broadcast({"type": "notices", **notices.unread()})
 
 
@@ -832,6 +857,7 @@ async def startup() -> None:
                              lambda: broadcast({"type": "notices", **notices.unread()}))
     _watch.start()
     password_hint()
+    threading.Thread(target=_password_hint_watch, daemon=True, name="password-note").start()
     wireless_reader.start_watch()
     _batch_load()
     _audit_load()
