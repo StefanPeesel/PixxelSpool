@@ -239,6 +239,9 @@ def _run(c: dict, ready: threading.Event) -> None:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(str(crt), str(key))
+        # no TLS 1.3 session tickets: the slicer never reads them on the upload connection, so it closes that with a
+        # reset, and Linux then drops the end of the file that was not read yet
+        ctx.num_tickets = 0
         srv = _Printer(c, ip, ctx)
         servers.append(loop.run_until_complete(_listen(srv.mqtt_tls, MQTT_PORT)))     # TLS by hand: see mqtt_tls
         servers.append(loop.run_until_complete(_listen(srv.ftp, FTP_PORT, ctx)))

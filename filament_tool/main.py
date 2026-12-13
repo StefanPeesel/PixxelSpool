@@ -5,6 +5,7 @@ User-facing texts are English; the browser translates them with filament_tool/lo
 from __future__ import annotations
 
 import asyncio
+import io
 import ipaddress
 import json
 import logging
@@ -15,6 +16,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+import zipfile
 from pathlib import Path
 from typing import Optional
 
@@ -1878,9 +1880,14 @@ def _vp_file(path: str, name: str, plate) -> None:
             os.unlink(path)
         except OSError:
             pass
+    try:
+        zipfile.ZipFile(io.BytesIO(raw)).testzip()
+    except Exception:
+        vprinter._event(f"{name}: the file arrived incomplete ({len(raw) // 1024} KB), not queued")
+        return
     sha = archive.keep(raw, name)
     if not sha:
-        vprinter._event(f"{name}: not a sliced file or no room in the archive, not queued")
+        vprinter._event(f"{name}: not sliced, the print archive is off or has no room, not queued")
         return
     m = archive.meta(sha) or {}
     plates = [p["plate"] for p in m.get("plates") or []]
