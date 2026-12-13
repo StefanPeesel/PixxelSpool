@@ -4590,3 +4590,6 @@ button.altchip:hover { border-color: var(--accent); }
 .qstep input { grid-column: 2; }
 .qstep .qsbtn[hidden] { display: grid; visibility: hidden; }
 .qsunit { text-align: center; margin: 2px 0 8px; }
+/* the costs of advanced control outside the setup assistant (guide, question when switching on) */
+.dlg .advcost li { background: var(--wiz-chip, var(--card2, rgba(127,127,127,.12))); text-align: left; }
+.lanask .advh { text-align: left; }

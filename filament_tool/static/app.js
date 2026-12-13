@@ -1506,7 +1506,8 @@ $("#lanctl").onchange = async () => {
     return needPassword(L("With advanced control PixxelSpool can heat, move and stop your printers. So it is only available with an app password: otherwise anyone in your network could do that too.")
       + (hostKind() === "haapp" ? " " + L("In the Home Assistant app you can instead switch off direct access in the app's configuration: then only Home Assistant's sidebar opens PixxelSpool.") : ""));
   }
-  if (on && !await askConfirm(`${esc(L("This only works when your printer runs in LAN-only mode with developer mode. In this mode you can no longer control the printer with the Bambu Handy app or through the cloud. Bambu Studio and PixxelSpool keep working in your network. For that, add the printer in Bambu Studio with its IP address and access code (the printer shows both)."))}</p>
+  if (on && !await askConfirm(`${esc(L("Advanced control needs LAN-only mode and developer mode on the printer."))}</p>
+    ${advCostsHtml()}
     <p>${advPathLines()}</p>
     <p class="liab">${esc(L("PixxelSpool then sends commands straight to your printer: temperatures, fans, axes, loading and unloading. Bambu does not officially support this. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}`,
     { html: true, cls: "lanask", title: L("Turn on advanced control?"), ok: L("Turn on") })) { $("#lanctl").checked = false; return; }
@@ -11823,16 +11824,18 @@ function advPrinter(x) {
 const advGains = () => [L("Print files from the print archive again"), L("Pause, resume or cancel a print and change its speed"),
   L("Set temperatures and fans, move the axes and extrude"), L("AMS: load and unload, read a slot again, tell the printer which spool is in it, start and stop drying")];
 const advCosts = () => [
-  [L("LAN-only mode"), L("The Bambu Handy app no longer works with this printer, prints can't be started from outside your home network and Bambu Lab's print history is not available.")],
+  [L("LAN-only mode"), L("The Bambu Handy app no longer works with this printer, prints can't be started from outside your home network and Bambu Lab's print history is not available. In Bambu Studio you add the printer again with its IP address and access code.")],
   [L("Developer mode"), L("The printer no longer connects to Bambu Cloud. Bambu Lab's authorization check is off: every program in your home network that knows the printer's access code can control it.")],
   [L("At your own risk"), L("The printer shows a risk notice you have to accept. Bambu Lab means this mode for advanced users who take care of the printer's security themselves.")]];
+// the same list wherever advanced control is explained: setup assistant, the guide and the question when switching it on
+const advCostsHtml = () => `<h4 class="advh">${esc(L("What it costs"))}</h4>
+    <ul class="wizpoints advcost">${advCosts().map(([b, t]) => `<li><b>${esc(b)}</b><span>${esc(t)}</span></li>`).join("")}</ul>`;
 const advWiki = () => `<p class="sub advsrc">${esc(L("Source:"))} <a href="${ADV_WIKI}" target="_blank" rel="noopener">Bambu Lab Wiki</a></p>`;
 function advWizBody() {
   const on = SET().lan_control === true, ok = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   return `<h4 class="advh">${esc(L("What PixxelSpool can do with it"))}</h4>
     <ul class="wizpoints advgain">${advGains().map((t) => `<li>${ok}<span>${esc(t)}</span></li>`).join("")}</ul>
-    <h4 class="advh">${esc(L("What it costs"))}</h4>
-    <ul class="wizpoints">${advCosts().map(([b, t]) => `<li><b>${esc(b)}</b><span>${esc(t)}</span></li>`).join("")}</ul>
+    ${advCostsHtml()}
     ${advWiki()}
     ${on ? `<p class="advon">${ok}${esc(L("Advanced control is on."))}</p>` : ""}
     <div class="actions advact"><button type="button" data-advguide>${esc(L("Show me how"))}</button></div>`;
@@ -11874,7 +11877,7 @@ async function showAdvancedGuide(printer) {
   };
   const pick = `<label class="optrow advmodel"><span>${esc(p ? p.name : L("Printer model"))}</span><select data-advm aria-label="${esc(L("Printer model"))}">
     ${st.g ? "" : `<option value="">${esc(L("Choose"))}</option>`}${ADV_MODELS.map(([k, t]) => `<option value="${k}"${k === st.g ? " selected" : ""}>${esc(t || L("Other model"))}</option>`).join("")}</select></label>`;
-  const pr = ask(`<div class="advguide"><p class="sub">${esc(L("Advanced control needs LAN-only mode and developer mode on the printer."))}</p>${pick}<div data-advsteps>${steps()}</div>${advWiki()}</div>`,
+  const pr = ask(`<div class="advguide"><p class="sub">${esc(L("Advanced control needs LAN-only mode and developer mode on the printer."))}</p>${advCostsHtml()}${pick}<div data-advsteps>${steps()}</div>${advWiki()}</div>`,
     { block: true, title: L("Turn on advanced control"), cls: "advguidedlg", ok: L("Close"), noCancel: true });
   const dlg = [...document.querySelectorAll(".advguidedlg")].pop();
   dlg.querySelector("[data-advm]").onchange = (e) => { st.g = e.target.value; dlg.querySelector("[data-advsteps]").innerHTML = steps(); };
