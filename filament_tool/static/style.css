@@ -4485,7 +4485,7 @@ button.altchip:hover { border-color: var(--accent); }
 .qgrip svg { width: 10px; height: 16px; fill: currentColor; }
 .qthumb { width: 56px; height: 56px; flex: none; border-radius: 8px; background: color-mix(in srgb, var(--ink) 5%, transparent); overflow: hidden; }
 .qthumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.qmain { min-width: 0; display: grid; gap: 2px; }
+.qmain { min-width: 0; display: grid; gap: 2px; flex: 1 1 auto; }
 .qname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qcount { font-weight: 700; color: var(--accent); }
 .qwhen { font-size: 14px; }
@@ -4495,8 +4495,8 @@ button.altchip:hover { border-color: var(--accent); }
 .qdot.none::after { background: var(--bad); }
 .qwarn { font-size: 13px; }
 .qwarn button { margin-left: 6px; }
-.qside { display: flex; align-items: center; gap: 8px; flex: none; }
-.qside select { max-width: 210px; }
+.qside { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; margin-left: auto; }
+.qside select { width: 190px; max-width: 210px; }
 .qbtns { display: inline-flex; gap: 2px; }
 .qbtns button { min-width: 30px; padding: 2px 6px; }
 @media (max-width: 700px) {
