@@ -10617,7 +10617,7 @@ function drawQueue() {
       ${vpData?.on ? `<button type="button" class="small icon qrefresh" data-qrefresh title="${esc(L("Refresh"))}" aria-label="${esc(L("Refresh"))}">${RELOAD_SVG}</button>` : ""}
       <label class="btn small filebtn">${L("Add print file")}<input type="file" id="qfile" accept=".3mf" multiple hidden></label></div>
     ${adv ? "" : `<p class="sub qadv">${esc(L("Prints start from the queue only with the advanced control."))} <a href="#" data-advguide>${esc(L("How to turn it on"))}</a> · <a href="#" data-qhide>${esc(L("Hide"))}</a></p>`}
-    ${es.length ? `${prs}<ol class="qlist">${es.map(row).join("")}</ol>` : `<p class="sub">${L("Drag sliced print files (.gcode.3mf) here, or add prints from the archive and the history. They are printed from the top; when a printer is free, PixxelSpool tells you what comes next. Nothing starts by itself.")}</p>`}`);
+    ${es.length ? `${prs}<ol class="qlist">${es.map(row).join("")}</ol>` : `<p class="sub qempty">${L("Drag sliced print files (.gcode.3mf) here, or add prints from the archive and the history.")}<br>${L("They are printed from the top. When a printer is free, PixxelSpool lets you know and you confirm the start.")}</p>`}`);
   box.querySelectorAll(".qthumb img").forEach((i) => (i.onerror = () => i.remove()));
 }
 // one handler for the whole card (it is drawn anew often)
@@ -10751,7 +10751,7 @@ async function queueAdd(meta, o = {}) {
   let vals = null;
   // as the print file card of the history: the picture (or 3D) big on the left, the info and the copies on the right
   const pr = ask(`<div class="reprint">${shot3d(name, "")}<div class="rpinfo"><div data-qabody></div>${qtyStep(Math.max(1, Math.min(99, o.copies || 1)))}
-      <p class="sub dnote qanote">${L("Nothing starts by itself: when a printer is free, PixxelSpool tells you what comes next.")}</p></div></div>`,
+      <p class="sub dnote qanote">${L("When a printer is free, PixxelSpool lets you know and you confirm the start.")}</p></div></div>`,
     { block: true, title: name, ok: L("Add to queue"), cls: "reprintdlg qadddlg",
       before: () => { const d = [...document.querySelectorAll(".qadddlg")].pop();
         vals = { plate: st.plate, printer: d.querySelector('[data-qn="printer"]')?.value || null, copies: qtyOf(d) }; return true; } });
