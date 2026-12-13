@@ -25,6 +25,7 @@ LOCALES = ROOT / "locales"
 # Texts that are not literals in the code (values from the database or the printer)
 EXTRA = [
     # Options › Entities in Home Assistant (HA_ENT in app.js)
+    "Filament today",
     "Free storage slots",
     "To buy",
     "Filament cost today",

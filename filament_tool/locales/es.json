@@ -742,6 +742,7 @@
  "Filament running low": "Queda poco filamento",
  "Filament running low: {0} ({1})": "El filamento se está acabando: {0} ({1})",
  "Filament running low: {0} ({1}) – spare is at {2}": "El filamento se está acabando: {0} ({1}) – hay repuesto en {2}",
+ "Filament today": "Filamento hoy",
  "Filament used times the spool price.": "Filamento usado por el precio de la bobina.",
  "Filament used today": "Filamento usado hoy",
  "Filaments": "Filamentos",

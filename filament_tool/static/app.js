@@ -6805,7 +6805,7 @@ $("#upopen") && ($("#upopen").onclick = () => welcome12(true));
 // Options › Entities in Home Assistant: what the integration (pixxelspool-hacs) creates; settings.HA_ENTITIES has the keys
 const HA_ENT = [
   ["PixxelSpool", "", [["queue", "Print queue"], ["spools", "Spools"], ["free_slots", "Free storage slots"], ["shopping", "To buy"],
-    ["used_today", "Filament used today"], ["cost_today", "Filament cost today"]]],
+    ["used_today", "Filament today"], ["cost_today", "Filament cost today"]]],
   ["Each printer", "", [["status", "Status"], ["progress", "Progress"], ["time_left", "Time left"], ["next_print", "Next print"],
     ["current_spool", "Current spool"], ["ams_slots", "AMS slots"], ["external_spools", "External spool holders"],
     ["ready", "Ready for the next print"], ["not_enough_filament", "Not enough filament"], ["start_next", "Start next print"], ["light", "Light"]]],

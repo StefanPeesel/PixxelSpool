@@ -742,6 +742,7 @@
  "Filament running low": "Filament wird knapp",
  "Filament running low: {0} ({1})": "Filament wird knapp: {0} ({1})",
  "Filament running low: {0} ({1}) – spare is at {2}": "Filament wird knapp: {0} ({1}) – Ersatzrolle liegt auf {2}",
+ "Filament today": "Filament heute",
  "Filament used times the spool price.": "Verbrauchtes Filament mal Preis der Rolle.",
  "Filament used today": "Verbrauch heute",
  "Filaments": "Filamente",

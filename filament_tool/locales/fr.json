@@ -742,6 +742,7 @@
  "Filament running low": "Filament bientôt épuisé",
  "Filament running low: {0} ({1})": "Le filament s'épuise : {0} ({1})",
  "Filament running low: {0} ({1}) – spare is at {2}": "Le filament s'épuise : {0} ({1}) – la réserve est à {2}",
+ "Filament today": "Filament aujourd'hui",
  "Filament used times the spool price.": "Filament utilisé multiplié par le prix de la bobine.",
  "Filament used today": "Filament utilisé aujourd'hui",
  "Filaments": "Filaments",
