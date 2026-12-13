@@ -188,6 +188,8 @@ class Watcher(threading.Thread):
                 self._record(pid, task, name, st, j.get("progress") or 0, raw)
             if st == "finish":
                 new |= add("print", f"finish:{task}", on("Print finished: {0}"), args, "ok")
+            if st in ("finish", "failed") and prev in ("prepare", "slicing", "running", "pause"):
+                new |= self._queue_note(pid, task, pn)
             elif st == "failed":
                 new |= add("print", f"failed:{task}", on("Print failed: {0}"), args, "bad")
             elif st == "pause" and prev == "running":
@@ -203,6 +205,22 @@ class Watcher(threading.Thread):
                     else ("Printer error {0} – please check the printer", [m["code"]])
             new |= add("printer", f"hms:{task}:{m['ecode']}", tpl, a, m["level"], "url:" + m["url"])
         return new
+
+    def _queue_note(self, pid: str, task: str, pn: str) -> bool:
+        """The printer is free and the print queue has something for it: say what, to start it once the plate is
+        cleared (never started by itself: something is still on the build plate)."""
+        try:
+            from . import main
+            nxt = main.queue_next(pid)
+        except Exception:
+            return False
+        if not nxt:
+            return False
+        from . import jobnames
+        name = jobnames.shown(nxt.rsplit(".gcode.3mf", 1)[0].rsplit(".3mf", 1)[0]) or nxt
+        if pn:
+            return add("print", f"queue:{task}", "Next in the queue on {1}: {0} – clear the build plate, then start it", [name, pn], "info", "queue:")
+        return add("print", f"queue:{task}", "Next in the queue: {0} – clear the build plate, then start it", [name], "info", "queue:")
 
     def _seat(self, pid: str, progress: float) -> None:
         """Remember which spool sits in which AMS slot while printing: a spool changed during the print only used its share."""

@@ -288,6 +288,18 @@ CREATE TABLE IF NOT EXISTS prints_trash (
     ts TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
     row TEXT NOT NULL
 );
+-- print queue (printqueue.py): archived print files waiting for a printer, worked through by pos
+CREATE TABLE IF NOT EXISTS queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pos REAL NOT NULL,
+    sha TEXT NOT NULL,
+    plate INTEGER NOT NULL DEFAULT 1,
+    printer TEXT,
+    copies INTEGER NOT NULL DEFAULT 1,
+    done INTEGER NOT NULL DEFAULT 0,
+    prefer TEXT NOT NULL DEFAULT '{}',
+    added TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
     ts TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),

@@ -283,7 +283,7 @@ def notify(kind: str, title: str, args: Optional[list] = None, level: str = "inf
     title, body = _split(kind, settings.unit_text(text), level, key)
     # #191: a tap on the push opens what the bell entry opens (spool, drying list); the page reads the part after "#"
     url = ("/#slot=" + urllib.parse.quote(link[5:]) if link.startswith("slot:") else "/#spool=" + link[6:] if link.startswith("spool:")
-           else "/#dry" if link.startswith("dry:") else "/")
+           else "/#dry" if link.startswith("dry:") else "/#queue" if link.startswith("queue:") else "/")
     message = (title, body, url, key, "high" if level in ("bad", "warn") else "normal")
     if subs:
         threading.Thread(target=send, args=message, daemon=True, name="push").start()
@@ -293,7 +293,7 @@ def notify(kind: str, title: str, args: Optional[list] = None, level: str = "inf
 
 
 # symbol in front of the headline; the operating system already shows the app name next to it
-ICONS = {"finish": "✅", "failed": "❌", "pause": "⏸️", "printer": "⚠️", "job": "🧵", "stock": "📦", "newspool": "🆕", "removed": "📤",
+ICONS = {"finish": "✅", "queue": "⏭️", "failed": "❌", "pause": "⏸️", "printer": "⚠️", "job": "🧵", "stock": "📦", "newspool": "🆕", "removed": "📤",
          "climate": "💧", "dry": "♨️", "minstock": "🛒", "room": "🌬️", "reader": "🪫", "backup": "💾", "update": "⬆️"}
 
 

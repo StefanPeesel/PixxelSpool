@@ -1434,6 +1434,7 @@ function showView(v) {
   if (v === "reorg") drawReorg();
   if (v === "tools") { resetOpts(); loadRemote(); loadUpdate(); loadBrands(); loadPrices(); loadOrders(); drawBulk(); loadOffsite(); loadPush(); loadBambuCfg(); loadArchive(); }
   if (v === "statsview") loadStatsView();
+  if (v === "print") loadQueue();
   drawBatch();
 }
 async function loadCatalog() { catalogData = await api("api/catalog"); drawCatalog(); }
@@ -2179,8 +2180,12 @@ function showDryList() {   // #191: the list "Drying recommended" in the storage
   showView("storage"); dryOpen = true; if (insights) drawInsights();
   setTimeout(() => $("#drynote")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
 }
+function showQueue() {    // a notice "Next in the queue": the print view with the queue on top
+  showView("print"); setTimeout(() => $("#pqueue")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+}
 async function openSlotHash() {
   if (location.hash === "#dry" && overview) { history.replaceState(null, "", location.pathname + location.search); return showDryList(); }
+  if (location.hash === "#queue" && overview) { history.replaceState(null, "", location.pathname + location.search); return showQueue(); }
   const co = location.hash.match(/^#color=(\d+)$/);
   if (co && overview) {
     history.replaceState(null, "", location.pathname + location.search);
@@ -2444,6 +2449,7 @@ function drawBell() {
     if (k === "view") showView(v);
     if (k === "opt") openOpt(v);
     if (k === "dry") showDryList();
+    if (k === "queue") showQueue();
     if (k === "shop") { showView("catalog"); drawInsights(); openListDlg("shopping"); }
   }));
 }
@@ -5849,6 +5855,7 @@ function connectLive() {
     }
     if (msg.type === "changed") await refresh();
     if (msg.type === "notices") setBell(msg);
+    if (msg.type === "queue" && (view === "print" || queueData)) loadQueue();
     if (msg.type === "audit") {
       if (msg.last && JSON.stringify(msg.last) !== JSON.stringify(audit.last)) beep(msg.last.kind === "ok");
       // a new scan: a "next slot" still waiting is dropped (the scan decides, the server goes on by itself if it belongs there)
@@ -8103,38 +8110,74 @@ function tmfPrice(f, m) {
   return null;
 }
 const gText = (g) => (g > 0 && g < 1 ? L("under 1 g") : fmtW(g));   // tiny parts (a logo inlay) must not read "0 g"
-// One line per filament, a summary on top. Hex codes and the estimate explanation stay out of sight (title / ⓘ),
-// only the single best replacement is shown, further ones fold out.
+// 1.4: the overview shows the share of each color in a ring, lets you pick a replacement color of the same material
+// family that is in the storage (the printer simply takes that slot: no need to change the file), works out the
+// material cost for several copies, and prints a sliced file (.gcode.3mf) right away or puts it into the print queue.
+// Another material would need other temperatures and speeds: that only works by slicing again in Bambu Studio.
+let tmfPick = {}, tmfCopies = 1, tmfFile = null, tmfArc = null;
+const tmfFam = (f) => { const m = matOf(f.profile.replace(/^Bambu\s+/i, "") || f.type); return m === "OTHER" ? matOf(f.type) : m; };
+function tmfOptions(f, m) {
+  const lab = rgb2lab(hex2rgb(f.hex)), fam = tmfFam(f);
+  if (fam === "OTHER") return [];
+  return (products || []).filter((p) => p !== m.exact && p.hex && /^#?[0-9a-f]{6}/i.test(p.hex) && matOf(p.line) === fam && spoolsOf(p.id).some((s) => s.status !== "empty"))
+    .map((p) => ({ p, d: dE00(lab, rgb2lab(hex2rgb(p.hex))) })).sort((a, b) => a.d - b.d).slice(0, 8);
+}
+// the ring: one arc per filament in its color (the chosen replacement's), a thin gap between them
+function tmfRing(segs, total, cost) {
+  const S = 132, W = 16, r = (S - W) / 2 - 1, C = 2 * Math.PI * r, sum = segs.reduce((s, x) => s + x.g, 0) || 1, gap = segs.length > 1 ? 2.5 : 0;
+  let off = 0;
+  const arcs = segs.map((x) => {
+    const len = x.g / sum * C, vis = Math.max(1.2, len - gap);
+    const a = `<circle data-seg="${x.idx}" r="${r}" cx="${S / 2}" cy="${S / 2}" fill="none" stroke="${esc(cssCol(x.hex))}" stroke-width="${W}" stroke-dasharray="${vis.toFixed(2)} ${(C - vis).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"><title>${esc(x.title)}</title></circle>`;
+    off += len; return a;
+  }).join("");
+  return `<div class="tmfring"><svg viewBox="0 0 ${S} ${S}" role="img" aria-label="${esc(L("Share of each color"))}"><g transform="rotate(-90 ${S / 2} ${S / 2})">
+    <circle r="${r}" cx="${S / 2}" cy="${S / 2}" fill="none" stroke="var(--line)" stroke-width="${W + 2}"/>${arcs}</g></svg>
+    <span class="tmfringc"><b>${total}</b>${cost ? `<span>${cost}</span>` : ""}</span></div>`;
+}
 function drawTmf() {
   const out = $("#tmfout");
   $("#tmfremove").hidden = !tmf; drawPrintBtns();
   if (!tmf) { out.innerHTML = out._tmfHtml = ""; return; }
-  const used = tmf.filaments.filter((f) => f.used);
+  const used = tmf.filaments.filter((f) => f.used), n = tmfCopies;
   let total = 0, totalG = 0, costKnown = true, inStock = 0;
   const tLines = [...new Set(used.map((f) => { const m = tmfMatch(f); return (m.exact || m.near?.p)?.line; }).filter(Boolean))];
   const tFit = tLines.length ? fitFor(`tmf|${tmf.printer}|${JSON.stringify(tmf.nozzles || [])}|${tLines.join("|")}`, { lines: tLines, printer: tmf.printer, nozzles: tmf.nozzles || [] }, drawTmf) : {};
-  const srcs = new Set();
+  const srcs = new Set(), segs = [];
   const rows = used.map((f) => {
-    const need = f.exact_g ?? f.est_g, m = tmfMatch(f);
-    const have = m.own.reduce((s, sp) => s + (gramsLeft(sp) ?? 0), 0), unknown = m.own.some((sp) => gramsLeft(sp) == null);
-    const ri = refillInfo(m.own), ok = m.own.length && (have >= need * 1.1 || unknown) && !ri.blocked;
+    const one = f.exact_g ?? f.est_g, need = one * n, m = tmfMatch(f);
+    const pick = tmfPick[f.idx] ? (products || []).find((p) => p.id === tmfPick[f.idx]) : null;
+    const own = pick ? spoolsOf(pick.id).filter((s) => s.status !== "empty") : m.own;
+    const have = own.reduce((s, sp) => s + (gramsLeft(sp) ?? 0), 0), unknown = own.some((sp) => gramsLeft(sp) == null);
+    const ri = refillInfo(own), ok = own.length && (have >= need * 1.1 || unknown) && !ri.blocked;
     if (ok) inStock++;
-    const status = !m.own.length ? `<span class="bad">${L("not in storage")}</span>` : ri.blocked ? `<span class="warnc">⚠︎ ${ri.text}</span>` : ok ? `<span class="okc">✓ ${L("in storage")}</span>` : `<span class="warnc">⚠︎ ${L("may not be enough")}</span>`;
-    const sp0 = m.own.find((sp) => sp.ams_slot) || m.own[0];
-    const where = sp0 ? ` · <span class="tmfwhere" data-spool="${sp0.id}">${esc(amsWhere(sp0) || sp0.slot_id || "–")}${gramsLeft(sp0) != null ? ` (~${fmtW(gramsLeft(sp0))})` : ""}</span>${m.own.length > 1 ? ` <span class="sub">+${m.own.length - 1}</span>` : ""}` : "";
-    const chip = ({ p, d }) => { const sp = spoolsOf(p.id)[0];
-      return `<span class="altchip" data-spool="${sp.id}" title="${esc(dEText(d))}">${sw(p)} ${esc(cname(p))} · ${esc(amsWhere(sp) || sp.slot_id || "–")}</span>`; };
-    const alt = !ok && m.alts.length ? `<div class="tmfalt"><span class="sub">${L("Replacement:")}</span> ${chip(m.alts[0])}${m.alts.length > 1
-      ? `<details class="tmfmore"><summary>${L("{0} more", m.alts.length - 1)}</summary>${m.alts.slice(1).map(chip).join(" ")}</details>` : ""}</div>` : "";
-    const pr = need > 0 ? tmfPrice(f, m) : null, cost = pr ? need * pr.pg : null;
+    const status = !own.length ? `<span class="bad">${L("not in storage")}</span>` : ri.blocked ? `<span class="warnc">⚠︎ ${ri.text}</span>` : ok ? `<span class="okc">✓ ${L("in storage")}</span>` : `<span class="warnc">⚠︎ ${L("may not be enough")}</span>`;
+    const sp0 = own.find((sp) => sp.ams_slot) || own[0];
+    const where = sp0 ? ` · <span class="tmfwhere" data-spool="${sp0.id}">${esc(amsWhere(sp0) || sp0.slot_id || "–")}${gramsLeft(sp0) != null ? ` (~${fmtW(gramsLeft(sp0))})` : ""}</span>${own.length > 1 ? ` <span class="sub">+${own.length - 1}</span>` : ""}` : "";
+    const orig = m.exact || m.near?.p;
+    const opts = tmfOptions(f, m).filter((o) => o.p !== pick);
+    const chip = ({ p, d }) => { const sp = spoolsOf(p.id).find((s) => s.ams_slot) || spoolsOf(p.id)[0];
+      return `<button type="button" class="altchip" data-tpick="${f.idx}" data-pid="${p.id}" title="${esc(dEText(d))}">${sw(p)} ${orig && p.line !== orig.line ? esc(p.line) + " " : ""}${esc(cname(p))} · ${esc(amsWhere(sp) || sp.slot_id || "–")}</button>`; };
+    let alt = "";
+    if (pick) alt = `<div class="tmfalt"><span class="sub">${L("Prints with:")}</span> <span class="altchip on">${sw(pick)} ${esc(pick.line)} ${esc(cname(pick))}</span>
+      <button type="button" class="linkbtn" data-tpick="${f.idx}" data-pid="">${L("Back to the file's color")}</button></div>`;
+    else if (!ok && opts.length) alt = `<div class="tmfalt"><span class="sub">${L("Replacement:")}</span> ${chip(opts[0])}${opts.length > 1
+      ? `<details class="tmfmore"><summary>${L("{0} more", opts.length - 1)}</summary>${opts.slice(1).map(chip).join(" ")}</details>` : ""}</div>`;
+    else if (!ok) alt = `<div class="tmfalt sub">${tmfFam(f) === "OTHER" ? "" : L("No other {0} in storage. Another material needs slicing again in Bambu Studio.", tmfFam(f))}</div>`;
+    else if (opts.length) alt = `<details class="tmfmore tmfother"><summary>${L("Other color")}</summary>${opts.map(chip).join(" ")}</details>`;
+    const pr = need > 0 ? tmfPrice(f, pick ? { own, exact: pick } : m) : null, cost = pr ? need * pr.pg : null;
     if (need > 0) { totalG += need; if (cost != null) { total += cost; srcs.add(pr.src); } else costKnown = false; }
-    const name = m.exact ? `${esc(m.exact.line)} <span class="tmfcol">${esc(cname(m.exact))}</span>`
+    const hex = pick?.hex || f.hex;
+    const name = pick ? `${esc(pick.line)} <span class="tmfcol">${esc(cname(pick))}</span> <span class="sub">${L("instead of {0}", orig ? `${orig.line} ${cname(orig)}` : f.profile || f.type)}</span>`
+      : m.exact ? `${esc(m.exact.line)} <span class="tmfcol">${esc(cname(m.exact))}</span>`
       : m.near ? `${esc(m.near.p.line)} <span class="tmfcol">${L("own colour")}</span> <span class="sub">≈ ${esc(cname(m.near.p))}</span>`
       : `${esc(f.profile || f.type)} <span class="tmfcol">${L("own colour")}</span>`;
+    if (one > 0) segs.push({ idx: f.idx, g: one, hex, title: `${f.idx} · ${(pick || orig) ? `${(pick || orig).line} ${cname(pick || orig)}` : f.profile || f.type} · ${gText(one)}` });
     const amount = f.support && !(need > 0) ? L("supports only") : `${tmf.sliced || need < 1 ? "" : "~"}${gText(need)}${f.support ? " " + L("+ supports") : ""}`;
-    const shop = !m.own.length && (m.exact || m.near) && !(m.exact || m.near.p).discontinued ? ` <a class="btn small tmfshop" href="${shopUrl(m.exact || m.near.p)}" target="_blank" rel="noopener">${L("Shop")}</a>` : "";
-    return `<li><span class="tmfidx">${f.idx}</span><span title="${esc(f.hex)}">${sw(f.hex)}</span><span class="grow"><span class="tmfname">${name}</span>
-      <span class="sub tmfline">${status}${where}${ri.blocked ? "" : refillHtml(ri)}${shop}</span>${fitHint(tFit[(m.exact || m.near?.p)?.line])}${alt}</span>
+    const shopP = pick || orig;
+    const shop = !own.length && shopP && !shopP.discontinued ? ` <a class="btn small tmfshop" href="${shopUrl(shopP)}" target="_blank" rel="noopener">${L("Shop")}</a>` : "";
+    return `<li data-tidx="${f.idx}"><span class="tmfidx">${f.idx}</span><span class="tmfsw" title="${esc(f.hex)}">${pick ? `${sw(f.hex, "tmfold")}<span class="tmfarrow" aria-hidden="true">→</span>` : ""}${sw(hex)}</span><span class="grow"><span class="tmfname">${name}</span>
+      <span class="sub tmfline">${status}${where}${ri.blocked ? "" : refillHtml(ri)}${shop}</span>${fitHint(tFit[(pick || orig)?.line])}${alt}</span>
       <span class="tmfamt">${amount}</span>
       <span class="tmfcost">${cost != null ? `${need < 1 || !tmf.sliced ? "~" : ""}${esc(money(cost))}` : need > 0 ? `<span class="sub">–</span>` : ""}</span></li>`;
   });
@@ -8145,17 +8188,55 @@ function drawTmf() {
       ${L("Not included: supports, brim and purge.")}${tmf.multicolor ? " " + L("Multi-colour prints often add 20–40 % for the prime tower and purging.") : ""}${tmf.painted ? " " + L("The file contains painted areas: their colours are listed, the amounts are a rough estimate from the painted surface.") : ""}</p>
       <p><b>${L("Exact values: slice in Bambu Studio, then File › Export › Export plate sliced file, and load the .gcode.3mf here.")}</b></p></details>`;
   const allIn = used.length && inStock === used.length;
+  const costTxt = srcs.size ? `${tmf.sliced && costKnown ? "" : "~"}${money(total)}` : "";
+  const each = `${tmf.sliced && costKnown ? "" : "~"}${money(total / n)}`;
+  const per = n > 1 && srcs.size ? `<span class="sub">${L("{0} per print", each)}</span>` : "";
   let html = used.length ? `<div class="tmfhead">
-      <div class="tmfbig"><b>${est}${gText(totalG)}</b>${srcs.size ? `<b>${tmf.sliced && costKnown ? "" : "~"}${esc(money(total))}</b>` : ""}</div>
-      <div class="tmfsum"><span class="${allIn ? "okc" : "warnc"}">${allIn ? "✓ " : ""}${L("{0} of {1} colours in storage", inStock, used.length)}</span>${tmf.printer ? ` <span class="sub">· ${esc(tmf.printer)}</span>` : ""}</div>
-      <div class="tmfsum">${info}${srcs.size ? `<span class="sub" title="${esc(srcTxt)}">${!costKnown ? L("not every filament has a price") : ""}</span>` : `<span class="sub">${L("No prices known yet")}</span>`}</div>
+      ${tmfRing(segs, `${est}${esc(gText(totalG))}`, esc(costTxt))}
+      <div class="tmfheadr">
+        <div class="tmfsum"><span class="${allIn ? "okc" : "warnc"}">${allIn ? "✓ " : ""}${L("{0} of {1} colours in storage", inStock, used.length)}</span>${tmf.printer ? ` <span class="sub">· ${esc(tmf.printer)}</span>` : ""}</div>
+        <div class="tmfcopies"><span class="sub">${L("Copies")}</span><span class="stepper"><button type="button" data-tc="-1" aria-label="${esc(L("Fewer"))}"${n <= 1 ? " disabled" : ""}>−</button><b>${n}</b><button type="button" data-tc="1" aria-label="${esc(L("More"))}"${n >= 99 ? " disabled" : ""}>+</button></span>${per}</div>
+        <div class="tmfsum">${info}${srcs.size ? `<span class="sub" title="${esc(srcTxt)}">${!costKnown ? L("not every filament has a price") : L("Material only")}</span>` : `<span class="sub">${L("No prices known yet")}</span>`}</div>
+      </div>
     </div>
-    <ul class="shop tmflist">${rows.join("")}</ul>` : `<p class="sub">${L("No printable objects found.")}</p>`;
+    <ul class="shop tmflist">${rows.join("")}</ul>
+    ${tmf.sliced ? `<div class="actions tmfact"><button type="button" data-tact="queue">${L("Add to queue")}</button><button type="button" class="primary" data-tact="print">${L("Print now")}</button></div>`
+      : `<p class="sub tmfslice">${L("To print it or put it into the queue: slice it in Bambu Studio, then File › Export › Export plate sliced file, and load the .gcode.3mf here.")}</p>`}` : `<p class="sub">${L("No printable objects found.")}</p>`;
   html += `<details class="tmfobj"><summary>${Lp(tmf.objects.length, "{0} object", "{0} objects")}</summary><ul>${tmf.objects.map((o, i) => `<li>${esc(o.name || L("Object {0}", i + 1))}${o.filament ? ` · Filament ${(o.paint_filaments?.length > 1 ? o.paint_filaments : [o.filament]).join(", ")}` : ""}${o.volume_cm3 != null ? ` · ${o.volume_cm3 > 0 && o.volume_cm3 < 0.1 ? "< 0.1" : o.volume_cm3} cm³` : ""}${o.est_g != null ? ` · ${o.est_g < 1 ? "" : "~"}${gText(o.est_g)}` : ""}</li>`).join("")}</ul></details>`;
   // live updates (printer, scale) call this often: redrawing unchanged content would swallow clicks (Shop link) and close open details
   if (html === out._tmfHtml) return;
   out.innerHTML = out._tmfHtml = html;
-  out.querySelectorAll("[data-spool]").forEach((el) => (el.onclick = async () => showSpool(await api(`api/spools/${el.dataset.spool}`))));
+  out.onclick = async (e) => {
+    const sp = e.target.closest("[data-spool]"); if (sp) return showSpool(await api(`api/spools/${sp.dataset.spool}`));
+    const pk = e.target.closest("[data-tpick]");
+    if (pk) { if (pk.dataset.pid) tmfPick[pk.dataset.tpick] = +pk.dataset.pid; else delete tmfPick[pk.dataset.tpick]; return drawTmf(); }
+    const c = e.target.closest("[data-tc]"); if (c) { tmfCopies = Math.max(1, Math.min(99, tmfCopies + +c.dataset.tc)); return drawTmf(); }
+    const a = e.target.closest("[data-tact]"); if (a && !a.disabled) return tmfAct(a);
+  };
+  // pointing at a color in the list (or the ring) brings out its arc
+  const ring = out.querySelector(".tmfring svg");
+  const hl = (idx) => ring?.classList.toggle("hl", idx != null) && ring.querySelectorAll("[data-seg]").forEach((c) => c.classList.toggle("on", c.dataset.seg === String(idx)));
+  out.querySelectorAll("li[data-tidx]").forEach((li) => { li.onmouseenter = () => hl(li.dataset.tidx); li.onmouseleave = () => { ring?.classList.remove("hl"); }; });
+}
+// the sliced file into the print archive (once per file), then print it or queue it with the chosen replacements
+async function tmfAct(b) {
+  if (!tmfFile) return;
+  b.disabled = true; b.classList.add("busy");
+  try {
+    if (tmfArc?.file !== tmfFile) tmfArc = { file: tmfFile, meta: await postFile(`api/archive/upload?name=${encodeURIComponent(tmfFile.name)}`, tmfFile) };
+  } catch (e) { toast(e.message, null, 8000); return; } finally { b.disabled = false; b.classList.remove("busy"); }
+  const prefer = { ...tmfPick };
+  loadArchive();
+  if (b.dataset.tact === "print") return printAgain(tmfArc.meta.sha, { prefer });
+  return queueAdd(tmfArc.meta, { prefer, copies: tmfCopies });
+}
+// a file as the request body (no JSON): print files, invoices
+async function postFile(url, file) {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.login) { showLogin(); return new Promise(() => {}); }
+  if (!res.ok) throw new Error(tr(data.error || data.detail || res.statusText));
+  return data;
 }
 // Analyse a 3MF on the server: upload with progress, then the analysis runs as a job with progress.
 // onProg(phase, fraction) with phase "upload" or "analyze"; ctl.cancel() stops it (the promise then rejects with ctl.cancelled set).
@@ -8195,7 +8276,7 @@ function analyze3mf(file, onProg = () => {}, ctl = {}) {
 }
 // only .3mf files; iOS greys out unknown types, so it keeps the broad list and the name is checked instead
 if (!(/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))) $("#tmffile").accept = ".3mf,model/3mf";
-$("#tmfremove").onclick = () => { tmf = null; $("#tmfname").textContent = ""; drawTmf(); };
+$("#tmfremove").onclick = () => { tmf = null; tmfFile = null; tmfPick = {}; tmfCopies = 1; $("#tmfname").textContent = ""; drawTmf(); };
 let tmfCtl = null;
 $("#tmffile").onchange = () => { const f = $("#tmffile").files[0]; $("#tmffile").value = ""; if (f) tmfOpen(f); };
 async function tmfOpen(f) {
@@ -8213,7 +8294,7 @@ async function tmfOpen(f) {
       txt.textContent = ph === "upload" ? L("Uploading {0} … {1} %", f.name, Math.round(x * 100)) : L("Analyzing {0} … {1} %", f.name, Math.round(x * 100));
     }, ctl);
     if (tmfCtl !== ctl) return;
-    tmf = data; nameEl.textContent = f.name; drawTmf();
+    tmf = data; tmfFile = f; tmfPick = {}; tmfCopies = 1; nameEl.textContent = f.name; drawTmf();
   } catch (e) {
     if (tmfCtl !== ctl) return;
     tmf = ctl.prev?.tmf || null; nameEl.textContent = tmf ? ctl.prev.name : ""; drawTmf();
@@ -9997,13 +10078,14 @@ var reprintAms = null;     // RM: set while a "Print again" dialog is open, call
 async function printAgain(sha, pre = {}) {
   let plan; try { plan = await api(`api/archive/${sha}/plan`); } catch (e) { toast(tr(e.message)); return; }
   const can = plan.printers.filter((p) => !p.why), plates = plan.plates || [];
-  const st = { printer: (can.find((p) => p.name === pre.printer) || can[0])?.id || "", plate: plates.some((x) => x.plate === pre.plate) ? pre.plate : plates[0]?.plate,
+  const st = { printer: (can.find((p) => p.id === pre.printerId) || can.find((p) => p.name === pre.printer) || can[0])?.id || "", plate: plates.some((x) => x.plate === pre.plate) ? pre.plate : plates[0]?.plate,
     slots: {}, level: true, lapse: false, empty: false, manual: new Set(), last: {} };
   const name = fileStem(plan.name);
   let closed = false;
   // as the print card of the history: the picture (or 3D) big on the left, the info on the right
   const pr = ask(`<div class="reprint">${shot3d(name, "")}<div class="rpinfo"><div data-rpbody></div><p class="sub dnote" data-rpmsg role="status" hidden></p></div></div>`,
-    { block: true, title: name, ok: L("Start print"), cls: "reprintdlg", extra: [{ label: L("Download"), value: "dl" }, { label: L("Remove"), value: "rm", danger: true }], before: () => send() });
+    { block: true, title: name, ok: L("Start print"), cls: "reprintdlg", extra: [{ label: L("Download"), value: "dl" }, ...(pre.queue ? [] : [{ label: L("Add to queue"), value: "q" }]),
+      { label: L("Remove"), value: "rm", danger: true, hidden: !!pre.queue }], before: () => send() });
   const dlg = [...document.querySelectorAll(".reprintdlg")].pop(), body = dlg.querySelector("[data-rpbody]"), okBtn = dlg.querySelector("[data-dok]");
   const pl = () => plates.find((x) => x.plate === st.plate), prn = () => plan.printers.find((x) => x.id === st.printer && !x.why);   // WZ: a printer without advanced control can be chosen, it then shows advancedMissingCard
   const ready = () => { okBtn.disabled = st.busy || !prn() || !st.empty || (pl()?.filaments || []).some((fe) => st.slots[fe.id] === "" || st.slots[fe.id] == null); };
@@ -10035,8 +10117,15 @@ async function printAgain(sha, pre = {}) {
     const out = {}, why = {}, last = lastOf(fils), taken = new Map(), pairs = [];
     // RM-6: never printed with it: the product the file names (Bambu filament id + color, from the plan) stands in for last time
     for (const fe of fils) if (!last[fe.id] && fe.product_id) last[fe.id] = { product_id: fe.product_id, spool_id: null };
+    // 1.4: a replacement color chosen in "Check 3MF" or the queue: its spool's slot, whatever the color of the file
+    for (const fe of fils) if ((pre.prefer || {})[fe.id]) last[fe.id] = { product_id: +pre.prefer[fe.id], spool_id: null };
     const slots = (p?.slots || []).map((s) => ({ ...s, sp: traySpool(p, s) }));
     for (const fe of fils) {
+      const pp = +(pre.prefer || {})[fe.id], s = pp && slots.find((x) => x.sp?.product_id === pp && !taken.has(x.gid));
+      if (s) { out[fe.id] = s.gid; why[fe.id] = "pick"; taken.set(s.gid, fe.color); }
+    }
+    for (const fe of fils) {
+      if (fe.id in out) continue;
       const s = last[fe.id] && slots.find((x) => x.sp?.id === last[fe.id].spool_id);
       if (s) { out[fe.id] = s.gid; why[fe.id] = "last"; if (!taken.has(s.gid)) taken.set(s.gid, fe.color); }
     }
@@ -10083,13 +10172,14 @@ async function printAgain(sha, pre = {}) {
     }
     st.busy = true; say(L("Sending the file to the printer …"));
     try {
-      await api(`api/archive/${sha}/print`, { method: "POST", body: { printer: st.printer, plate: st.plate, slots: st.slots, bed_leveling: st.level, timelapse: st.lapse, force: other.length > 0 } });
+      await api(`api/archive/${sha}/print`, { method: "POST", body: { printer: st.printer, plate: st.plate, slots: st.slots, bed_leveling: st.level, timelapse: st.lapse, force: other.length > 0, queue: pre.queue ?? null } });
     } catch (e) {
       st.busy = false; say(tr(e.message), true); ready();
       if (closed) toast(tr(e.message), null, 10000);
       return false;
     }
     st.busy = false; say("");
+    if (pre.queue != null) loadQueue();
     if (closed) { toast(L("Print started")); loadArchive(); }
     return true;
   };
@@ -10170,6 +10260,7 @@ async function printAgain(sha, pre = {}) {
   if (reprintAms === onAms) reprintAms = null;
   st.v3d?.dispose();
   if (v === "dl") return downloadArchived(sha);
+  if (v === "q") return queueAdd({ ...plan, sha }, { plate: st.plate, prefer: pre.prefer });
   if (v === "rm") {
     if (!await askConfirm(L("Remove “{0}” from the archive? The print and its picture stay in the statistics.", name), { ok: L("Remove"), danger: true })) return;
     try { await api(`api/archive/${sha}`, { method: "DELETE" }); } catch (e) { toast(tr(e.message)); return; }
@@ -10178,6 +10269,182 @@ async function printAgain(sha, pre = {}) {
   }
   if (v !== true) return;
   toast(L("Print started")); loadArchive();
+}
+// ------------------------------------------------------------ print queue (1.4)
+// Sliced print files waiting for a printer, worked through from the top: each goes to the next free printer of the
+// model it was sliced for (or to the one chosen). Nothing starts by itself – something may still be on the build
+// plate: a free printer shows "Start", which opens the usual "Print again" dialog with "The build plate is empty".
+let queueData = null, queueDrag = null;
+async function loadQueue() {
+  try { queueData = await api("api/queue"); } catch (e) { return; }
+  queueData.at = Date.now(); drawQueue();
+}
+setInterval(() => { if (view === "print" && !document.hidden) loadQueue(); }, 60000);     // the times move on
+const qClock = (min) => {
+  const d = new Date((queueData?.at || Date.now()) + (min || 0) * 60000);
+  return (d.toDateString() === new Date().toDateString() ? "" : d.toLocaleDateString(LOCALE, { weekday: "short" }) + " ") + fmtTime(d);
+};
+const qFits = (fm, pm) => { const n = (s) => String(s || "").toLowerCase().replace("bambu lab", "").trim(); return !n(fm) || !n(pm) || n(fm) === n(pm); };
+// the product a filament of a print file names (Bambu filament id and color), as "Print again" finds it
+function qFileProduct(fe) {
+  if (!fe.fid || !/^#?[0-9a-f]{6}/i.test(fe.color || "")) return null;
+  const lab = rgb2lab(hex2rgb(fe.color));
+  const best = (products || []).filter((p) => p.material_id === fe.fid && p.hex).map((p) => ({ p, d: dE00(lab, rgb2lab(hex2rgb(p.hex))) })).sort((a, b) => a.d - b.d)[0];
+  return best && best.d <= 12 ? best.p : null;
+}
+// enough filament for the queue? Every entry draws on the spools of its colors (the chosen replacement, the product of
+// the file, else a spool of the same material with a close color), entry after entry: a later one may find them used up
+function queueFilament(entries) {
+  const taken = new Map(), out = {};
+  for (const e of entries) {
+    if (e.gone) continue;
+    const copies = Math.max(1, e.copies - e.done);
+    out[e.id] = (e.filaments || []).map((fe) => {
+      const pid = e.prefer?.[fe.id], prod = pid ? (products || []).find((p) => p.id === +pid) : qFileProduct(fe);
+      let sps = (prod ? spoolsOf(prod.id) : []).filter((s) => s.status !== "empty");
+      if (!sps.length && !pid && /^#?[0-9a-f]{6}/i.test(fe.color || "")) {
+        const lab = rgb2lab(hex2rgb(fe.color));
+        sps = allSpools().filter((s) => s.status !== "empty" && s.hex && matOf(s.line) === matOf(fe.type) && dE00(lab, rgb2lab(hex2rgb(s.hex))) <= 12);
+      }
+      const need = (fe.grams || 0) * copies;
+      let left = 0, unknown = false;
+      for (const s of sps) { const g = gramsLeft(s); if (g == null) unknown = true; else left += g; }
+      const key = sps.map((s) => s.id).sort().join(","), before = taken.get(key) || 0;
+      if (key) taken.set(key, before + need);
+      const state = !sps.length ? "none" : unknown || left >= before + need ? "ok" : "low";
+      return { fe, prod, state, need, name: prod ? `${prod.line} ${cname(prod)}` : fe.type };
+    });
+  }
+  return out;
+}
+function drawQueue() {
+  const box = $("#pqueue"); if (!box) return;
+  const q = queueData || { entries: [], printers: [] }, es = q.entries, fil = queueFilament(es);
+  const pname = (id) => q.printers.find((p) => p.id === id)?.name || "";
+  const left = (e) => Math.max(0, e.copies - e.done);
+  const mins = es.reduce((s, e) => s + (e.gone ? 0 : (e.minutes || 0) * left(e)), 0);
+  const prs = es.length && q.printers.length ? `<div class="qprinters">${q.printers.map((p) => {
+    const st = !p.online ? L("not connected") : p.busy ? L("printing · free at {0}", qClock(p.idle_in)) : L("free");
+    return `<span class="qpr ${!p.online ? "off" : p.busy ? "busy" : "free"}"><i aria-hidden="true"></i><b>${esc(p.name)}</b> <span class="sub">${esc(st)}</span></span>`;
+  }).join("")}</div>` : "";
+  const row = (e, i) => {
+    const fs = fil[e.id] || [], miss = fs.filter((x) => x.state === "none"), low = fs.filter((x) => x.state === "low");
+    const when = e.gone ? `<span class="warnc">${esc(L("The print file is no longer in the archive"))}</span>`
+      : e.why ? `<span class="warnc">${esc(tr(e.why))}</span>`
+      : e.ready ? `<span class="okc">${esc(pname(e.ready))} · ${esc(L("free – clear the build plate, then start"))}</span>`
+      : `${esc(pname(e.printer_now))} · ${esc(L("starts about {0}", qClock(e.start_in)))}${e.end_in > e.start_in ? ` · ${esc(L("done about {0}", qClock(e.end_in)))}` : ""}`;
+    const dots = fs.map((x) => `<span class="qdot ${x.state}" title="${esc(`${x.name} · ${gkg(x.need)}${x.state === "none" ? " · " + L("not in storage") : x.state === "low" ? " · " + L("may not be enough") : ""}`)}">${sw(x.prod?.hex || x.fe.color)}</span>`).join("");
+    const names = (xs) => xs.map((x) => x.name).join(", ");
+    const warn = [miss.length ? L("Not in storage: {0}", names(miss)) : "", low.length ? L("May not be enough: {0}", names(low)) : ""].filter(Boolean);
+    const shop = miss.filter((x) => x.prod && !(insights?.shopping?.noted || []).some((y) => y.id === x.prod.id));
+    const opts = q.printers.filter((p) => qFits(e.model, p.model) || p.id === e.printer);
+    return `<li class="qrow${e.ready ? " ready" : ""}${e.gone || e.why ? " qwait" : ""}" data-q="${e.id}" draggable="true">
+      <span class="qgrip" aria-hidden="true"><svg viewBox="0 0 10 16"><circle cx="3" cy="3" r="1.4"/><circle cx="7" cy="3" r="1.4"/><circle cx="3" cy="8" r="1.4"/><circle cx="7" cy="8" r="1.4"/><circle cx="3" cy="13" r="1.4"/><circle cx="7" cy="13" r="1.4"/></svg></span>
+      <span class="qthumb">${e.gone ? "" : `<img src="api/archive/${esc(e.sha)}/thumb?plate=${e.plate}" alt="" loading="lazy">`}</span>
+      <span class="grow qmain"><span class="qname"><b>${esc(fileStem(e.name) || L("Print job"))}</b>${left(e) > 1 ? ` <span class="qcount">${left(e)}×</span>` : ""}</span>
+        <span class="sub qmeta">${[e.plates > 1 ? L("Plate {0}", e.plate) : "", e.grams ? gkg(e.grams) : "", e.minutes ? fmtMin(e.minutes) : "", e.done ? L("{0} printed", e.done) : ""].filter(Boolean).map(esc).join(" · ")}</span>
+        <span class="qwhen">${when}</span>
+        ${dots ? `<span class="qdots">${dots}</span>` : ""}
+        ${warn.length ? `<span class="qwarn warnc">⚠︎ ${esc(warn.join(" · "))}${shop.length ? ` <button type="button" class="small" data-qa="shop">${L("Put on the shopping list")}</button>` : ""}</span>` : ""}
+      </span>
+      <span class="qside">
+        ${e.ready ? `<button type="button" class="primary small" data-qa="start">${L("Start")}</button>` : ""}
+        ${q.printers.length > 1 && !e.gone ? `<select data-qa="printer" aria-label="${esc(L("Printer"))}"><option value="">${esc(L("Next free printer"))}</option>${opts.map((p) => `<option value="${esc(p.id)}"${p.id === e.printer ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>` : ""}
+        <span class="qbtns"><button type="button" class="small icon" data-qa="up" aria-label="${esc(L("Move up"))}"${i ? "" : " disabled"}>↑</button><button type="button" class="small icon" data-qa="down" aria-label="${esc(L("Move down"))}"${i < es.length - 1 ? "" : " disabled"}>↓</button><button type="button" class="small icon" data-qa="more" aria-label="${esc(L("More"))}">…</button></span>
+      </span></li>`;
+  };
+  setHtml(box, `<div class="qhead"><h3>${L("Print queue")}</h3>${es.length ? `<span class="sub">${esc([Lp(es.reduce((s, e) => s + left(e), 0), "{0} print", "{0} prints"), mins ? fmtMin(mins) : ""].filter(Boolean).join(" · "))}</span>` : ""}
+      <label class="btn small filebtn">${L("Add print file")}<input type="file" id="qfile" accept=".3mf" hidden></label></div>
+    ${es.length ? `${prs}<ol class="qlist">${es.map(row).join("")}</ol>` : `<p class="sub">${L("Put sliced print files (.gcode.3mf) here, or prints from the archive and the history. They are printed from the top; when a printer is free, PixxelSpool tells you what comes next. Nothing starts by itself.")}</p>`}`);
+  box.querySelectorAll(".qthumb img").forEach((i) => (i.onerror = () => i.remove()));
+}
+// one handler for the whole card (it is drawn anew often)
+{
+  const box = $("#pqueue");
+  box.onchange = async (e) => {
+    if (e.target.id === "qfile") {
+      const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+      if (!/\.3mf$/i.test(f.name)) return toast(L("Please choose a sliced print file (.gcode.3mf)."));
+      try { toast(L("Uploading {0} …", f.name)); queueAdd(await postFile(`api/archive/upload?name=${encodeURIComponent(f.name)}`, f)); loadArchive(); }
+      catch (err) { toast(err.message, null, 8000); }
+      return;
+    }
+    const li = e.target.closest("[data-q]");
+    if (li && e.target.dataset.qa === "printer") qSave(api(`api/queue/${li.dataset.q}`, { method: "PATCH", body: { printer: e.target.value || null } }));
+  };
+  box.onclick = async (e) => {
+    const b = e.target.closest("[data-qa]"), li = e.target.closest("[data-q]");
+    if (!b || !li || b.tagName === "SELECT") return;
+    const id = +li.dataset.q, en = queueData.entries.find((x) => x.id === id); if (!en) return;
+    const ids = queueData.entries.map((x) => x.id), i = ids.indexOf(id);
+    if (b.dataset.qa === "start") return printAgain(en.sha, { printerId: en.ready, plate: en.plate, prefer: en.prefer, queue: id });
+    if (b.dataset.qa === "up" || b.dataset.qa === "down") {
+      const j = i + (b.dataset.qa === "up" ? -1 : 1); if (j < 0 || j >= ids.length) return;
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      return qSave(api("api/queue/order", { method: "PUT", body: { ids } }));
+    }
+    if (b.dataset.qa === "shop") {
+      b.disabled = true;
+      const miss = (queueFilament(queueData.entries)[id] || []).filter((x) => x.state === "none" && x.prod);
+      try { for (const x of miss) insights = await api("api/shoplist", { method: "POST", body: { product_id: x.prod.id, on: true } }); drawInsights(); toast(L("On the shopping list")); drawQueue(); }
+      catch (err) { b.disabled = false; toast(tr(err.message)); }
+      return;
+    }
+    if (b.dataset.qa === "more") {
+      const v = await ask("", { title: fileStem(en.name), choices: [
+        ...(en.gone ? [] : [{ label: L("Print file"), sub: L("Picture, 3D view, download"), value: "open" }]),
+        { label: L("Number of copies"), sub: Lp(en.copies, "{0} print", "{0} prints"), value: "copies" },
+        { label: L("Remove from the queue"), value: "rm", danger: true }] });
+      if (v === "open") return printAgain(en.sha, { plate: en.plate, prefer: en.prefer, queue: id });
+      if (v === "rm") return qSave(api(`api/queue/${id}`, { method: "DELETE" }), L("Removed from the queue"));
+      if (v === "copies") {
+        const n = await ask(L("How many times should it be printed?"), { title: fileStem(en.name), input: { type: "number", inputmode: "numeric", value: String(en.copies) }, ok: L("Save") });
+        if (n == null || !(+n >= 1)) return;
+        return qSave(api(`api/queue/${id}`, { method: "PATCH", body: { copies: Math.min(99, Math.round(+n)) } }));
+      }
+    }
+  };
+  // move by dragging (computer); on a phone with the arrows
+  box.addEventListener("dragstart", (e) => { const li = e.target.closest?.("[data-q]"); if (!li) return; queueDrag = +li.dataset.q; li.classList.add("qdragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", li.dataset.q); });
+  box.addEventListener("dragend", () => { queueDrag = null; box.querySelectorAll(".qdragging, .qover-a, .qover-b").forEach((x) => x.classList.remove("qdragging", "qover-a", "qover-b")); });
+  box.addEventListener("dragover", (e) => {
+    const li = e.target.closest?.("[data-q]"); if (queueDrag == null || !li) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = "move";
+    const r = li.getBoundingClientRect(), below = e.clientY > r.top + r.height / 2;
+    box.querySelectorAll(".qover-a, .qover-b").forEach((x) => x.classList.remove("qover-a", "qover-b"));
+    if (+li.dataset.q !== queueDrag) li.classList.add(below ? "qover-b" : "qover-a");
+  });
+  box.addEventListener("drop", (e) => {
+    const li = e.target.closest?.("[data-q]"); if (queueDrag == null || !li) return;
+    e.preventDefault();
+    const below = li.classList.contains("qover-b"), ids = queueData.entries.map((x) => x.id).filter((x) => x !== queueDrag), at = ids.indexOf(+li.dataset.q);
+    if (at < 0) return;
+    ids.splice(at + (below ? 1 : 0), 0, queueDrag);
+    qSave(api("api/queue/order", { method: "PUT", body: { ids } }));
+  });
+}
+async function qSave(req, ok = "") {
+  try { queueData = await req; queueData.at = Date.now(); drawQueue(); if (ok) toast(ok); } catch (e) { toast(tr(e.message)); loadQueue(); }
+}
+// "Add to queue": plate, printer (or the next free fitting one) and how many copies
+async function queueAdd(meta, o = {}) {
+  if (!queueData) await loadQueue();
+  const plates = meta.plates || [], prs = (queueData?.printers || []).filter((p) => qFits(meta.model, p.model));
+  const pl = plates.some((x) => x.plate === o.plate) ? o.plate : plates[0]?.plate;
+  let vals = null;
+  const sel = (label, html) => `<div class="drow rpsel"><dt>${label}</dt><dd>${html}</dd></div>`;
+  const body = `<dl class="dlist">
+      ${plates.length > 1 ? sel(L("Plate"), `<select data-qn="plate">${plates.map((x) => `<option value="${x.plate}"${x.plate === pl ? " selected" : ""}>${esc(L("Plate {0}", x.plate))} · ${esc(gkg(x.grams))}${x.minutes ? " · " + esc(fmtMin(x.minutes)) : ""}</option>`).join("")}</select>`) : ""}
+      ${prs.length > 1 ? sel(L("Printer"), `<select data-qn="printer"><option value="">${esc(L("Next free printer"))}</option>${prs.map((p) => `<option value="${esc(p.id)}"${p.id === o.printer ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`) : ""}
+      ${sel(L("Copies"), `<input type="number" data-qn="copies" min="1" max="99" inputmode="numeric" value="${Math.max(1, Math.min(99, o.copies || 1))}">`)}
+    </dl>
+    ${!prs.length && (queueData?.printers || []).length ? `<p class="sub dnote warnc">${esc(L("None of your printers is the model this file was sliced for ({0}).", String(meta.model || "").replace(/^Bambu Lab /, "")))}</p>` : ""}
+    <p class="sub dnote">${L("Nothing starts by itself: when a printer is free, PixxelSpool tells you what comes next.")}</p>`;
+  const ok = await ask(body, { block: true, title: fileStem(meta.name), ok: L("Add to queue"), cls: "qadddlg",
+    before: () => { const d = [...document.querySelectorAll(".qadddlg")].pop(), v = (k) => d.querySelector(`[data-qn="${k}"]`)?.value;
+      vals = { plate: +(v("plate") || pl), printer: v("printer") || null, copies: Math.max(1, Math.min(99, Math.round(+v("copies") || 1))) }; return true; } });
+  if (!ok || !vals) return;
+  await qSave(api("api/queue", { method: "POST", body: { sha: meta.sha, ...vals, prefer: o.prefer || {} } }), L("Added to the queue"));
 }
 // one recorded print; a click opens the filaments it used with grams and cost (detail rows from stats.py)
 // the plate picture from the print file (stats.save_thumb); without one an empty frame keeps the rows aligned
@@ -10231,7 +10498,7 @@ function drawPrintSheet() {
   const more = [`<button data-ps="rename">${L("Rename")}</button>`, p.archive ? `<button data-ps="download">${L("Download print file")}</button>` : "",
     `<button class="danger" data-ps="delete">${L("Remove print")}</button>`].filter(Boolean);
   const main = [`<button class="${rows.length || p.archive ? "" : "primary"}" data-ps="usage">${rows.length ? L("Change amounts") : L("Add amounts")}</button>`,
-    p.archive ? `<button class="primary" data-ps="again">${L("Print again")}</button>` : ""];
+    p.archive ? `<button data-ps="queue">${L("Add to queue")}</button>` : "", p.archive ? `<button class="primary" data-ps="again">${L("Print again")}</button>` : ""];
   const fil = rows.map((x) => detRow(`${x.line ? sw(x) : sw("transparent", "none")}<span>${x.line ? `${esc(x.line)} ${esc(cname(x))}` : esc(L("Unknown spool"))}${x.slot ? `<span class="sub">${esc(tr(x.slot))}</span>` : ""}</span>`,
     `${gkg(x.grams)}<span class="sub">${x.cost != null ? money(x.cost) : esc(L("no price"))}</span>`, x.spool_id && x.line ? { mark: "chev", attr: `data-ps="spool" data-id="${x.spool_id}" title="${esc(L("Show in storage"))}"` } : {}));
   ps.el.querySelector(".dlg").innerHTML = `<button class="sheetx" data-ps="close" aria-label="${esc(L("Close"))}">×</button>
@@ -10269,6 +10536,7 @@ async function printSheetAct(b) {
   if (a === "close") return closePrintSheet();
   if (a === "again") return printAgain(p.archive, { printer: p.printer, plate: p.plate });
   if (a === "download") return downloadArchived(p.archive);
+  if (a === "queue") { let m; try { m = await api(`api/archive/${p.archive}/plan`); } catch (e) { return toast(tr(e.message)); } return queueAdd({ ...m, sha: p.archive }, { plate: p.plate }); }
   if (a === "usage") {
     // while the editor is open its own Save is the only one: the big button and "…" would hide it
     const top = ps.el.querySelector(".dmain"); top.hidden = true;

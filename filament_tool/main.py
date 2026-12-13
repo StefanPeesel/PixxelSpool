@@ -26,7 +26,7 @@ from . import settings, insights
 from . import db, jobnames, logic
 from .reader import ReaderThread
 from .homeassistant import HAThread
-from . import archive, auth, bambu, brands, camera, hms, host, logs, notices, offsite, push, remote, stats, updater
+from . import archive, auth, bambu, brands, camera, hms, host, logs, notices, offsite, printqueue, push, remote, stats, updater
 from . import wireless_reader
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -1750,10 +1750,131 @@ def archive_print(sha: str, payload: dict = Body(...)):
             raise logic.InventoryError("The printer allows this only in LAN-only mode with developer mode")
         raise logic.InventoryError("The printer refused the command")
     archive.touch(sha)
+    if payload.get("queue") not in (None, ""):         # started from the print queue: one copy of it done
+        with db.session(write=True) as conn:
+            printqueue.started(conn, payload["queue"])
+        broadcast({"type": "queue"})
     return {"ok": True}
 
 
-_reprint_lock, _reprinting = threading.Lock(), set()     # printers a print file is being sent to right now (archive_print)
+_reprint_lock, _reprinting = threading.Lock(), set()
+
+
+# ---------------------------------------------------------------- print queue (printqueue.py)
+
+@app.post("/api/archive/upload")
+async def archive_upload(request: Request, name: str = ""):
+    """A sliced print file (.gcode.3mf) into the print archive, to print it or put it into the queue."""
+    blob = await request.body()
+    if not blob:
+        raise logic.InventoryError("No file received")
+    if len(blob) > 1024 ** 3:
+        raise logic.InventoryError("The file is too large")
+    if not archive.on():
+        raise logic.InventoryError("Turn on the print archive in the options first")
+    import io, zipfile
+    try:
+        info = await asyncio.to_thread(archive.describe, zipfile.ZipFile(io.BytesIO(blob)))
+    except (zipfile.BadZipFile, ValueError):
+        raise logic.InventoryError("This is not a valid 3MF file.")
+    if not info["plates"]:
+        raise logic.InventoryError("This file is not sliced yet: in Bambu Studio choose File › Export › Export plate sliced file and load the .gcode.3mf.")
+    sha = await asyncio.to_thread(archive.keep, blob, str(name or "print")[:200])
+    if not sha:
+        raise logic.InventoryError("There is no room left in the print archive for this file")
+    broadcast({"type": "archive"})
+    return archive.meta(sha)
+
+
+def _queue_printers() -> list:
+    out = []
+    for pid in list(_printers):
+        cfg, t = bambu.get(pid) or {}, _printers.get(pid)
+        snap = t.snapshot() if t else {}
+        jb = bambu.job(snap) if t else {}
+        noz = [n["diameter"] for n in (bambu.slot_nozzles(snap).get("*") or []) if n.get("diameter")] if t else []
+        out.append({"id": pid, "name": bambu.name_of(pid), "model": bambu.model_name(cfg.get("serial") or ""), "nozzles": noz,
+                    "online": bool(t and t.state.get("status") == "connected"), "state": jb.get("state") or "",
+                    "left_min": jb.get("remaining_min") or 0, "job": jb.get("name") or ""})
+    return out
+
+
+def _queue_view() -> dict:
+    with db.session() as conn:
+        rows = printqueue.rows(conn)
+    prs = _queue_printers()
+    metas = {}
+    for e in rows:
+        if e["sha"] not in metas:
+            metas[e["sha"]] = archive.meta(e["sha"])
+        e["meta"] = metas[e["sha"]]
+    pl = printqueue.plan(rows, prs)
+    out = []
+    for e in rows:
+        m = e.pop("meta") or {}
+        plate = next((x for x in m.get("plates") or [] if x["plate"] == e["plate"]), {})
+        out.append({**e, **pl["entries"][e["id"]], "name": m.get("name") or "", "model": m.get("model") or "", "gone": not m,
+                    "plates": len(m.get("plates") or []), "grams": plate.get("grams"), "minutes": plate.get("minutes"),
+                    "filaments": plate.get("filaments") or []})
+    return {"entries": out, "printers": [{"id": p["id"], "name": p["name"], "model": p["model"], "online": p["online"],
+                                          "state": p["state"], "job": p["job"], **pl["printers"][p["id"]]} for p in prs]}
+
+
+@app.get("/api/queue")
+def queue_get():
+    return _queue_view()
+
+
+@app.post("/api/queue")
+def queue_add(payload: dict = Body(...)):
+    """{sha, plate, printer (none: the next free fitting one), copies, prefer: {filament id: product id}}"""
+    if not isinstance(payload.get("sha"), str):
+        raise logic.InventoryError("Invalid request")
+    try:
+        with db.session(write=True) as conn:
+            qid = printqueue.add(conn, payload["sha"], payload.get("plate"), payload.get("printer"), payload.get("copies", 1), payload.get("prefer"))
+    except ValueError as e:
+        raise logic.InventoryError(str(e))
+    broadcast({"type": "queue"})
+    return {"id": qid, **_queue_view()}
+
+
+@app.patch("/api/queue/{qid}")
+def queue_change(qid: int, payload: dict = Body(...)):
+    try:
+        with db.session(write=True) as conn:
+            printqueue.change(conn, qid, payload)
+    except ValueError as e:
+        raise logic.InventoryError(str(e))
+    broadcast({"type": "queue"})
+    return _queue_view()
+
+
+@app.put("/api/queue/order")
+def queue_order(payload: dict = Body(...)):
+    with db.session(write=True) as conn:
+        printqueue.order(conn, payload.get("ids"))
+    broadcast({"type": "queue"})
+    return _queue_view()
+
+
+@app.delete("/api/queue/{qid}")
+def queue_remove(qid: int):
+    with db.session(write=True) as conn:
+        printqueue.remove(conn, qid)
+    broadcast({"type": "queue"})
+    return _queue_view()
+
+
+def queue_next(pid: str) -> Optional[str]:
+    """The name of the print that comes next on this printer (for the notice when a print has finished)."""
+    try:
+        v = _queue_view()
+    except Exception:
+        return None
+    nid = next((p["next"] for p in v["printers"] if p["id"] == pid), None)
+    e = next((x for x in v["entries"] if x["id"] == nid), None)
+    return e["name"] if e else None     # printers a print file is being sent to right now (archive_print)
 
 
 @app.get("/api/prints/trash")

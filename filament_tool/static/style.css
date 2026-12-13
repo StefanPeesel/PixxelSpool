@@ -4433,3 +4433,77 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 .optrow .advlink { display: block; padding: 4px 0 0; font-size: 12px; text-align: left; }
 @keyframes advflash { 0%, 100% { background: transparent; } 30%, 70% { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
 .optrow.advflash { animation: advflash 1.8s ease 2; border-radius: 12px; }
+
+/* 1.4 Check 3MF: ring of the colors beside the summary, replacement chips, copies, print / queue */
+.tmfhead { display: flex; gap: 18px; align-items: center; }
+.tmfring { position: relative; width: 132px; height: 132px; flex: none; }
+.tmfring svg { width: 100%; height: 100%; display: block; }
+.tmfring svg circle[data-seg] { transition: opacity .15s, stroke-width .15s; }
+.tmfring svg.hl circle[data-seg]:not(.on) { opacity: .25; }
+.tmfringc { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; font-variant-numeric: tabular-nums; }
+.tmfringc b { font-size: 20px; line-height: 1.1; }
+.tmfringc span { font-size: 14px; color: var(--quiet); font-weight: 600; }
+.tmfheadr { min-width: 0; flex: 1; display: grid; gap: 6px; }
+.tmfcopies { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.stepper { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
+.stepper button { border: 0; background: none; min-width: 32px; min-height: 30px; padding: 0 8px; font-size: 17px; color: var(--ink); cursor: pointer; }
+.stepper button:disabled { opacity: .35; cursor: default; }
+.stepper b { min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+.tmfsw { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.tmfsw .tmfold { opacity: .55; transform: scale(.8); }
+.tmfarrow { color: var(--quiet); font-size: 12px; }
+button.altchip { font: inherit; font-size: 13px; background: var(--card); color: var(--ink); min-height: 28px; }
+button.altchip:hover { border-color: var(--accent); }
+.altchip.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); cursor: default; font-size: 13px; }
+.tmfother { display: block; margin-top: 4px; }
+.tmfother[open] { display: flex; }
+.tmfact { margin-top: 12px; justify-content: flex-end; }
+.tmfslice { margin-top: 10px; }
+@media (max-width: 560px) {
+  .tmfhead { flex-direction: column; align-items: stretch; }
+  .tmfring { align-self: center; }
+  .tmfact button { flex: 1; }
+}
+
+/* 1.4 print queue on top of the print view */
+.qhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.qhead h3 { margin: 0; }
+.qhead .filebtn { margin-left: auto; }
+.qcard > p.sub { margin: 8px 0 0; }
+.qprinters { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 2px; font-size: 14px; }
+.qpr { display: inline-flex; align-items: center; gap: 6px; }
+.qpr i { width: 8px; height: 8px; border-radius: 50%; background: var(--quiet); }
+.qpr.free i { background: var(--good); } .qpr.busy i { background: var(--accent); } .qpr.off i { background: var(--line); }
+.qlist { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.qrow { display: flex; gap: 10px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.qrow.ready { border-color: color-mix(in srgb, var(--good) 60%, var(--line)); background: color-mix(in srgb, var(--good) 6%, var(--card)); }
+.qrow.qwait { opacity: .75; }
+.qrow.qdragging { opacity: .4; }
+.qrow.qover-a { box-shadow: 0 -3px 0 var(--accent); }
+.qrow.qover-b { box-shadow: 0 3px 0 var(--accent); }
+.qgrip { color: var(--quiet); cursor: grab; flex: none; display: flex; }
+.qgrip svg { width: 10px; height: 16px; fill: currentColor; }
+.qthumb { width: 56px; height: 56px; flex: none; border-radius: 8px; background: color-mix(in srgb, var(--ink) 5%, transparent); overflow: hidden; }
+.qthumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.qmain { min-width: 0; display: grid; gap: 2px; }
+.qname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qcount { font-weight: 700; color: var(--accent); }
+.qwhen { font-size: 14px; }
+.qdots { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.qdot { position: relative; display: inline-flex; }
+.qdot.none::after, .qdot.low::after { content: "!"; position: absolute; right: -4px; top: -5px; font-size: 10px; font-weight: 800; line-height: 13px; width: 13px; text-align: center; border-radius: 50%; color: #fff; background: var(--warn); }
+.qdot.none::after { background: var(--bad); }
+.qwarn { font-size: 13px; }
+.qwarn button { margin-left: 6px; }
+.qside { display: flex; align-items: center; gap: 8px; flex: none; }
+.qside select { max-width: 210px; }
+.qbtns { display: inline-flex; gap: 2px; }
+.qbtns button { min-width: 30px; padding: 2px 6px; }
+@media (max-width: 700px) {
+  .qrow { flex-wrap: wrap; }
+  .qgrip { display: none; }
+  .qmain { flex: 1 1 calc(100% - 70px); }
+  .qside { flex: 1 1 100%; justify-content: flex-end; flex-wrap: wrap; }
+  .qside select { max-width: none; flex: 1; }
+}
+.tmflist .tmfname .sub { font-weight: 400; }

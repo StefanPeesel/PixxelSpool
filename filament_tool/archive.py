@@ -58,10 +58,11 @@ def describe(z: zipfile.ZipFile) -> dict:
     sliced plate its grams, minutes and filaments (id, type, color, grams). No plates: not a sliced print file."""
     import xml.etree.ElementTree as ET
     from . import threemf
-    model, count, fids = "", 0, []
+    model, count, fids, noz = "", 0, [], []
     try:
         st = threemf._settings(z)
         model = str(st.get("printer_model") or "")
+        noz = [n["diameter"] for n in threemf._nozzles(st) if n.get("diameter")]     # print queue: the nozzle it was sliced for
         count = min(MAX_FILAMENTS, len(st.get("filament_colour") or st.get("filament_type") or []))
         fids = st.get("filament_ids") if isinstance(st.get("filament_ids"), list) else []
     except (KeyError, ValueError, zipfile.BadZipFile, AttributeError):
@@ -90,7 +91,7 @@ def describe(z: zipfile.ZipFile) -> dict:
                 count = max([count] + [x["id"] for x in fils])
     except (KeyError, ET.ParseError):
         pass
-    return {"model": model, "filaments": count, "plates": plates}
+    return {"model": model, "filaments": count, "plates": plates, "nozzles": noz}
 
 
 def _meta_path(f: Path) -> Path:
@@ -140,7 +141,7 @@ def keep(data, name: str, model: str = "") -> Optional[str]:
             if not base.lower().endswith(".3mf"):
                 base += ".gcode.3mf"
             _write_meta(f, {"name": base, "size": len(raw), "model": info["model"] or model, "filaments": info["filaments"],
-                            "plates": info["plates"], "added": _now(), "used": _now()})
+                            "plates": info["plates"], "nozzles": info["nozzles"], "added": _now(), "used": _now()})
         except OSError as e:
             log.warning("Print archive: %s not kept: %s", name, e)
             return None
@@ -239,11 +240,22 @@ def usage() -> dict:
     return {"count": len(fs), "bytes": sum(_room(f, m) for f, m in fs), "file_bytes": sum(m.get("size") or 0 for _, m in fs), "limit": limit()}
 
 
+def _queued() -> set:
+    """Files waiting in the print queue: they stay when room is needed."""
+    from . import printqueue
+    try:
+        with db.session() as conn:
+            return printqueue.shas(conn)
+    except Exception:       # never let the queue keep the archive from making room
+        return set()
+
+
 def prune_plan(lim: Optional[int] = None, keep_sha: str = "") -> list:
     """ARC-1: the files that go to fit into lim bytes (default: the limit set): the ones printed longest ago first,
     but only as many as needed: one an older file's removal made room for anyway stays. [(path, meta, bytes)],
     printed longest ago first. The confirmation in Options › Printer lists exactly these."""
     lim = limit() if lim is None else lim
+    queued = _queued()
     fs = sorted(((f, m, _room(f, m)) for f, m in _files()),
                 key=lambda x: (x[1].get("used") or x[1].get("added") or "", x[0].stem))     # as Options › Printer shows it
     total = sum(x[2] for x in fs)
@@ -251,7 +263,7 @@ def prune_plan(lim: Optional[int] = None, keep_sha: str = "") -> list:
     for x in fs:
         if total <= lim:
             break
-        if x[0].stem != keep_sha:
+        if x[0].stem != keep_sha and x[0].stem not in queued:
             gone.append(x)
             total -= x[2]
     for x in reversed(gone[:]):     # the newest of them first: still fits without removing it → it stays
@@ -316,7 +328,7 @@ def _prune(keep_sha: str = "") -> None:
             short = False
         if not short:
             break
-        if f.stem == keep_sha:
+        if f.stem == keep_sha or f.stem in _queued():
             continue
         remove(f.stem)
         log.info("Print archive: %s removed (the disk runs short)", m.get("name"))
