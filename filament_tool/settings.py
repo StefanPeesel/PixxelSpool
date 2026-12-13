@@ -54,6 +54,7 @@ DEFAULTS = {
     "lang": "",               # UI language: de | en | es ("" = not chosen yet: follow the browser, fall back to English)
     "ha_on": True,            # Home Assistant on/off, credentials are kept
     "climate": {},            # per cabinet: {"temp": entity_id, "hum": entity_id, "max_hum": 50}
+    "plugs": {},              # a plug of Home Assistant per printer: {printer id: "switch.…"}
     "room": {},               # #175: room air sensors {"temp", "hum", "co2", "pm25", "air": entity_id, "co2_max": 1000, "pm25_max": 25}
     "camera": "off",          # camera in the printer card: off | eco (1 fps) | smooth (5 fps) | max (all frames)
     "update_check": True,
@@ -244,7 +245,7 @@ def load() -> dict:
     if "update_channel" not in data and data.get("update_pre"):
         data = {**data, "update_channel": "alpha"}      # before beta.1 the switch offered alpha and beta together
     for k, v in data.items():
-        if k in out and k not in ("climate", "min_stock", "today", "room") and isinstance(out[k], dict) and isinstance(v, dict):
+        if k in out and k not in ("climate", "min_stock", "today", "room", "plugs") and isinstance(out[k], dict) and isinstance(v, dict):
             out[k].update({kk: vv for kk, vv in v.items() if kk in out[k]})
         elif k in out:
             out[k] = v
@@ -685,6 +686,9 @@ def save(patch: dict) -> dict:
                                 # green range in the chart: up to ok_hum, yellow from there up to the warning limit
                                 "ok_hum": _clamp(v.get("ok_hum"), 5, mx - 1, max(5, mx - 10))}
             cur["climate"] = clean
+        if isinstance(patch.get("plugs"), dict):
+            cur["plugs"] = {str(k)[:20]: v for k, v in patch["plugs"].items()
+                            if re.fullmatch(r"p\d{1,3}", str(k)) and isinstance(v, str) and re.fullmatch(r"switch\.[\w.]{1,120}", v)}
         if isinstance(patch.get("room"), dict):
             r = patch["room"]
             ent = lambda x: x if isinstance(x, str) and re.fullmatch(r"sensor\.[\w.]+", x or "") else ""

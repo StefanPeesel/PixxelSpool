@@ -289,6 +289,58 @@ def sensors(states: list) -> list:
     return sorted(out, key=lambda x: (x["kind"], x["name"].lower()))
 
 
+def switches(states: list) -> list:
+    """Switches for the plug pickers in the options: plugs (device class outlet) first."""
+    out = []
+    for st in states:
+        if not st["entity_id"].startswith("switch."):
+            continue
+        a = st.get("attributes") or {}
+        out.append({"entity": st["entity_id"], "name": a.get("friendly_name") or st["entity_id"], "state": st.get("state"),
+                    "outlet": a.get("device_class") == "outlet"})
+    return sorted(out, key=lambda x: (not x["outlet"], x["name"].lower()))
+
+
+def plugs(states_by_id: dict, picked: dict) -> dict:
+    """The printers' plugs: {printer id: {entity, name, state "on" / "off" / "unavailable"}}."""
+    out = {}
+    for pid, ent in (picked or {}).items():
+        st = states_by_id.get(ent or "")
+        if ent and str(ent).startswith("switch."):
+            out[pid] = {"entity": ent, "name": ((st or {}).get("attributes") or {}).get("friendly_name") or ent,
+                        "state": (st or {}).get("state") or "unavailable"}
+    return out
+
+
+def switch(entity: str, on: bool) -> None:
+    """Switch a plug in Home Assistant (only switch.* entities). Raises ValueError when that fails."""
+    if not re.fullmatch(r"switch\.[\w.]{1,120}", entity or ""):
+        raise ValueError("Not a switch")
+    cfg = load_config()
+    if not cfg:
+        raise ValueError("Home Assistant is not connected")
+    body, path = {"entity_id": entity}, "/api/services/switch/" + ("turn_on" if on else "turn_off")
+    if cfg.get("managed"):
+        from . import supervisor
+        try:
+            status, _ = supervisor.request("POST", "/core" + path, body)
+        except OSError as e:
+            raise ValueError(f"Home Assistant not reachable ({e})")
+        if status != 200:
+            raise ValueError(f"Home Assistant responds with {status}")
+        return
+    req = urllib.request.Request(cfg["url"].rstrip("/") + path, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Authorization": "Bearer " + cfg["token"], "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            if r.status != 200:
+                raise ValueError(f"Home Assistant responds with {r.status}")
+    except urllib.error.HTTPError as e:
+        raise ValueError(f"Home Assistant responds with {e.code}")
+    except (urllib.error.URLError, OSError) as e:
+        raise ValueError(f"Home Assistant not reachable ({getattr(e, 'reason', e)})")
+
+
 def _pick(states_by_id: dict, entity: str, kind: str) -> Optional[dict]:
     """The state of a picked sensor, only if it really is a sensor of that kind: a saved entity ID never reads any
     other entity of Home Assistant (location, alarms …), whoever sent it."""
@@ -334,7 +386,8 @@ class HAThread(threading.Thread):
     def __init__(self, on_change: Callable[[dict], None]):
         super().__init__(daemon=True, name="homeassistant")
         self.on_change = on_change
-        self.state = {"status": "off", "detail": "not set up (optional)", "climate": {}, "sensors": [], "room": {}}
+        self.state = {"status": "off", "detail": "not set up (optional)", "climate": {}, "sensors": [], "room": {},
+                      "switches": [], "plugs": {}}
         self._wake = threading.Event()
         self._saved = 0.0
 
@@ -345,13 +398,13 @@ class HAThread(threading.Thread):
         from . import settings
         while True:
             self._wake.clear()
-            before = (self.state["status"], json.dumps([self.state.get("climate"), self.state.get("room")], sort_keys=True))
+            before = (self.state["status"], json.dumps([self.state.get("climate"), self.state.get("room"), self.state.get("plugs")], sort_keys=True))
             st = settings.load()
             cfg = load_config()
             if cfg is None:
-                self.state.update(status="off", detail="not set up (optional)", climate={}, sensors=[], room={})
+                self.state.update(status="off", detail="not set up (optional)", climate={}, sensors=[], room={}, switches=[], plugs={})
             elif not st.get("ha_on", True):
-                self.state.update(status="off", detail="switched off", climate={}, sensors=[], room={})
+                self.state.update(status="off", detail="switched off", climate={}, sensors=[], room={}, switches=[], plugs={})
             else:
                 try:
                     states = fetch_states(cfg)
@@ -363,7 +416,8 @@ class HAThread(threading.Thread):
                             climate[key] = {"temp": t, "hum": h, "max_hum": c.get("max_hum", 50)}
                     sens = sensors(states)
                     self.state.update(status="connected", detail=f"{len(sens)} sensors", climate=climate, sensors=sens,
-                                      room=room(by_id, st.get("room") or {}))
+                                      room=room(by_id, st.get("room") or {}), switches=switches(states),
+                                      plugs=plugs(by_id, st.get("plugs") or {}))
                     seen = (len(sens), repr(climate))     # #184: only when something changed, not every 30 s
                     if seen != getattr(self, "_logged", None):
                         self._logged = seen
@@ -379,7 +433,7 @@ class HAThread(threading.Thread):
                     log.warning("Home Assistant: %s", e)
                     self.state.update(status="error", detail=str(e)[:200])
             self.state["polled"] = time.time()
-            if (self.state["status"], json.dumps([self.state.get("climate"), self.state.get("room")], sort_keys=True)) != before:
+            if (self.state["status"], json.dumps([self.state.get("climate"), self.state.get("room"), self.state.get("plugs")], sort_keys=True)) != before:
                 self.on_change({"changed": []})
             try:
                 wait = settings.load()["ha_poll_seconds"]

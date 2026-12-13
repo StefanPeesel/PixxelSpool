@@ -2845,6 +2845,12 @@ def ha_sync():
     return {k: v for k, v in _ha.state.items() if k != "sensors"}
 
 
+@app.get("/api/ha/switches")
+def ha_switches():
+    """Switches from Home Assistant (plugs first) for assigning a plug to a printer."""
+    return (_ha.state.get("switches") if _ha else None) or []
+
+
 @app.get("/api/ha/sensors")
 def ha_sensors():
     """Temperature and humidity sensors from Home Assistant for assigning them to cabinets."""
@@ -3261,7 +3267,7 @@ def put_settings(payload: dict = Body(...)):
     if cur.get("log_detail") != old.get("log_detail"):
         logs.set_detail(bool(cur.get("log_detail")))
         logging.getLogger("logs").info("Detailed log %s", "on" if cur.get("log_detail") else "off")
-    if _ha and any(cur.get(k) != old.get(k) for k in ("ha_on", "climate", "room", "ha_poll_seconds")):
+    if _ha and any(cur.get(k) != old.get(k) for k in ("ha_on", "climate", "room", "plugs", "ha_poll_seconds")):
         _ha.reload()
     if _reader and any(cur.get(k) != old.get(k) for k in ("reader", "pn532_bus", "pn532_addr", "pn532_port")):
         _reader_state.update(status="starting", detail="Switching reader …")
@@ -3797,6 +3803,34 @@ def printer_light(payload: dict = Body(...)):
     return {"ok": True, "light": "on" if payload.get("on") else "off"}
 
 
+@app.post("/api/printer/plug")
+def printer_plug(payload: dict = Body(...)):
+    """Switch the printer's plug in Home Assistant (Options › Home Assistant): {"printer": id, "on": bool, "force"}.
+    Off while it prints only with force (the page asks first)."""
+    pid = _pid(payload.get("printer") or "")
+    ent = (settings.load().get("plugs") or {}).get(pid)
+    if not ent:
+        raise logic.InventoryError("No plug for this printer")
+    on = bool(payload.get("on"))
+    t = _printers.get(pid)
+    if not on and not payload.get("force") and t and t.state.get("status") == "connected" \
+            and bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):
+        raise logic.InventoryError("The printer is printing")
+    from . import homeassistant
+    try:
+        homeassistant.switch(ent, on)
+    except ValueError as e:
+        logging.getLogger("homeassistant").warning("Plug %s not switched: %s", ent, e)
+        raise logic.InventoryError("Home Assistant did not switch the plug")
+    if _ha:
+        p = (_ha.state.get("plugs") or {}).get(pid)
+        if p:
+            p["state"] = "on" if on else "off"       # until the next poll says it
+        _ha.reload()
+    broadcast({"type": "changed"})
+    return {"ok": True, "state": "on" if on else "off"}
+
+
 @app.post("/api/printer/reread")
 def printer_reread(payload: dict = Body(...)):
     """Let the AMS read a slot's tag again: {"printer": id, "entity": "bambu:<slot>"} (not the external holders).
@@ -3985,6 +4019,9 @@ def printer_image_delete(pid: str):
 def _printer_card(pid: str, t) -> dict:
     head = {"id": pid, "printer_name": bambu.name_of(pid), "status": t.state.get("status", "off"), "detail": t.state.get("detail", ""),
             "image": bambu.image_version(pid)}
+    plug = ((_ha.state.get("plugs") if _ha else None) or {}).get(pid)
+    if plug:        # its plug in Home Assistant: switchable also while the printer is off
+        head["plug"] = plug
     if t.state.get("status") != "connected":
         return {**head, "connected": False}
     snap = t.snapshot()

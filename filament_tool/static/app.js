@@ -8555,6 +8555,10 @@ loadHaCfg();
 // sensors and limits count right away
 $("#haclim").addEventListener("change", (e) => {
   if (!e.target.matches("select, input")) return;
+  if (e.target.dataset.plug) {
+    const plugs = Object.fromEntries([...document.querySelectorAll("#plugcfg [data-plug]")].filter((x) => x.value).map((x) => [x.dataset.plug, x.value]));
+    return saveSettings({ plugs }).then(() => setTimeout(loadPrinter, 1500));
+  }
   climLimits();
   saveSettings({ ha_poll_seconds: $("#setPoll").value || 30, climate: readClimateCfg(), room: readRoomCfg() }).then(() => setTimeout(refresh, 1500));
 });
@@ -8591,10 +8595,24 @@ async function askKeepData(name, what) {
 
 // ------------------------------------------------------------ cabinet climate (Home Assistant sensors)
 let haSensors = null, climData = null, climDays = +pref("climDays", "7"), climOpen = pref("climOpen", "1") === "1";
-async function loadSensors() { try { haSensors = await api("api/ha/sensors"); } catch (e) { haSensors = []; } drawClimateCfg(); }
+let haSwitches = null;
+async function loadSensors() {
+  try { [haSensors, haSwitches] = await Promise.all([api("api/ha/sensors"), api("api/ha/switches").catch(() => [])]); } catch (e) { haSensors = []; }
+  drawClimateCfg();
+}
+// a plug of Home Assistant per printer (shown in the printer card next to the light)
+function drawPlugCfg() {
+  const box = $("#plugcfg"); if (!box) return;
+  const prs = printerData?.printers || [], cur = SET().plugs || {}, list = haSwitches || [];
+  $("#plugsec").hidden = !prs.length;
+  box.innerHTML = prs.map((p) => `<label class="optrow hapick"><span>${esc(p.printer_name || p.id)}</span><select data-plug="${esc(p.id)}"><option value="">${L("none")}</option>`
+    + list.map((x) => `<option value="${esc(x.entity)}"${x.entity === cur[p.id] ? " selected" : ""}>${esc(x.name)}${x.outlet ? "" : ` (${esc(x.entity)})`}</option>`).join("")
+    + (cur[p.id] && !list.some((x) => x.entity === cur[p.id]) ? `<option value="${esc(cur[p.id])}" selected>${esc(L("not found"))}: ${esc(cur[p.id])}</option>` : "")
+    + `</select></label>`).join("");
+}
 function drawClimateCfg() {
   const box = $("#climatecfg"); if (!box || !overview) return;
-  drawRoomCfg();
+  drawRoomCfg(); drawPlugCfg();
   const cfg = SET().climate || {}, list = haSensors || [], no = $("#haNoSens");
   // sensors that were renamed or removed in Home Assistant: nothing comes from them any more
   const used = [...Object.values(cfg).flatMap((v) => [v?.temp, v?.hum]), ...ROOM_KINDS.map(([k]) => (SET().room || {})[k])].filter(Boolean);
@@ -8767,6 +8785,7 @@ const PRINTER_SVG = `<svg class="printerpic" viewBox="0 0 64 64" fill="none" str
   <path d="M16 24h32"/><rect x="27" y="22" width="10" height="7" rx="1.2"/><path d="M32 29v3"/>
   <path d="M18 43h28"/><path d="M26 43v-4h12v4"/><circle cx="14" cy="53" r="1.4"/><path d="M20 53h12"/></svg>`;
 let printerData = null, rackOpen = pref("rackOpen", "0") === "1", extOpen = pref("extOpen", "");
+const PLUG_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></svg>`;
 const LIGHT_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z"/></svg>`;
 async function loadPrinter() {
   try { printerData = await api("api/printer"); } catch (e) { printerData = null; }
@@ -8919,7 +8938,7 @@ let pSingleOpen = pref("pSingleOpen", SMALL_SCREEN ? "0" : "1") === "1";
 const PACTIVE = ["running", "prepare", "pause", "slicing"];
 function printersShown() {
   const all = printerData?.printers || [];
-  const list = all.length > 1 ? all : all.filter((p) => p.connected);
+  const list = all.length > 1 ? all : all.filter((p) => p.connected || p.plug);     // with a plug: to switch it on
   const rank = (p) => (p.connected ? 0 : 2) + (PACTIVE.includes(p.state) ? 0 : 1);
   return [...list].sort((a, b) => rank(a) - rank(b));
 }
@@ -9064,14 +9083,16 @@ function drawPrinter() {
     const pill = p.connected ? `<span class="pill ${pcls(p)}">${esc(doneOld ? L("Ready") : tr(p.state_text))}</span>${loudMsgs(p).length ? ` <span class="pill ${msgCls(p)}">${Lp(loudMsgs(p).length, "{0} message", "{0} messages")}</span>` : ""}` : "";
     const light = p.connected && p.light && (isOpen || !multi) && !PACTIVE.includes(p.state) ?   // hidden while printing: no accidental switch-off mid-print
        `<button class="plight ${p.light === "on" ? "on" : ""}" data-light="${esc(p.id)}" title="${esc(L(p.light === "on" ? "Turn light off" : "Turn light on"))}" aria-pressed="${p.light === "on"}">${LIGHT_SVG}<span class="vh">${L("Lamp")}</span></button>` : "";
+    const pg = p.plug, pgOn = pg?.state === "on", pgOff = !pg || pg.state === "unavailable";
+    const plug = pg ? `<button class="plight pplug ${pgOn ? "on" : ""}" data-plug="${esc(p.id)}"${pgOff ? " disabled" : ""} title="${esc(pgOff ? L("Plug not reachable") : L(pgOn ? "Switch plug off" : "Switch plug on"))} · ${esc(pg.name)}" aria-pressed="${pgOn}">${PLUG_SVG}<span class="vh">${L("Plug")}</span></button>` : "";
     return `<div class="pcard ${isOpen ? "open" : ""} ${p.connected ? "" : "off"}" data-pid="${esc(p.id)}">
-      <div class="phead ${p.connected ? "fold" : ""}">${printerPic(p)}<div class="grow"><b>${title}</b><div>${pill}</div></div>${light}${p.connected ? `<span class="chev">›</span>` : ""}</div>
+      <div class="phead ${p.connected ? "fold" : ""}">${printerPic(p)}<div class="grow"><b>${title}</b><div>${pill}</div></div>${plug}${light}${p.connected ? `<span class="chev">›</span>` : ""}</div>
       ${isOpen ? `<div class="pcamslot"></div><div class="pinfo">${pfull(p)}</div>` : pmini(p) + pams(p, false)}</div>`;
   }).join("");
   const slot = el.querySelector(".pcard.open .pcamslot");
   if (!big) { if (slot) slot.append(tg, box); else el.append(tg, box); } else if (slot) slot.append(tg); else el.append(tg);
   el.querySelectorAll(".phead.fold").forEach((h) => (h.onclick = (e) => {
-    if (e.target.closest("[data-light]")) return;
+    if (e.target.closest("[data-light], [data-plug]")) return;
     const id = h.parentElement.dataset.pid, opening = !h.parentElement.classList.contains("open");
     if (multi) { pOpen = pOpen === id ? "" : id; setPref("pOpen", pOpen); }
     else { pSingleOpen = !pSingleOpen; setPref("pSingleOpen", pSingleOpen ? "1" : "0"); }
@@ -9107,6 +9128,19 @@ function drawPrinter() {
     const p = list.find((x) => x.id === lb.dataset.light), on = p.light !== "on"; lb.disabled = true;
     try { await api("api/printer/light", { method: "POST", body: { on, printer: p.id } }); p.light = on ? "on" : "off"; drawPrinter(); setTimeout(loadPrinter, 2500); }
     catch (err) { toast(err.message); lb.disabled = false; }
+  }));
+  // the printer's plug in Home Assistant (Options › Home Assistant); off while it prints only after asking
+  el.querySelectorAll("[data-plug]").forEach((pb) => (pb.onclick = async (e) => {
+    e.stopPropagation();
+    const p = list.find((x) => x.id === pb.dataset.plug), on = p.plug?.state !== "on";
+    let force = false;
+    if (!on && PACTIVE.includes(p.state)) {
+      if (!await ask(L("{0} is printing. Switch its plug off anyway? The print will be lost.", p.printer_name), { warn: true, title: L("Switch plug off"), ok: L("Switch off") })) return;
+      force = true;
+    }
+    pb.disabled = true;
+    try { await api("api/printer/plug", { method: "POST", body: { printer: p.id, on, force } }); p.plug.state = on ? "on" : "off"; drawPrinter(); setTimeout(loadPrinter, 3000); }
+    catch (err) { toast(err.message); pb.disabled = false; }
   }));
   el.querySelectorAll(".pcheck li[data-spool]").forEach((li) => (li.onclick = async () => showSpool(await api(`api/spools/${li.dataset.spool}`))));
   // the × on a finished or failed print: hidden until the next print starts (the server remembers it)

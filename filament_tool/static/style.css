@@ -4535,3 +4535,5 @@ button.altchip:hover { border-color: var(--accent); }
 .haideas summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .haideas ul { padding-left: 20px; margin: 6px 0; }
 .haideas li { margin: 5px 0; }
+
+.printer .pplug.on { background: var(--accent); border-color: var(--accent); color: #fff; }
