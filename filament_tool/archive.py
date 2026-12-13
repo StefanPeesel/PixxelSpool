@@ -58,12 +58,13 @@ def describe(z: zipfile.ZipFile) -> dict:
     sliced plate its grams, minutes and filaments (id, type, color, grams). No plates: not a sliced print file."""
     import xml.etree.ElementTree as ET
     from . import threemf
-    model, count = "", 0
+    model, count, fids = "", 0, []
     try:
         st = threemf._settings(z)
         model = str(st.get("printer_model") or "")
         count = min(MAX_FILAMENTS, len(st.get("filament_colour") or st.get("filament_type") or []))
-    except (KeyError, ValueError, zipfile.BadZipFile):
+        fids = st.get("filament_ids") if isinstance(st.get("filament_ids"), list) else []
+    except (KeyError, ValueError, zipfile.BadZipFile, AttributeError):
         pass
     plates = []
     try:
@@ -76,6 +77,13 @@ def describe(z: zipfile.ZipFile) -> dict:
                          "color": "#" + (fe.get("color") or "").lstrip("#")[:6].upper(), "grams": round(_f(fe.get("used_g")) or 0, 2)}
                         for fe in p.findall("filament")]
                 fils = [x for x in fils if 0 < x["id"] <= MAX_FILAMENTS and x["grams"] > 0]     # COD-6: no id 10^9
+                # RM-6: the Bambu filament id (e.g. GFA00 = PLA Basic) of each filament, from slice_info or the project
+                # settings: with the color it names the product for "Print again" (entries without it work as before)
+                idx = {int(_f(fe.get("id")) or 0): fe.get("tray_info_idx") for fe in p.findall("filament")}
+                for x in fils:
+                    fid = idx.get(x["id"]) or (fids[x["id"] - 1] if x["id"] <= len(fids) else "")
+                    if isinstance(fid, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,24}", fid):
+                        x["fid"] = fid
                 sec = _f(meta.get("prediction"))
                 plates.append({"plate": int(meta["index"]), "grams": round(_f(meta.get("weight")) or sum(x["grams"] for x in fils), 1),
                                "minutes": round(sec / 60) if sec else None, "filaments": fils})

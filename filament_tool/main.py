@@ -1601,8 +1601,9 @@ def archive_thumb(sha: str, plate: int = 0, big: int = 0):
 
 
 @app.get("/api/archive/{sha}/toolpath")
-def archive_toolpath(sha: str, plate: int = 0, gz: int = 0):
-    """The 3D preview of a plate (toolpath.py); gz=1: gzip-compressed as kept, the browser unpacks it."""
+def archive_toolpath(sha: str, plate: int = 0, gz: int = 0, full: int = 0):
+    """The 3D preview of a plate (toolpath.py); gz=1: gzip-compressed as kept, the browser unpacks it; full=1: with
+    the infill and inner walls a big print leaves out (up to toolpath.FULL_MAX, kept apart)."""
     import gzip
     import zipfile
     import zlib
@@ -1610,7 +1611,7 @@ def archive_toolpath(sha: str, plate: int = 0, gz: int = 0):
     from . import toolpath
     m = _archived(sha)
     try:
-        data = toolpath.cached(archive.path(sha), plate or (m["plates"][0]["plate"] if m.get("plates") else 1))
+        data = toolpath.cached(archive.path(sha), plate or (m["plates"][0]["plate"] if m.get("plates") else 1), bool(full))
     except (KeyError, OSError):
         raise logic.InventoryError("The print file has no paths for this plate")
     except (zipfile.BadZipFile, zlib.error, EOFError):      # ARC-9: damaged inside (the directory alone was fine)
@@ -1656,10 +1657,42 @@ def archive_plan(sha: str):
             for x in bambu.ha_trays(t.snapshot(), bambu.model_name(cfg.get("serial") or "")):
                 if x.get("type") and x["type"] != "Empty":
                     slots.append({"gid": int(x["entity"].split(":", 1)[1]), "name": x["name"], "type": x["type"],
-                                  "color": x["color"], "label": x.get("label") or ""})
+                                  "color": x["color"], "label": x.get("label") or "", "fid": x.get("filament_id") or ""})
         out.append({"id": pid, "name": bambu.name_of(pid), "model": bambu.model_name(cfg.get("serial") or ""), "why": why,
                     "slots": slots, "pick": {p["plate"]: archive.suggest(p["filaments"], slots) for p in m.get("plates") or []} if slots else {}})
-    return {**m, "printers": out}
+    # RM: per plate the spools of the last print of this file (with their product), so the dialog maps each filament
+    # to the spool used last time (in the AMS) or says where it lies in the storage
+    last: dict = {}
+    with db.session() as conn:
+        for r in conn.execute("SELECT plate, detail FROM prints WHERE archive = ? ORDER BY ts DESC, id DESC", (sha,)):
+            try:
+                rows = [d for d in json.loads(r["detail"] or "[]") if isinstance(d, dict) and d.get("spool_id")]
+            except (TypeError, ValueError):
+                continue
+            k = r["plate"] or (m["plates"][0]["plate"] if m.get("plates") else 1)
+            if rows and k not in last:
+                last[k] = []
+                for d in rows:
+                    sp = conn.execute(logic.SPOOL_SELECT + " WHERE s.id = ?", (d["spool_id"],)).fetchone()
+                    if sp:
+                        last[k].append({"spool_id": sp["id"], "grams": d.get("grams") or 0, "product_id": sp["product_id"], "line": sp["line"],
+                                        "hex": sp["hex"], "bambu_no": sp["bambu_no"], "color_name": sp["color_name"],
+                                        "name_en": sp["name_en"], "name_de": sp["name_de"], "status": sp["status"]})
+        # RM-6: a filament with its Bambu filament id (kept since 1.2): the product of that line with the closest color,
+        # so a file never printed still finds the same product (Bambu color number) in the AMS or the storage
+        plates = []
+        for p in m.get("plates") or []:
+            fils = []
+            for fe in p.get("filaments") or []:
+                fe = dict(fe)
+                if fe.get("fid"):
+                    best = min(((archive._cdist(fe["color"], r["hex"]), r) for r in conn.execute(
+                        "SELECT id, bambu_no, hex FROM products WHERE material_id = ? AND hex IS NOT NULL", (fe["fid"],))), default=None, key=lambda t: t[0])
+                    if best and best[0] <= 24:
+                        fe.update(product_id=best[1]["id"], bambu_no=best[1]["bambu_no"])
+                fils.append(fe)
+            plates.append({**p, "filaments": fils})
+    return {**m, "plates": plates, "printers": out, "last": last}
 
 
 @app.post("/api/archive/{sha}/print")

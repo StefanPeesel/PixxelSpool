@@ -6,7 +6,8 @@ The result starts with a uint32 (little-endian) giving the length of a JSON head
 - per layer, how many segments there are up to its end, and its height z;
 - box, bed and origin in mm;
 - the feature names;
-- whether the paths were thinned out (big prints).
+- whether the paths were thinned out (big prints), and what was left out ("hidden": the classes of _HIDDEN, 1 sparse
+  infill, 2 solid infill, 3 inner walls; 0: the outside itself made coarser); "full": built with full=True.
 
 After the head, each segment is 16 bytes:
 - x0, y0, x1, y1 and z as uint16, in 1/100 mm from the origin;
@@ -15,10 +16,12 @@ After the head, each segment is 16 bytes:
 - filament and feature (index into the head's "features") as uint8.
 
 Nearly straight runs become one segment (TOL). A big print leaves out what is hidden inside, first the sparse infill, then
-the solid infill, then the inner walls, until it fits into MAX_SEG.
+the solid infill, then the inner walls, until it fits into MAX_SEG. On request ("Show everything") the full preview keeps
+them all, up to FULL_MAX (then it leaves out the same way, and says so).
 
 The result is computed once per plate (one pass over the G-code). It is kept gzip-compressed beside the archived file
-(<sha>.p<plate>.v<VERSION>.bin) and goes with it.
+(<sha>.p<plate>.v<VERSION>.bin, the full one <sha>.p<plate>.full.v<VERSION>.bin) and goes with it (counts toward the
+archive limit, archive._room).
 """
 from __future__ import annotations
 
@@ -38,6 +41,7 @@ from typing import Optional
 log = logging.getLogger("archive")
 VERSION = 3                 # ARC-6: 3 = capped at MAX_SEG (older, oversized previews are made again once)
 MAX_SEG = 300_000           # segments a phone still turns smoothly
+FULL_MAX = 4_000_000        # "Show everything": 64 MB of segments, what a desktop browser still draws
 # mm a point may lie off a straight line and still be left out, by the size of the G-code (MB): a big print is
 # seen from further away
 TOL = ((15, 0.05), (40, 0.1), (None, 0.2))
@@ -263,11 +267,11 @@ class _Paths:
         if self.zs:
             self.marks.append(tuple(self.counts))
 
-    def result(self) -> tuple:
+    def result(self, limit: int = MAX_SEG) -> tuple:
         """The segments layer by layer (the classes a big print leaves out are gone), the segments up to the end of
-        each layer, and whether something was left out."""
+        each layer, whether something was left out and what (the classes; 0: the outside made coarser)."""
         keep = [0, 3, 2, 1]
-        while len(keep) > 1 and sum(self.counts[c] for c in keep) > MAX_SEG:
+        while len(keep) > 1 and sum(self.counts[c] for c in keep) > limit:
             keep.pop()
         out, ends, prev = bytearray(), [], (0, 0, 0, 0)
         for mark in self.marks:
@@ -275,14 +279,15 @@ class _Paths:
                 out += self.parts[c][prev[c] * 16:mark[c] * 16]
             ends.append(len(out) // 16)
             prev = mark
-        thinned = any(self.counts[c] for c in range(4) if c not in keep)
-        for _ in range(6):      # ARC-6: the outside alone still too much: longer segments, then fewer (MAX_SEG holds)
+        hidden = [c for c in (1, 2, 3) if c not in keep and self.counts[c]]
+        for _ in range(6):      # ARC-6: the outside alone still too much: longer segments, then fewer (limit holds)
             n = len(out) // 16
-            if n <= MAX_SEG:
+            if n <= limit:
                 break
-            out, ends = _coarser(out, ends, math.ceil(n / MAX_SEG), merge=_ < 4)
-            thinned = True
-        return bytes(out), ends, thinned
+            out, ends = _coarser(out, ends, math.ceil(n / limit), merge=_ < 4)
+            if 0 not in hidden:
+                hidden.append(0)
+        return out, ends, bool(hidden), hidden
 
 
 def _coarser(data: bytes, ends: list, k: int, merge: bool = True) -> tuple:
@@ -311,8 +316,9 @@ def _coarser(data: bytes, ends: list, k: int, merge: bool = True) -> tuple:
     return out, new_ends
 
 
-def build(f: Path, plate: int) -> bytes:
-    """The preview of a plate of a print file (see above), not compressed. KeyError: the plate has no G-code."""
+def build(f: Path, plate: int, full: bool = False) -> tuple:
+    """The preview of a plate of a print file (see above), not compressed, as head and segments (written one after
+    the other, see cached). full: up to FULL_MAX segments instead of MAX_SEG. KeyError: the plate has no G-code."""
     from . import threemf
     name = f"Metadata/plate_{int(plate)}.gcode"
     with zipfile.ZipFile(f) as z:
@@ -326,7 +332,8 @@ def build(f: Path, plate: int) -> bytes:
         p = _Paths(bed, origin, tol)
         with z.open(info) as raw:
             p.run(io.TextIOWrapper(raw, encoding="utf-8", errors="replace"))
-    data, layers, thinned = p.result()
+    data, layers, thinned, hidden = p.result(FULL_MAX if full else MAX_SEG)
+    p.parts = None      # the segments by class are not needed any more (a Pi has little memory)
     zs = p.zs[:len(layers)]
     while len(layers) > 1 and layers[-1] == layers[-2]:     # layers without a segment at the end (end G-code)
         layers.pop()
@@ -335,24 +342,36 @@ def build(f: Path, plate: int) -> bytes:
     head = {"v": VERSION, "count": n, "colors": colors, "used": sorted(p.used), "layers": layers,
             "z": [round(v, 3) if v is not None else None for v in zs],
             "box": [round(v, 2) for v in p.box] if n else None, "bed": list(bed) if bed else None,
-            "origin": list(origin), "features": p.features, "thinned": thinned}
+            "origin": list(origin), "features": p.features, "thinned": thinned, "hidden": hidden, "full": full}
     hb = json.dumps(head, separators=(",", ":")).encode()
     hb += b" " * (-len(hb) % 4)
-    log.info("3D preview of %s, plate %d: %d segments, %d layers%s", f.name, plate, n, len(layers),
-             ", inner parts left out" if thinned else "")
-    return struct.pack("<I", len(hb)) + hb + data
+    log.info("3D preview of %s, plate %d%s: %d segments, %d layers%s", f.name, plate, " (full)" if full else "", n,
+             len(layers), ", inner parts left out" if thinned else "")
+    return struct.pack("<I", len(hb)) + hb, data
 
 
-def cached(f: Path, plate: int) -> bytes:
-    """The preview gzip-compressed, from the file beside the archived one or built now (one at a time)."""
-    c = f.with_name(f"{f.stem}.p{int(plate)}.v{VERSION}.bin")
+def cached_path(f: Path, plate: int, full: bool = False) -> Path:
+    """The file with the preview gzip-compressed beside the archived one, built now if missing (one at a time: on a
+    Pi a big print takes a while, the full one more memory)."""
+    c = f.with_name(f"{f.stem}.p{int(plate)}{'.full' if full else ''}.v{VERSION}.bin")
     if c.exists():
-        return c.read_bytes()
+        return c
     with _build:
         if c.exists():
-            return c.read_bytes()
-        data = gzip.compress(build(f, plate), 6)
+            return c
+        head, data = build(f, plate, full)
         tmp = c.with_suffix(".tmp")
-        tmp.write_bytes(data)
-        os.replace(tmp, c)
-        return data
+        try:
+            with gzip.open(tmp, "wb", 6) as out:      # written as it is compressed, no second copy in memory
+                out.write(head)
+                out.write(data)
+            del data
+            os.replace(tmp, c)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return c
+
+
+def cached(f: Path, plate: int, full: bool = False) -> bytes:
+    """The preview gzip-compressed (see cached_path)."""
+    return cached_path(f, plate, full).read_bytes()

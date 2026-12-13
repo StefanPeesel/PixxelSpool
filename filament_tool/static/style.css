@@ -3360,6 +3360,9 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 .v3dbar[hidden] { display: none; }
 .v3dbar input { width: 100%; margin: 0; accent-color: var(--accent); }
 .v3dbar .sub { text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.v3dthin { margin: 0; padding: 0 12px 8px; text-align: center; font-size: 12px; text-wrap: balance; }
+.v3dthin button.linkbtn { padding: 2px; font-size: 12px; color: var(--accent); }
+.v3dthin small { display: block; font-size: 11px; opacity: .8; }
 .reprint .pshot img { max-width: 200px; }
 .reprint .optrow { gap: 10px; }
 .reprint .rpfil { flex-wrap: nowrap; }
@@ -3368,6 +3371,12 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 .reprint .rpfil [data-rpsw] { flex: 0 0 auto; display: inline-flex; }
 .reprint .rpfil .swatch { flex: 0 0 auto; width: 22px; height: 22px; }
 .reprint .rpfil select { flex: 0 1 auto; max-width: 55%; min-width: 0; }
+/* RM: the hint under a filament (not in the AMS: where a spool of it lies; the spool of last time) */
+.reprint .rpfil:has(.rphint) { flex-wrap: wrap; row-gap: 4px; }
+.reprint .rpfil:has(.rphint) > dt { flex: 1 1 0; }
+.reprint .rpfil.rpmiss { background: color-mix(in srgb, var(--warn) 13%, transparent); }
+.reprint .rphint { flex: 1 0 100%; margin: 0; font-size: 12.5px; text-align: left; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; text-wrap: pretty; }
+.reprint .rphint .small { min-height: 0; padding: 3px 10px; font-size: 12.5px; }
 .reprint .rsec { margin: 12px 0 4px; }
 .reprint .check { margin-top: 12px; }
 #print #printbtns { margin-top: 0; }

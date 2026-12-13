@@ -2682,7 +2682,7 @@ let amsSig = "";
 function drawAms() {
   // the AMS in the printer cards: redraw them when the AMS changed (the cards themselves refresh with the printer)
   const sig = JSON.stringify(overview.ams || []) + SET().ams_view + SET().show_ext + SET().lan_control + (printerData?.printers || []).map((p) => (p.locked ? 1 : 0)).join("");
-  if (sig !== amsSig) { amsSig = sig; if (printerData) drawPrinter(); }
+  if (sig !== amsSig) { amsSig = sig; if (printerData) drawPrinter(); reprintAms?.(); }
   const list = (overview.ams || []).filter((t) => !extInCard(t) && !amsInCard(t) && extShown(t)), el = $("#ams");
   el.hidden = !list.length;
   if (!list.length) { el.innerHTML = ""; return; }
@@ -9780,8 +9780,10 @@ function downloadArchived(sha) {
 // resets the view; the slider shows the print up to a layer. viewer3d(box) → { load(url), dispose() }.
 function viewer3d(box) {
   box.innerHTML = `<div class="v3d"><canvas tabindex="0" role="img" aria-label="${esc(L("3D view: drag to turn, scroll or pinch to zoom."))}"></canvas><p class="v3dmsg sub"></p></div>
-    <div class="v3dbar" hidden><input type="range" min="1" step="1" aria-label="${esc(L("Layer"))}"><span class="sub"></span></div>`;
+    <div class="v3dbar" hidden><input type="range" min="1" step="1" aria-label="${esc(L("Layer"))}"><span class="sub"></span></div>
+    <p class="v3dthin sub" role="status" hidden><span></span> <button type="button" class="linkbtn">${esc(L("Show everything"))}</button><small hidden>${esc(L("May stutter on a phone."))}</small></p>`;
   const cv = box.querySelector("canvas"), msg = box.querySelector(".v3dmsg"), bar = box.querySelector(".v3dbar"), rng = bar.querySelector("input"), lab = bar.querySelector("span");
+  const thin = box.querySelector(".v3dthin"), thinBtn = thin.querySelector("button"), thinPhone = thin.querySelector("small");
   // while loading: a small print head lays down layer after layer
   const LOAD = `<span class="v3dload" aria-hidden="true"><span class="v3dplate"></span><span class="v3dstack">${"<i></i>".repeat(7)}</span>
     <b><svg viewBox="0 0 14 17"><rect x="1" y="0" width="12" height="7.5" rx="2.2" fill="currentColor"/><rect x="4" y="7" width="6" height="3" fill="currentColor" opacity=".8"/><path d="M4.3 10h5.4l-1.9 6.2H6.2z" fill="currentColor"/></svg></b></span>`;
@@ -9918,18 +9920,34 @@ function viewer3d(box) {
       ArrowDown: () => (cam.pitch = Math.max(-1.5, cam.pitch - 0.15)), "+": () => zoom(0.75), "=": () => zoom(0.75), "-": () => zoom(1.33), 0: reset }[e.key];
     if (k) { e.preventDefault(); e.stopPropagation(); k(); draw(); }
   };
-  async function load(url) {
-    const my = ++token; head = null; bar.hidden = true; say(L("Loading the 3D view …"), true); draw();
+  // a big print leaves out what is hidden inside (toolpath.py, "thinned"): say what, "Show everything" loads it all
+  let base = "";
+  const hint = (hd, err) => {
+    const h = hd?.hidden || [], inf = h.includes(1) || h.includes(2), walls = h.includes(3);
+    thin.hidden = !err && !hd?.thinned;
+    thinBtn.hidden = !!(err || hd?.full);
+    thinPhone.hidden = thinBtn.hidden || !matchMedia("(pointer: coarse)").matches;
+    thin.firstElementChild.textContent = err || (hd?.full ? L("This print is too big to show everything: some inner parts stay hidden.")
+      : inf && walls ? L("Infill and inner walls are hidden so the 3D view stays smooth.") : inf ? L("Infill is hidden so the 3D view stays smooth.")
+      : L("Some details are left out so the 3D view stays smooth."));
+  };
+  thinBtn.onclick = (e) => { e.stopPropagation(); load(base, true); };
+  async function load(url, full) {
+    const keep = full && head ? +rng.value : 0;     // "Show everything": the same layer and view as before
+    if (!full) base = url;
+    const my = ++token; head = null; bar.hidden = true; thin.hidden = true; say(L("Loading the 3D view …"), true); draw();
     const slow = setTimeout(() => { if (my === token && !head) msg.insertAdjacentHTML("beforeend", `<small class="v3dslow">${esc(L("Big prints take a moment the first time."))}</small>`); }, 5000);
     try {
       const gz = typeof DecompressionStream === "function";
-      const res = await fetch(url + (url.includes("?") ? "&" : "?") + (gz ? "gz=1" : "gz=0"));
+      const res = await fetch(url + (url.includes("?") ? "&" : "?") + (full ? "full=1&" : "") + (gz ? "gz=1" : "gz=0"),
+        full && AbortSignal.timeout ? { signal: AbortSignal.timeout(300000) } : {});
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(tr(d.error || d.detail || "") || L("The 3D view could not be loaded.")); }
       const buf = gz ? await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer() : await res.arrayBuffer();
       if (my !== token || dead) return;
       const hl = new DataView(buf).getUint32(0, true), hd = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl)));
       if (!hd.count) { say(L("No paths found in this print file.")); return; }
-      gl.bindBuffer(gl.ARRAY_BUFFER, segs); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buf, 4 + hl), gl.STATIC_DRAW);
+      gl.getError(); gl.bindBuffer(gl.ARRAY_BUFFER, segs); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buf, 4 + hl), gl.STATIC_DRAW);
+      if (full && gl.getError() === gl.OUT_OF_MEMORY) throw new Error(L("This device has too little memory to show everything."));
       cols = new Float32Array(96).fill(0.6);
       (hd.colors || []).slice(0, 32).forEach((c, i) => { const m = /^#?([0-9a-f]{6})/i.exec(c || ""); if (m) for (let j = 0; j < 3; j++) cols[i * 3 + j] = parseInt(m[1].slice(j * 2, j * 2 + 2), 16) / 255; });
       // the grid under the print: every 10 mm, a little past it
@@ -9937,10 +9955,15 @@ function viewer3d(box) {
       for (let x = x0; x <= x1; x += 10) g.push(x, y0, -0.05, x, y1, -0.05);
       for (let y = y0; y <= y1; y += 10) g.push(x0, y, -0.05, x1, y, -0.05);
       gl.bindBuffer(gl.ARRAY_BUFFER, grid); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(g), gl.STATIC_DRAW); gridN = g.length / 3;
-      head = hd; reset(); say("");
-      rng.max = hd.layers.length; bar.hidden = hd.layers.length < 2; showLayer(hd.layers.length);
-    } catch (e) { if (my === token && !dead) say(e.message || L("The 3D view could not be loaded.")); }
-    finally { clearTimeout(slow); }
+      head = hd; if (!keep) reset(); say("");
+      rng.max = hd.layers.length; bar.hidden = hd.layers.length < 2; showLayer(keep || hd.layers.length); hint(hd);
+    } catch (e) {
+      if (my !== token || dead) return;
+      const m = e.name === "TimeoutError" ? L("The 3D view could not be loaded.") : e.message || L("The 3D view could not be loaded.");
+      if (!full) { say(m); return; }
+      await load(base);       // everything failed: back to the lighter view, the reason beside it
+      if (head && !dead) hint(head, m);
+    } finally { clearTimeout(slow); }
   }
   return { load, dispose() { dead = true; token++; ro.disconnect(); gl.getExtension("WEBGL_lose_context")?.loseContext(); } };
 }
@@ -9961,11 +9984,12 @@ function bind3d(shot, st, url) {
   btn.onclick = (e) => { e.stopPropagation(); st.d3 = !st.d3; show(); };
   show();
 }
+var reprintAms = null;     // RM: set while a "Print again" dialog is open, called when the AMS changed
 async function printAgain(sha, pre = {}) {
   let plan; try { plan = await api(`api/archive/${sha}/plan`); } catch (e) { toast(tr(e.message)); return; }
   const can = plan.printers.filter((p) => !p.why), plates = plan.plates || [];
   const st = { printer: (can.find((p) => p.name === pre.printer) || can[0])?.id || "", plate: plates.some((x) => x.plate === pre.plate) ? pre.plate : plates[0]?.plate,
-    slots: {}, level: true, lapse: false, empty: false };
+    slots: {}, level: true, lapse: false, empty: false, manual: new Set(), last: {} };
   const name = fileStem(plan.name);
   let closed = false;
   // as the print card of the history: the picture (or 3D) big on the left, the info on the right
@@ -9978,6 +10002,60 @@ async function printAgain(sha, pre = {}) {
   // ARC-2: the same material as the server takes it (archive._same_type): PLA fits PLA Matte, PLA Matte not PLA Silk
   const sameType = (a, b) => { const x = String(a || "").toUpperCase().replace(/-/g, " ").split(/\s+/).filter(Boolean), y = String(b || "").toUpperCase().replace(/-/g, " ").split(/\s+/).filter(Boolean);
     return !!(x.length && y.length && x[0] === y[0] && (x.length === 1 || y.length === 1 || x.join(" ") === y.join(" "))); };
+  // RM: the default slot of each filament: (a) the spool of the last print of this file, when it is in this printer's
+  // AMS; (b) else a loaded slot of the same material with the closest color (CIEDE2000), one with the product used last
+  // time first; (c) only within RP_TOL – a clearly other color stays open (with a hint where a fitting spool lies).
+  // One slot per color: a slot already given to another color only when no other close one is left
+  const RP_TOL = 15, labOf = (c) => /^#?[0-9a-f]{6}/i.test(c || "") ? rgb2lab(hex2rgb(c)) : null;
+  const dist = (a, b) => { const x = labOf(a), y = labOf(b); return x && y ? dE00(x, y) : 99; };
+  const traySpool = (p, s) => (overview?.ams || []).find((t) => t.printer === p.id && t.name === s.name)?.spool || null;
+  const lastOf = (fils) => {      // the spool each filament had in the last print: same material, closest color and amount
+    const rows = (plan.last || {})[st.plate] || Object.values(plan.last || {}).flat(), out = {};      // this plate, else any plate of the file
+    for (const fe of fils) {
+      let best = null;
+      for (const r of rows) {
+        const d = sameType(fe.type, r.line) ? dist(fe.color, r.hex) : 99;
+        const sc = d + 10 * Math.abs(fe.grams - r.grams) / Math.max(fe.grams, r.grams, 1);
+        if (d <= 25 && (!best || sc < best[0])) best = [sc, r];
+      }
+      if (best) out[fe.id] = best[1];
+    }
+    return out;
+  };
+  const autoPick = (p, fils) => {
+    const out = {}, why = {}, last = lastOf(fils), taken = new Map(), pairs = [];
+    // RM-6: never printed with it: the product the file names (Bambu filament id + color, from the plan) stands in for last time
+    for (const fe of fils) if (!last[fe.id] && fe.product_id) last[fe.id] = { product_id: fe.product_id, spool_id: null };
+    const slots = (p?.slots || []).map((s) => ({ ...s, sp: traySpool(p, s) }));
+    for (const fe of fils) {
+      const s = last[fe.id] && slots.find((x) => x.sp?.id === last[fe.id].spool_id);
+      if (s) { out[fe.id] = s.gid; why[fe.id] = "last"; if (!taken.has(s.gid)) taken.set(s.gid, fe.color); }
+    }
+    for (const fe of fils) if (!(fe.id in out)) for (const s of slots) {
+      const d = sameType(fe.type, s.type) ? dist(fe.color, s.color) : 99;
+      if (d <= RP_TOL) pairs.push([(last[fe.id] && s.sp && s.sp.product_id === last[fe.id].product_id ? -1 : d) + (s.sp ? 0 : 0.01)    // a tie: the slot with a known spool
+        - (fe.fid && s.fid === fe.fid ? 0.5 : 0), fe, s]);      // and the same filament line as in the file
+    }
+    pairs.sort((a, b) => a[0] - b[0]);
+    for (const pass of [0, 1]) for (const [, fe, s] of pairs) {
+      if (fe.id in out || pass === 0 && taken.has(s.gid) && dist(taken.get(s.gid), fe.color) > 3) continue;
+      out[fe.id] = s.gid; why[fe.id] = "color"; if (!taken.has(s.gid)) taken.set(s.gid, fe.color);
+    }
+    return { out, why, last };
+  };
+  // not in the AMS: a spool of it in the storage or in another printer's AMS (the one of last time first, then the same
+  // product, then the closest color)
+  const inStore = (fe, lt) => allSpools().filter((sp) => (sp.ams_slot ? sp.printer_id && sp.printer_id !== st.printer : sp.slot_id) && sp.status !== "empty" && sameType(fe.type, sp.line))
+    .map((sp) => ({ sp, d: lt && sp.id === lt.spool_id ? -2 : lt && sp.product_id === lt.product_id ? -1 : dist(fe.color, sp.hex) }))
+    .filter((x) => x.d <= RP_TOL).sort((a, b) => a.d - b.d)[0]?.sp;
+  const rpHint = (fe) => {
+    if (st.slots[fe.id] !== "") return st.why?.[fe.id] === "last" && String(st.auto?.[fe.id]) === String(st.slots[fe.id]) ? `<p class="sub rphint">${esc(L("Same spool as last time"))}</p>` : "";
+    const lt = st.last[fe.id], sp = inStore(fe, lt);
+    const listed = !sp && lt?.product_id && (insights?.shopping?.noted || []).some((x) => x.id === lt.product_id);
+    return `<p class="rphint warnc"><span>⚠︎ ${esc(L("Not in the AMS"))} · ${esc(!sp ? L("Not in stock.") : sp.ams_slot ? L("{0} is in {1} – put it into the AMS of this printer.", `${sp.line} ${cname(sp)}`, amsWhere(sp))
+      : L("{0} lies in {1} – put it into the AMS.", `${sp.line} ${cname(sp)}`, sp.slot_id))}</span>${listed
+      ? `<span class="sub">${esc(L("It is on your shopping list."))}</span>` : !sp && lt?.product_id ? ` <button class="small" data-rpshop="${lt.product_id}">${esc(L("Put on the shopping list"))}</button>` : ""}</p>`;
+  };
   const msg = dlg.querySelector("[data-rpmsg]"), say = (t, err) => { msg.textContent = t || ""; msg.hidden = !t; msg.className = err ? "msg err" : "sub dnote"; msg.setAttribute("role", err ? "alert" : "status"); };
   // ARC-3: sent while the dialog stays open; a failure stays in it with everything chosen, for another try
   const send = async () => {
@@ -10012,10 +10090,11 @@ async function printAgain(sha, pre = {}) {
   shot.insertAdjacentHTML("afterbegin", `<img data-shotimg alt="${esc(name)}">`);
   { const im = shot.querySelector("[data-shotimg]"); im.onerror = () => { im.hidden = true; }; im.onload = () => { im.hidden = false; }; }      // ARC-11
   const draw = () => {
-    const p = prn(), plate = pl(), pick = (p?.pick || {})[st.plate] || {};
+    const p = prn(), plate = pl(), auto = autoPick(p, plate?.filaments || []);
     shot.querySelector("[data-shotimg]").src = `api/archive/${sha}/thumb?plate=${st.plate}&big=1`;
     bind3d(shot, st, `api/archive/${sha}/toolpath?plate=${st.plate}`);
-    for (const fe of plate?.filaments || []) if (!(fe.id in st.slots)) st.slots[fe.id] = pick[fe.id] ?? "";
+    st.auto = auto.out; st.why = auto.why; st.last = auto.last;
+    for (const fe of plate?.filaments || []) if (!(fe.id in st.slots)) st.slots[fe.id] = auto.out[fe.id] ?? "";
     // ARC-4: the reason of the printer the file was sliced for, not of the first one
     const fit = plan.printers.find((x) => x.why !== "Sliced for another printer model") || plan.printers[0];
     const why = !plan.printers.length ? L("No printer is set up.") : !p ? tr(fit.why) : "";
@@ -10037,8 +10116,8 @@ async function printAgain(sha, pre = {}) {
       ])}
       ${!why && plan.model && !p.model ? `<p class="sub dnote">${esc(L("PixxelSpool does not know the model of this printer: check that the file was sliced for it."))}</p>` : ""}
       ${why ? adv || `<p class="sub dnote">${esc(why)}</p>` : `<h4 class="rsec">${L("Filaments")}</h4>
-      <dl class="dlist rpfils">${(plate?.filaments || []).map((fe) => `<div class="drow rpfil"><dt>${sw(fe.color)}<span class="rpname">${esc(fe.type)} <span class="sub">${esc(gkg(fe.grams))}</span></span></dt><dd><span data-rpsw="${fe.id}">${slotSw(p, st.slots[fe.id])}</span>
-        <select data-rpslot="${fe.id}" aria-label="${esc(L("Slot"))}"><option value="">${L("Choose slot")}</option>${p.slots.map((s) => `<option value="${s.gid}"${String(st.slots[fe.id]) === String(s.gid) ? " selected" : ""}>${esc(tr(s.name))} · ${esc(s.label || s.type)}${!sameType(fe.type, s.type) ? " – " + esc(L("other material")) : ""}</option>`).join("")}</select></dd></div>`).join("")}</dl>
+      <dl class="dlist rpfils">${(plate?.filaments || []).map((fe) => `<div class="drow rpfil${st.slots[fe.id] === "" ? " rpmiss" : ""}" data-rpfil="${fe.id}"><dt>${sw(fe.color)}<span class="rpname">${esc(fe.type)} <span class="sub">${esc(gkg(fe.grams))}</span></span></dt><dd><span data-rpsw="${fe.id}">${slotSw(p, st.slots[fe.id])}</span>
+        <select data-rpslot="${fe.id}" aria-label="${esc(L("Slot"))}"><option value="">${L("Choose slot")}</option>${p.slots.map((s) => `<option value="${s.gid}"${String(st.slots[fe.id]) === String(s.gid) ? " selected" : ""}>${esc(tr(s.name))} · ${esc(s.label || s.type)}${!sameType(fe.type, s.type) ? " – " + esc(L("other material")) : ""}</option>`).join("")}</select></dd>${rpHint(fe)}</div>`).join("")}</dl>
       ${detList([
         `<div class="drow tglrow"><label class="tgl"><input type="checkbox" role="switch" data-rp="level"${st.level ? " checked" : ""} aria-label="${esc(L("Bed leveling"))}"><span class="tglui" aria-hidden="true"></span>${L("Bed leveling")}</label></div>`,
         `<div class="drow tglrow"><label class="tgl"><input type="checkbox" role="switch" data-rp="lapse"${st.lapse ? " checked" : ""} aria-label="${esc(L("Timelapse"))}"><span class="tglui" aria-hidden="true"></span>${L("Timelapse")}</label></div>`,
@@ -10046,16 +10125,40 @@ async function printAgain(sha, pre = {}) {
       <label class="check rpempty"><input type="checkbox" data-rp="empty"${st.empty ? " checked" : ""}> ${L("The build plate is empty")}</label>`}`;
     ready();
   };
+  body.onclick = async (e) => {      // RM: "Put on the shopping list" of a filament that is not in stock
+    const b = e.target.closest("[data-rpshop]"); if (!b) return;
+    b.disabled = true;
+    try { insights = await api("api/shoplist", { method: "POST", body: { product_id: +b.dataset.rpshop, on: true } }); drawInsights(); toast(L("On the shopping list"));
+      b.replaceWith(Object.assign(document.createElement("span"), { className: "sub", textContent: L("It is on your shopping list.") })); }
+    catch (err) { b.disabled = false; toast(tr(err.message)); }
+  };
   body.onchange = (e) => {
     const t = e.target, k = t.dataset.rp;
-    if (k === "printer") { st.printer = t.value; st.slots = {}; return draw(); }
-    if (k === "plate") { st.plate = +t.value; st.slots = {}; return draw(); }
+    if (k === "printer") { st.printer = t.value; st.slots = {}; st.manual.clear(); return draw(); }
+    if (k === "plate") { st.plate = +t.value; st.slots = {}; st.manual.clear(); return draw(); }
     if (k === "level") st.level = t.checked; else if (k === "lapse") st.lapse = t.checked; else if (k === "empty") st.empty = t.checked;
-    else if (t.dataset.rpslot) { st.slots[t.dataset.rpslot] = t.value === "" ? "" : +t.value; body.querySelector(`[data-rpsw="${t.dataset.rpslot}"]`).innerHTML = slotSw(prn(), t.value); }
+    else if (t.dataset.rpslot) {
+      const id = t.dataset.rpslot, row = body.querySelector(`[data-rpfil="${id}"]`), fe = (pl()?.filaments || []).find((x) => String(x.id) === id);
+      st.slots[id] = t.value === "" ? "" : +t.value; st.manual.add(+id); body.querySelector(`[data-rpsw="${id}"]`).innerHTML = slotSw(prn(), t.value);
+      if (row && fe) { row.querySelector(".rphint")?.remove(); row.classList.toggle("rpmiss", st.slots[id] === ""); row.insertAdjacentHTML("beforeend", rpHint(fe)); }
+    }
     ready();
   };
   draw();
+  // RM: the AMS changed (overview refresh): the slots again, the filaments not chosen by hand mapped anew
+  const rpSig = () => JSON.stringify([plan.printers, (overview?.ams || []).map((t) => [t.printer, t.name, t.spool?.id])]);
+  let sig = rpSig();
+  const onAms = reprintAms = async () => {
+    if (closed || st.busy) return;
+    let np; try { np = await api(`api/archive/${sha}/plan`); } catch (e) { return; }
+    if (closed || st.busy) return;
+    plan.printers = np.printers; plan.last = np.last;
+    const now = rpSig(); if (now === sig) return; sig = now;
+    for (const k of Object.keys(st.slots)) if (!st.manual.has(+k) || !slotOf(prn(), st.slots[k])) { delete st.slots[k]; st.manual.delete(+k); }
+    draw();
+  };
   const v = await pr; closed = true;
+  if (reprintAms === onAms) reprintAms = null;
   st.v3d?.dispose();
   if (v === "dl") return downloadArchived(sha);
   if (v === "rm") {
@@ -11309,6 +11412,7 @@ const WIZ = [
         ${row(r.status === "ready" || !!overview?.wreaders?.online, L("Reader"), r.status === "ready" ? L("ready") : overview?.wreaders?.online ? L("wireless, connected") : L("not detected yet"))}
         ${row(true, L("Storage"), `<svg class="wizok" viewBox="0 0 24 24" role="img" aria-label="${esc(L("ready"))}"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`)}
         ${row(overview?.bambu?.status === "connected", L("Printer"), L(overview?.bambu?.status === "connected" ? "connected" : "not connected"))}
+        ${row(SET().lan_control === true, L("Advanced control"), L(SET().lan_control === true ? "on" : "off"))}
         ${row(overview?.ha?.status === "connected", "Home Assistant", L(overview?.ha?.status === "connected" ? "connected" : "not connected"))}
         ${hostKind() === "haapp" ? "" : row(away, L("Remote access"), L(away ? "on" : "not set up"))}
         </ul></div>`; },

@@ -1029,6 +1029,10 @@ def rare_swap(conn: sqlite3.Connection, product_id: int) -> Optional[dict]:
 
 def rare_out(conn: sqlite3.Connection, spool_id: int, reserve_id: str) -> None:
     """Carry out a rare_swap: the rarely used spool goes into the reserve, its slot is free."""
+    # RM-9: the reserve comes from the browser: only an area of a reserve that takes rarely used colors
+    sl = conn.execute("SELECT kind, cabinet FROM slots WHERE id = ?", (reserve_id,)).fetchone()
+    if not sl or sl["kind"] != "overflow" or not any(r.get("rare") and r["key"] == sl["cabinet"] for r in db.reserves()):
+        raise InventoryError("This is not a reserve for rarely used colors. Please scan the spool again.")
     s = get_spool(conn, spool_id)
     conn.execute("UPDATE spools SET slot_id = ?, in_cabinet = 0, updated_at = datetime('now','localtime') WHERE id = ?",
                  (reserve_id, spool_id))
