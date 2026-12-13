@@ -1741,6 +1741,8 @@ header img.logo, header h1 { cursor: pointer; -webkit-tap-highlight-color: trans
 .dlg.askdlg.simple h3 { font-size: 18px; margin-bottom: 8px; }
 .dlg.askdlg.simple > p { margin-bottom: 18px; }
 .dlg.askdlg.simple .dlgin { text-align: left; }
+.dlg.askdlg.simple.lanask { width: min(600px, 100%); }
+.dlg.askdlg.simple.lanask > p { text-align: left; }
 .dlg.askdlg.simple .actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; margin-top: 0; }
 .dlg.askdlg.simple .actions > .grow { display: none; }
 .dlg.askdlg.simple .actions:has(> button:nth-of-type(3)) { grid-auto-flow: row; }   /* three or more answers: one under the other */

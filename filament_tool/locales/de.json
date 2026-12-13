@@ -2559,7 +2559,7 @@
  "With a free account, new or existing.": "Mit einem kostenlosen Konto, neu oder vorhanden.",
  "With desiccant": "Mit Trockenmittel",
  "With desiccant inside": "Mit Trockenmittel",
- "With it PixxelSpool can also control your printer, not only watch it. Everything else works without it.": "Damit kann PixxelSpool deinen Drucker auch steuern, nicht nur beobachten. Alles andere funktioniert auch ohne.",
+ "With it PixxelSpool can also control your printer, not only watch it. Everything else works without it. You can turn it on or off at any time in Options › Printer.": "Damit kann PixxelSpool deinen Drucker auch steuern, nicht nur beobachten. Alles andere funktioniert auch ohne. Du kannst sie jederzeit unter Optionen › Drucker ein- und ausschalten.",
  "With it PixxelSpool sends the file to {0} and starts the print. It is off for now.": "Damit schickt PixxelSpool die Datei an {0} und startet den Druck. Sie ist gerade aus.",
  "With older firmware the serial number is at the very bottom of the settings.": "Mit älterer Firmware steht die Seriennummer ganz unten in den Einstellungen.",
  "With spool": "Mit Spule",

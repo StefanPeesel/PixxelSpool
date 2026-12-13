@@ -1495,7 +1495,7 @@ $("#lanctl").onchange = async () => {
   if (on && !await askConfirm(`${esc(L("This only works when your printer runs in LAN-only mode with developer mode. In this mode you can no longer control the printer with the Bambu Handy app or through the cloud. Bambu Studio and PixxelSpool keep working in your network. For that, add the printer in Bambu Studio with its IP address and access code (the printer shows both)."))}</p>
     <p>${advPathLines()}</p>
     <p class="liab">${esc(L("PixxelSpool then sends commands straight to your printer: temperatures, fans, axes, loading and unloading. Bambu does not officially support this. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}`,
-    { html: true, title: L("Turn on advanced control?"), ok: L("Turn on") })) { $("#lanctl").checked = false; return; }
+    { html: true, cls: "lanask", title: L("Turn on advanced control?"), ok: L("Turn on") })) { $("#lanctl").checked = false; return; }
   await saveSettings({ lan_control: on }); await loadPrinter();
 };
 // advanced control on: each printer with what it allows, read from its own status (nothing is sent)
@@ -11275,7 +11275,7 @@ const WIZ = [
     intro: () => wizHead("printer", L("Connect your printer"), L("Connect your Bambu Lab printer: PixxelSpool then sees which spool is in which AMS slot, how much is left and whether it's enough for the running print.")) },
   // advanced control (optional): what it adds, what LAN-only and developer mode cost; "Later" goes on (advWizBody)
   { title: "Advanced control", tall: true, get next() { return SET().lan_control === true ? "Next" : "Later"; },
-    html: () => `${wizHead("adv", L("Advanced control (optional)"), L("With it PixxelSpool can also control your printer, not only watch it. Everything else works without it."))}<div id="wizadv">${advWizBody()}</div>` },
+    html: () => `${wizHead("adv", L("Advanced control (optional)"), L("With it PixxelSpool can also control your printer, not only watch it. Everything else works without it. You can turn it on or off at any time in Options › Printer."))}<div id="wizadv">${advWizBody()}</div>` },
   { title: "Home Assistant", borrow: "#hatool", enter: () => { loadHaCfg(); loadSensors(); },
     // "Next" once connected or address and token are entered; it connects and saves the sensors (no separate save)
     ready: () => overview?.ha?.status === "connected" || !!haCfg?.managed || !!($("#haUrl").value.trim() && $("#haToken").value.trim()),
