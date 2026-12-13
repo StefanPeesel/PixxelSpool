@@ -1663,12 +1663,16 @@ function drawHab() {
     const err = b && !d.connected && d.error ? `<small class="ohint warn">${esc(L("No connection to Home Assistant: {0}", d.error))}</small>` : "";
     // starting a print needs the advanced control (and the printer in LAN-only mode with developer mode): say so, keep it usable
     const locked = SET().lan_control === true && (printerData?.printers || []).find((x) => x.id === pid)?.locked;
-    const adv = lanCtl(pid) ? "" : `<small class="ohint habadv">${esc(locked ? L("Starts prints only once this printer is in LAN-only mode with developer mode.")
+    const adv = advPwMissing() ? `<small class="ohint habadv">${esc(L("Starts prints only with an app password."))} <a href="#" data-pwset>${esc(L("Set password"))}</a></small>`
+      : lanCtl(pid) ? "" : `<small class="ohint habadv">${esc(locked ? L("Starts prints only once this printer is in LAN-only mode with developer mode.")
       : L("Starts prints only with the advanced control. It is off for now."))} <a href="#" data-advguide="${esc(pid)}">${esc(L("How to turn it on"))}</a></small>`;
-    const act = learning ? `<button class="small" data-habstop>${esc(L("Cancel"))}</button>`
+    // the button comes from Home Assistant: without a connection there is nothing to teach yet, the way there instead
+    const noHa = !b && !learning && haCfg && !haCfg.managed && !(haCfg.url && haCfg.has_token);
+    const act = noHa ? `<button class="small" data-hago>${esc(L("Connect Home Assistant"))}</button>`
+      : learning ? `<button class="small" data-habstop>${esc(L("Cancel"))}</button>`
       : `<button class="small" data-hablearn="${esc(pid)}">${esc(b ? L("Teach another") : L("Teach a button"))}</button>`
         + (b ? `<button class="small ghost" data-habdel="${esc(pid)}">${esc(L("Remove"))}</button>` : "");
-    const html = `<span><span class="habtitle">${esc(L("Next-print button"))}</span><small class="ohint">${what}</small>${warn}${adv}${err}</span><div class="habact">${act}</div>`;
+    const html = `<span><span class="habtitle">${esc(L("Next-print button"))}</span><small class="ohint">${what}${noHa ? " " + esc(L("Connect Home Assistant first to teach one.")) : ""}</small>${warn}${adv}${err}</span><div class="habact">${act}</div>`;
     if (row._h !== html) { row._h = html; row.innerHTML = html; }
   });
   clearTimeout(habPoll);
@@ -1682,6 +1686,7 @@ function drawHab() {
 }
 $("#bbList").addEventListener("click", async (ev) => {
   const t = ev.target.closest("[data-habfor] button"); if (!t) return;
+  if ("hago" in t.dataset) return openOpt("hatool");
   try {
     if (t.dataset.hablearn) habData = await api("api/habuttons/learn", { method: "POST", body: { printer: t.dataset.hablearn } });
     else if ("habstop" in t.dataset) habData = await api("api/habuttons/stop", { method: "POST", body: {} });
@@ -8504,6 +8509,7 @@ function drawTmf() {
     </div>
     <h4 class="rsec">${L("Filaments")}${many ? ` <span class="sub">${esc(L("all plates"))}</span>` : ""}</h4>
     <ul class="shop tmflist">${rows.join("")}</ul>
+    ${tmf.sliced && SET().archive === false ? `<p class="tmfslice"><span aria-hidden="true">ⓘ</span><span>${esc(L("Printing and the queue need the print archive, which is off."))} <a href="#" data-arcopt>${esc(L("Turn it on"))}</a></span></p>` : ""}
     ${tmf.sliced ? `<div class="actions tmfact"><button type="button" data-tact="queue">${L("Add to queue")}</button><button type="button" class="primary" data-tact="print">${L("Print now")}</button></div>`
       : `<p class="tmfslice"><span aria-hidden="true">ⓘ</span><span>${L("To print it or put it into the queue: slice it in Bambu Studio, then File › Export › Export plate sliced file, and load the .gcode.3mf here.")}</span></p>`}` : `<p class="sub">${L("No printable objects found.")}</p>`;
   html += `<details class="tmfobj"><summary>${Lp(tmf.objects.length, "{0} object", "{0} objects")}</summary><ul>${tmf.objects.map((o, i) => `<li>${esc(o.name || L("Object {0}", i + 1))}${o.filament ? ` · Filament ${(o.paint_filaments?.length > 1 ? o.paint_filaments : [o.filament]).join(", ")}` : ""}${o.volume_cm3 != null ? ` · ${o.volume_cm3 > 0 && o.volume_cm3 < 0.1 ? "< 0.1" : o.volume_cm3} cm³` : ""}${o.est_g != null ? ` · ${o.est_g < 1 ? "" : "~"}${gText(o.est_g)}` : ""}</li>`).join("")}</ul></details>`;
@@ -8880,7 +8886,8 @@ function drawPlugCfg() {
     + [[L("Plugs"), list.filter((x) => x.outlet)], [L("Other switches"), list.filter((x) => !x.outlet)]].filter(([, xs]) => xs.length).map(([g, xs]) => `<optgroup label="${esc(g)}">`
       + xs.map((x) => `<option value="${esc(x.entity)}"${x.entity === cur[p.id] ? " selected" : ""}>${esc(x.name)}${x.outlet ? "" : ` (${esc(x.entity)})`}</option>`).join("") + `</optgroup>`).join("")
     + (cur[p.id] && !list.some((x) => x.entity === cur[p.id]) ? `<option value="${esc(cur[p.id])}" selected>${esc(L("not found"))}: ${esc(cur[p.id])}</option>` : "")
-    + `</select></label>`).join("");
+    + `</select></label>`).join("")
+    + (haSwitches && !list.length && prs.length ? `<p class="sub optrow">${esc(L("No plugs or switches found in Home Assistant."))}</p>` : "");
 }
 function drawClimateCfg() {
   const box = $("#climatecfg"); if (!box || !overview) return;
@@ -8889,9 +8896,12 @@ function drawClimateCfg() {
   // sensors that were renamed or removed in Home Assistant: nothing comes from them any more
   const used = [...Object.values(cfg).flatMap((v) => [v?.temp, v?.hum]), ...ROOM_KINDS.map(([k]) => (SET().room || {})[k])].filter(Boolean);
   const gone = list.length ? used.filter((e) => !list.some((x) => x.entity === e)).length : 0;
-  no.hidden = !!list.length && !gone; $("#haMore").hidden = $("#haPollRow").hidden = !list.length; no.classList.toggle("msg", !!gone);
+  // plugs only (no sensors): the printer plugs still show, the room air not
+  const sws = (haSwitches || []).length;
+  no.hidden = !!list.length && !gone; $("#haMore").hidden = !list.length && !sws; $("#haPollRow").hidden = !list.length; no.classList.toggle("msg", !!gone);
+  $("#roomcfg").closest("section").hidden = !list.length;
   no.textContent = gone ? L("{0} of your sensors no longer exist in Home Assistant under their old name. Please pick them again.", gone)
-    : list.length || haSensors === null ? "" : L("No sensors found. Is Home Assistant connected?");
+    : list.length || haSensors === null ? "" : sws ? L("No temperature or humidity sensors found in Home Assistant.") : L("No sensors found. Is Home Assistant connected?");
   if (!list.length) { box.innerHTML = ""; return; }
   box.innerHTML = CABS().map((c) => { const v = cfg[c.key] || {};
     return `<section class="climrow" data-cab="${esc(c.key)}"><h4>${esc(cabTitle(c.key))}</h4><div class="optcard">
@@ -9620,6 +9630,7 @@ var authSt = null;   // var: drawOptSums() may run before this line
 async function loadAuth() {
   try { authSt = await api("api/auth"); } catch (e) { return; }
   drawAuth(); drawOptSums(); drawRemote();
+  try { drawQueue(); drawHab(); } catch (e) { /* not set up yet */ }      // their note "needs an app password"
   try { if (wiz.open) wizSync(); } catch (e) { /* wizard not set up yet */ }    // the password step: "Later" becomes "Next"
 }
 function drawAuth() {
@@ -10658,7 +10669,7 @@ async function printAgain(sha, pre = {}) {
         plates.length > 1 ? sel(L("Plate"), `<select data-rp="plate" aria-label="${esc(L("Plate"))}">${plates.map((x) => `<option value="${x.plate}"${x.plate === st.plate ? " selected" : ""}>${esc(L("Plate {0}", x.plate))} · ${esc(gkg(x.grams))}</option>`).join("")}</select>`) : "",
       ])}
       ${!why && plan.model && !p.model ? `<p class="sub dnote">${esc(L("PixxelSpool does not know the model of this printer: check that the file was sliced for it."))}</p>` : ""}
-      ${why ? adv || `<p class="sub dnote">${esc(why)}</p>` : `<h4 class="rsec">${L("Filaments")}</h4>
+      ${why ? adv || `<p class="sub dnote">${esc(why)}${plan.printers.length ? "" : ` <a href="#" data-rpaddpr>${esc(L("Add printer"))}</a>`}</p>` : `<h4 class="rsec">${L("Filaments")}</h4>
       <dl class="dlist rpfils">${(plate?.filaments || []).map((fe) => `<div class="drow rpfil${st.slots[fe.id] === "" ? " rpmiss" : ""}" data-rpfil="${fe.id}"><dt>${sw(fe.color)}<span class="rpname">${esc(fe.type)} <span class="sub">${esc(gkg(fe.grams))}</span></span></dt><dd><span data-rpsw="${fe.id}">${slotSw(p, st.slots[fe.id])}</span>
         <select data-rpslot="${fe.id}" aria-label="${esc(L("Slot"))}"><option value="">${L("Choose slot")}</option>${p.slots.map((s) => `<option value="${s.gid}"${String(st.slots[fe.id]) === String(s.gid) ? " selected" : ""}>${esc(tr(s.name))} · ${esc(s.label || s.type)}${!sameType(fe.type, s.type) ? " – " + esc(L("other material")) : ""}</option>`).join("")}</select></dd>${rpHint(fe)}</div>`).join("")}</dl>
       ${detList([
@@ -10669,6 +10680,11 @@ async function printAgain(sha, pre = {}) {
     ready();
   };
   body.onclick = async (e) => {      // RM: "Put on the shopping list" of a filament that is not in stock
+    if (e.target.closest("[data-rpaddpr]")) {      // no printer yet: the dialog closes, the printer form opens
+      e.preventDefault(); dlg.querySelector("[data-dc]")?.click();
+      if (typeof closePrintSheet === "function") closePrintSheet();
+      openOpt("bambutool"); $("#bbAdd").click(); return;
+    }
     const b = e.target.closest("[data-rpshop]"); if (!b) return;
     b.disabled = true;
     try { insights = await api("api/shoplist", { method: "POST", body: { product_id: +b.dataset.rpshop, on: true } }); drawInsights(); toast(L("On the shopping list"));
@@ -10814,7 +10830,9 @@ function drawQueue() {
   setHtml(box, `<div class="qhead"><h3>${L("Print queue")}</h3>${es.length ? `<span class="sub">${esc([Lp(es.reduce((s, e) => s + left(e), 0), "{0} print", "{0} prints"), mins ? fmtMin(mins) : ""].filter(Boolean).join(" · "))}</span>` : ""}
       ${vpData?.on ? `<button type="button" class="small icon qrefresh" data-qrefresh title="${esc(L("Refresh"))}" aria-label="${esc(L("Refresh"))}">${RELOAD_SVG}</button>` : ""}
       <label class="btn small filebtn">${L("Add print file")}<input type="file" id="qfile" accept=".3mf" multiple hidden></label></div>
-    ${adv ? "" : `<p class="sub qadv">${esc(L("Prints start from the queue only with the advanced control."))} <a href="#" data-advguide>${esc(L("How to turn it on"))}</a> · <a href="#" data-qhide>${esc(L("Hide"))}</a></p>`}
+    ${adv ? advPwMissing() ? `<p class="sub qadv">${esc(L("Prints start from the queue only with an app password."))} <a href="#" data-pwset>${esc(L("Set password"))}</a></p>` : ""
+      : `<p class="sub qadv">${esc(L("Prints start from the queue only with the advanced control."))} <a href="#" data-advguide>${esc(L("How to turn it on"))}</a> · <a href="#" data-qhide>${esc(L("Hide"))}</a></p>`}
+    ${SET().archive === false ? `<p class="sub qadv">${esc(L("The queue keeps its print files in the print archive, which is off."))} <a href="#" data-arcopt>${esc(L("Turn it on"))}</a></p>` : ""}
     ${es.length ? `${prs}<ol class="qlist">${es.map(row).join("")}</ol>` : `<p class="sub qempty">${L("Drag sliced print files (.gcode.3mf) here, or add prints from the archive and the history.")}<br>${L("They are printed from the top. When a printer is free, PixxelSpool lets you know and you confirm the start.")}</p>`}`);
   box.querySelectorAll(".qthumb img").forEach((i) => (i.onerror = () => i.remove()));
 }
@@ -12007,7 +12025,7 @@ function showTestScan(tag, err) {
 // "How to enable LAN Mode" (wiki.bambulab.com/en/knowledge-sharing/…); what LAN-only mode and developer mode cost:
 // the same pages and "Third-party Integration with Bambu Lab Products" (wiki.bambulab.com/en/software/third-party-integration)
 const ADV_WHY = ["Turn on advanced control in the options first", "The printer allows this only in LAN-only mode with developer mode"];
-const advBlocked = (x) => ADV_WHY.includes(x?.why);      // only advanced control is missing: the printer can be chosen
+const advBlocked = (x) => ADV_WHY.includes(x?.why) || advPwWhy(x?.why);      // only advanced control (or its password) is missing: the printer can be chosen
 const ADV_WIKI = "https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode";
 const ADV_ICO = '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>';
 // the wiki's groups: A series, P series (P1P/P1S), and "H2 series/P2S" with the X series (same screens); others: the wiki
@@ -12103,6 +12121,10 @@ async function showAdvancedGuide(printer) {
 // (called by the dialog for the chosen printer that cannot print; ctx: {sha, plan, dlg, okBtn}, not needed here)
 function advancedMissingCard(printer, ctx = {}) {
   const why = printer && typeof printer === "object" && "why" in printer ? printer.why : null;
+  if (advPwWhy(why)) return `<div class="advcard" role="note"><span class="advico" aria-hidden="true"><svg viewBox="0 0 24 24">${WIZICON.lock}</svg></span><div>
+    <b>${esc(L("Printing needs an app password"))}</b>
+    <p class="sub">${esc(tr(why))}</p>
+    <button type="button" class="small" data-pwset>${esc(L("Set password"))}</button></div></div>`;
   const p = advPrinter(printer), off = !!p && (why != null ? ADV_WHY.includes(why) : !lanCtl(p.id));
   if (!off) return "";      // "Start print" is hidden while the card shows (style.css: :has(.advcard))
   const locked = SET().lan_control === true || why === ADV_WHY[1];
@@ -12114,6 +12136,31 @@ function advancedMissingCard(printer, ctx = {}) {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-advguide]"); if (!b) return;
   e.preventDefault(); showAdvancedGuide(b.dataset.advguide || undefined);
+});
+// the advanced control is on, but the server refuses it without an app password (main._adv_pw_error)
+function advPwWhy(why) {
+  return why === "Advanced control needs an app password: set one in Options › System first."
+    || why === "Advanced control needs an app password, or direct access switched off in the app's configuration in Home Assistant.";
+}
+function advPwMissing() { return SET().lan_control === true && !!authSt?.needed && !authSt.enabled; }
+// "Set password": out of a dialog (print archive) or a card, to Options › System › Password
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-pwset]")) return;
+  e.preventDefault();
+  document.querySelectorAll(".dlgwrap [data-dc]").forEach((b) => b.click());
+  if (typeof closePrintSheet === "function") closePrintSheet();
+  if (listDlg) closeListDlg(true);
+  openOpt("authtool");
+});
+// the print archive is off (queue, Check 3MF): to its switch in Options › Printer
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-arcopt]")) return;
+  e.preventDefault();
+  document.querySelectorAll(".dlgwrap [data-dc]").forEach((b) => b.click());
+  if (listDlg) closeListDlg(true);
+  openOpt("arcon");
+  const row = $("#arcon").closest(".optrow");
+  row.scrollIntoView({ block: "center" }); row.classList.remove("advflash"); void row.offsetWidth; row.classList.add("advflash");
 });
 // ------------------------------------------------------------ setup wizard
 const wiz = { open: false, i: 0, dir: 1, homes: new Map(), introStop: null };
