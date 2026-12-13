@@ -4559,7 +4559,13 @@ button.altchip:hover { border-color: var(--accent); }
 .vpinfo { padding: 4px 14px 12px; }
 .vpdl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0; }
 .vpdl dt { color: var(--muted); }
-.vpdl dd { margin: 0; font-variant-numeric: tabular-nums; user-select: all; }
+.vpdl dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.vpcp { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; margin: -2px 0 -2px -8px; border: 0; border-radius: 8px;
+  background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; user-select: all; }
+.vpcp + .vpcp { margin-left: 0; }
+.vpcp svg { width: 14px; height: 14px; color: var(--muted); flex: none; }
+.vpcp:hover { background: var(--line); }
+.vpcp:hover svg { color: var(--accent); }
 .vplog { font-size: 12px; white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 6px 0 0; }
 #vpopt .badge, #vptool .badge, #haouttool .badge { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--line); vertical-align: 2px; }
 .qcard.qdropfile { outline: 2px dashed var(--accent); outline-offset: -6px; }

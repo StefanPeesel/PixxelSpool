@@ -1569,9 +1569,11 @@ function drawVp() {
   const refusedP = refused ? `<p class="warn">${esc(L("Bambu Studio does not trust the virtual printer. Add the certificate again (see below): an update of Bambu Studio removes it."))}</p>` : "";
   const devs = d.devices || [];
   const many = devs.length > 1;
-  const dl = `<dl class="vpdl"><dt>${esc(L("IP address"))}</dt><dd translate="no">${esc(d.ip)}</dd>
-    <dt>${esc(L("Access code"))}</dt><dd translate="no">${esc(d.code)}</dd>
-    ${devs.map((x) => `<dt>${esc(many ? x.model : L("Serial number"))}</dt><dd translate="no">${many ? `${esc(x.name)} · ` : ""}${esc(x.serial)}</dd>`).join("")}</dl>
+  // every value a button: a click copies it (to paste it into Bambu Studio)
+  const cp = (v) => `<button type="button" class="vpcp" data-copy="${esc(v)}" title="${esc(L("Copy"))}" translate="no">${esc(v)}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button>`;
+  const dl = `<dl class="vpdl"><dt>${esc(L("IP address"))}</dt><dd>${cp(d.ip)}</dd>
+    <dt>${esc(L("Access code"))}</dt><dd>${cp(d.code)}</dd>
+    ${devs.map((x) => many ? `<dt>${esc(x.model)}</dt><dd>${cp(x.name)}${cp(x.serial)}</dd>` : `<dt>${esc(L("Serial number"))}</dt><dd>${cp(x.serial)}</dd>`).join("")}</dl>
     ${many ? `<p class="sub">${esc(L("One virtual printer per model of your printers: Bambu Studio only sends a file to a printer of the model it was sliced for. Add each one you need."))}</p>` : ""}`;
   const mac = vpOs === "mac";
   const steps = mac ? [
@@ -1692,6 +1694,8 @@ $("#vpinfo").addEventListener("change", (e) => {
   else if (e.target.id === "vpname") saveVp({ name: e.target.value });
 });
 $("#vpinfo").addEventListener("click", (e) => {
+  const c = e.target.closest("[data-copy]");
+  if (c) { copyText(c.dataset.copy); return; }
   const os = e.target.closest("[data-vpos]");
   if (os) { vpOs = os.dataset.vpos; drawVp(); return; }
   if (e.target.closest("[data-vptmf]")) { e.preventDefault(); closeListDlg(); showView("print"); openListDlg("tmf"); }

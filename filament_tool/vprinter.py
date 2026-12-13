@@ -408,15 +408,13 @@ class _Printer:
                 break
         # only what the slicer needs to map filaments and check the nozzle; never the real printer's job state, or the
         # virtual printer looks busy while the real one prints
-        p = {k: base[k] for k in ("ams", "vt_tray", "nozzle_diameter", "nozzle_type", "fun", "home_flag") if k in base}
+        p = {k: base[k] for k in ("ams", "vt_tray", "vir_slot", "nozzle_diameter", "nozzle_type", "fun", "home_flag") if k in base}
         if isinstance(base.get("device"), dict):
             dev = {k: v for k, v in base["device"].items() if k in ("nozzle", "extruder", "type", "fila_switch")}
-            if isinstance(dev.get("extruder"), dict):       # its slots and nozzles, not its current state
-                dev["extruder"] = {k: v for k, v in dev["extruder"].items() if k in ("info",)}
-                for e in dev["extruder"].get("info") or []:
-                    if isinstance(e, dict):
-                        for k in ("stat", "temp", "htar", "spd"):
-                            e.pop(k, None)
+            if isinstance(dev.get("extruder"), dict):       # its slots and nozzles, cold (the slicer needs every field
+                dev["extruder"] = {k: v for k, v in dev["extruder"].items() if k in ("info", "state")}   # of an extruder, or it knows none)
+                dev["extruder"]["info"] = [{**e, **{k: 0 for k in ("htar", "spd") if k in e}, **({"temp": 25} if "temp" in e else {})}
+                                           if isinstance(e, dict) else e for e in dev["extruder"].get("info") or []]
             p["device"] = dev
         if isinstance(p.get("ams"), dict):                  # the AMS at rest (not loading or drying)
             p["ams"] = {**p["ams"], "tray_now": "255", "tray_tar": "255", "tray_pre": "255"}
