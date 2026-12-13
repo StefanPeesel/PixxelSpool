@@ -4545,7 +4545,8 @@ button.altchip:hover { border-color: var(--accent); }
 .habline .habwarn .nowrap { white-space: nowrap; }
 .habline .habadv a { color: var(--accent); white-space: nowrap; }
 .habline .ohint { display: block; margin-top: 2px; }
-.habline .habact { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.habline { flex-direction: column; align-items: stretch; gap: 8px; }
+.habline .habact { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-start; }
 .hablearn { color: var(--accent); animation: hablearn 1.2s ease-in-out infinite; }
 @keyframes hablearn { 50% { opacity: .45; } }
 
