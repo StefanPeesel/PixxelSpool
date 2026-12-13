@@ -6808,7 +6808,7 @@ const HA_ENT = [
     ["used_today", "Filament today"], ["cost_today", "Filament cost today"]]],
   ["Each printer", "", [["status", "Status"], ["progress", "Progress"], ["time_left", "Time left"], ["next_print", "Next print"],
     ["current_spool", "Current spool"], ["ams_slots", "AMS slots"], ["external_spools", "External spool holders"],
-    ["ready", "Ready for the next print"], ["not_enough_filament", "Not enough filament"], ["start_next", "Start next print"], ["light", "Light"]]],
+    ["ready", "Ready for the next print"], ["not_enough_filament", "Not enough filament"], ["start_next", "Start next print"], ["light", "Lamp"]]],
   ["Control", "Only with advanced control on (Options › Printer).", [["pause_resume", "Pause and resume"], ["stop", "Stop"], ["home", "Home axes"],
     ["bed", "Move the bed or print head"], ["speed", "Print speed"]]],
   ["Events", "For automations: one event entity, with these events.", [["event_print_finished", "Print finished"], ["event_print_failed", "Print failed"],
