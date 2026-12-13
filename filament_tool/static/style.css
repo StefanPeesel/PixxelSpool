@@ -4592,3 +4592,10 @@ button.altchip:hover { border-color: var(--accent); }
 /* the costs of advanced control outside the setup assistant (guide, question when switching on) */
 .dlg .advcost li { background: var(--wiz-chip, var(--card2, rgba(127,127,127,.12))); text-align: left; }
 .lanask .advh { text-align: left; }
+.advback { margin: 10px 2px 0; text-align: left; }
+/* the guide on a wide screen: what it costs on the left, the steps on the right (no scrolling) */
+@media (min-width: 900px) {
+  .dlg.advguidedlg { width: min(1040px, calc(100vw - 48px)); max-width: none; }
+  .advguide .advcols { display: grid; grid-template-columns: 1fr 1.25fr; gap: 28px; align-items: start; }
+  .advguide .advcolsteps > .advmodel:first-child { margin-top: 18px; }
+}

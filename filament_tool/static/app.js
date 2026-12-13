@@ -11829,7 +11829,8 @@ const advCosts = () => [
   [L("At your own risk"), L("The printer shows a risk notice you have to accept. Bambu Lab means this mode for advanced users who take care of the printer's security themselves.")]];
 // the same list wherever advanced control is explained: setup assistant, the guide and the question when switching it on
 const advCostsHtml = () => `<h4 class="advh">${esc(L("What it costs"))}</h4>
-    <ul class="wizpoints advcost">${advCosts().map(([b, t]) => `<li><b>${esc(b)}</b><span>${esc(t)}</span></li>`).join("")}</ul>`;
+    <ul class="wizpoints advcost">${advCosts().map(([b, t]) => `<li><b>${esc(b)}</b><span>${esc(t)}</span></li>`).join("")}</ul>
+    <p class="sub advback">${esc(L("You can go back at any time: turn off developer mode and LAN-only mode on the printer, and Bambu Handy and the cloud work as before."))}</p>`;
 const advWiki = () => `<p class="sub advsrc">${esc(L("Source:"))} <a href="${ADV_WIKI}" target="_blank" rel="noopener">Bambu Lab Wiki</a></p>`;
 function advWizBody() {
   const on = SET().lan_control === true, ok = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -11877,7 +11878,8 @@ async function showAdvancedGuide(printer) {
   };
   const pick = `<label class="optrow advmodel"><span>${esc(p ? p.name : L("Printer model"))}</span><select data-advm aria-label="${esc(L("Printer model"))}">
     ${st.g ? "" : `<option value="">${esc(L("Choose"))}</option>`}${ADV_MODELS.map(([k, t]) => `<option value="${k}"${k === st.g ? " selected" : ""}>${esc(t || L("Other model"))}</option>`).join("")}</select></label>`;
-  const pr = ask(`<div class="advguide"><p class="sub">${esc(L("Advanced control needs LAN-only mode and developer mode on the printer."))}</p>${advCostsHtml()}${pick}<div data-advsteps>${steps()}</div>${advWiki()}</div>`,
+  const pr = ask(`<div class="advguide"><p class="sub">${esc(L("Advanced control needs LAN-only mode and developer mode on the printer."))}</p>
+    <div class="advcols"><div class="advcolcost">${advCostsHtml()}</div><div class="advcolsteps">${pick}<div data-advsteps>${steps()}</div>${advWiki()}</div></div></div>`,
     { block: true, title: L("Turn on advanced control"), cls: "advguidedlg", ok: L("Close"), noCancel: true });
   const dlg = [...document.querySelectorAll(".advguidedlg")].pop();
   dlg.querySelector("[data-advm]").onchange = (e) => { st.g = e.target.value; dlg.querySelector("[data-advsteps]").innerHTML = steps(); };
