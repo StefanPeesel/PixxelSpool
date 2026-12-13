@@ -8316,7 +8316,7 @@ const gText = (g) => (g > 0 && g < 1 ? L("under 1 g") : fmtW(g));   // tiny part
 // family that is in the storage (the printer simply takes that slot: no need to change the file), works out the
 // material cost for several copies, and prints a sliced file (.gcode.3mf) right away or puts it into the print queue.
 // Another material would need other temperatures and speeds: that only works by slicing again in Bambu Studio.
-let tmfPick = {}, tmfCopies = 1, tmfFile = null, tmfArc = null;
+let tmfPick = {}, tmfCopies = 1, tmfFile = null, tmfArc = null, tmfShot = {};    // tmfShot: the 3D switch and viewer of the picture
 const tmfFam = (f) => { const m = matOf(f.profile.replace(/^Bambu\s+/i, "") || f.type); return m === "OTHER" ? matOf(f.type) : m; };
 function tmfOptions(f, m) {
   const lab = rgb2lab(hex2rgb(f.hex)), fam = tmfFam(f);
@@ -8392,33 +8392,52 @@ function drawTmf() {
   const allIn = used.length && inStock === used.length;
   const costTxt = srcs.size ? `${tmf.sliced && costKnown ? "" : "~"}${money(total)}` : "";
   const each = `${tmf.sliced && costKnown ? "" : "~"}${money(total / n)}`;
-  const per = n > 1 && srcs.size ? `<span class="sub">${L("{0} per print", each)}</span>` : "";
-  let html = used.length ? `<div class="tmfhead">
-      ${tmfRing(segs, `${est}${esc(gText(totalG))}`, esc(costTxt))}
-      <div class="tmfheadr">
-        <div class="tmfsum"><span class="${allIn ? "okc" : "warnc"}">${allIn ? "✓ " : ""}${L("{0} of {1} colours in storage", inStock, used.length)}</span>${tmf.printer ? ` <span class="sub">· ${esc(tmf.printer)}</span>` : ""}</div>
-        <div class="tmfcopies"><span class="sub">${L("Copies")}</span><span class="stepper"><button type="button" data-tc="-1" aria-label="${esc(L("Fewer"))}"${n <= 1 ? " disabled" : ""}>−</button><b>${n}</b><button type="button" data-tc="1" aria-label="${esc(L("More"))}"${n >= 99 ? " disabled" : ""}>+</button></span>${per}</div>
-        <div class="tmfsum">${info}${srcs.size ? `<span class="sub" title="${esc(srcTxt)}">${!costKnown ? L("not every filament has a price") : L("Material only")}</span>` : `<span class="sub">${L("No prices known yet")}</span>`}</div>
+  // the picture on the left (a sliced file as in the print archive, with 3D; a project its slicer picture; else the
+  // ring of the colors), the figures on the right, the filaments below
+  const plate = (tmf.plates || [])[0], mins = plate?.minutes || 0, bad = used.length - inStock;
+  const pic = tmf.keep ? shot3d(tmfFile?.name || "", `api/3mf/kept/${tmf.keep}/thumb?plate=${plate?.plate || 1}&big=1`)
+    : tmf.thumb ? `<div class="pshot"><img src="${tmf.thumb}" alt=""></div>` : "";
+  const bar = pic && segs.length > 1 ? `<span class="tmfbar" role="img" aria-label="${esc(L("Share of each color"))}">${segs.map((x) => `<i data-seg="${x.idx}" style="flex:${x.g} 1 0;background:${esc(cssCol(x.hex))}" title="${esc(x.title)}"></i>`).join("")}</span>` : "";
+  const prName = String(tmf.printer || "").replace(/^Bambu Lab /, "");
+  const tiles = detTiles(
+    detTile(L("Usage"), `${est}${esc(gText(totalG))}`, { foot: `${bar}<span>${esc(tmf.sliced ? L("exact, from the sliced file") : L("estimated"))}</span>`, cls: "tmfuse" }),
+    detTile(L("Costs"), srcs.size ? esc(costTxt) : "–", { foot: esc(!srcs.size ? L("No prices known yet") : n > 1 ? L("{0} per print", each) : !costKnown ? L("not every filament has a price") : L("Material only")), tip: srcTxt }),
+    mins ? detTile(L("Print time"), esc(fmtMin(mins * n)), { foot: n > 1 ? esc(L("{0} per print", fmtMin(mins))) : "" }) : "",
+    detTile(L("In storage"), `<span class="${allIn ? "okc" : "warnc"}">${allIn ? "✓ " : ""}${inStock} / ${used.length}</span>`, { foot: esc(allIn ? L("every color is there") : Lp(bad, "{0} color missing", "{0} colors missing")) }));
+  let html = used.length ? `<div class="tmfhero${pic ? "" : " noshot"}">
+      ${pic || tmfRing(segs, String(used.length), esc(used.length === 1 ? L("Color") : L("Colors")))}
+      <div class="tmfright">
+        ${prName || tmf.nozzles?.length ? `<p class="sub rpline">${esc([prName, nozLabel((tmf.nozzles || []).map((x) => x?.diameter ?? x))].filter(Boolean).join(" · "))}</p>` : ""}
+        ${tiles}
+        ${qtyStep(n)}
+        ${tmf.sliced ? "" : info}
       </div>
     </div>
+    <h4 class="rsec">${L("Filaments")}</h4>
     <ul class="shop tmflist">${rows.join("")}</ul>
     ${tmf.sliced ? `<div class="actions tmfact"><button type="button" data-tact="queue">${L("Add to queue")}</button><button type="button" class="primary" data-tact="print">${L("Print now")}</button></div>`
-      : `<p class="sub tmfslice">${L("To print it or put it into the queue: slice it in Bambu Studio, then File › Export › Export plate sliced file, and load the .gcode.3mf here.")}</p>`}` : `<p class="sub">${L("No printable objects found.")}</p>`;
+      : `<p class="tmfslice"><span aria-hidden="true">ⓘ</span><span>${L("To print it or put it into the queue: slice it in Bambu Studio, then File › Export › Export plate sliced file, and load the .gcode.3mf here.")}</span></p>`}` : `<p class="sub">${L("No printable objects found.")}</p>`;
   html += `<details class="tmfobj"><summary>${Lp(tmf.objects.length, "{0} object", "{0} objects")}</summary><ul>${tmf.objects.map((o, i) => `<li>${esc(o.name || L("Object {0}", i + 1))}${o.filament ? ` · Filament ${(o.paint_filaments?.length > 1 ? o.paint_filaments : [o.filament]).join(", ")}` : ""}${o.volume_cm3 != null ? ` · ${o.volume_cm3 > 0 && o.volume_cm3 < 0.1 ? "< 0.1" : o.volume_cm3} cm³` : ""}${o.est_g != null ? ` · ${o.est_g < 1 ? "" : "~"}${gText(o.est_g)}` : ""}</li>`).join("")}</ul></details>`;
   // live updates (printer, scale) call this often: redrawing unchanged content would swallow clicks (Shop link) and close open details
   if (html === out._tmfHtml) return;
   out.innerHTML = out._tmfHtml = html;
+  const shot = out.querySelector(".pshot");
+  shot?.querySelector("img")?.addEventListener("error", (e) => { e.target.hidden = true; });
+  if (shot && tmf.keep) bind3d(shot, tmfShot, `api/3mf/kept/${tmf.keep}/toolpath?plate=${plate?.plate || 1}`);
+  const copies = (v) => { v = Math.max(1, Math.min(99, Math.round(+v || 1))); if (v !== tmfCopies) { tmfCopies = v; drawTmf(); } };
+  const qi = out.querySelector('.qstep [data-qn="copies"]');
+  if (qi) { qi.onchange = () => copies(qi.value); qi.onkeydown = (e) => { if (e.key === "Enter") qi.blur(); }; }
   out.onclick = async (e) => {
+    const qs = e.target.closest("[data-qstep]"); if (qs) { e.stopPropagation(); return copies(tmfCopies + +qs.dataset.qstep); }
     const sp = e.target.closest("[data-spool]"); if (sp) return showSpool(await api(`api/spools/${sp.dataset.spool}`));
     const pk = e.target.closest("[data-tpick]");
     if (pk) { if (pk.dataset.pid) tmfPick[pk.dataset.tpick] = +pk.dataset.pid; else delete tmfPick[pk.dataset.tpick]; return drawTmf(); }
-    const c = e.target.closest("[data-tc]"); if (c) { tmfCopies = Math.max(1, Math.min(99, tmfCopies + +c.dataset.tc)); return drawTmf(); }
     const a = e.target.closest("[data-tact]"); if (a && !a.disabled) return tmfAct(a);
   };
   // pointing at a color in the list (or the ring) brings out its arc
-  const ring = out.querySelector(".tmfring svg");
-  const hl = (idx) => ring?.classList.toggle("hl", idx != null) && ring.querySelectorAll("[data-seg]").forEach((c) => c.classList.toggle("on", c.dataset.seg === String(idx)));
-  out.querySelectorAll("li[data-tidx]").forEach((li) => { li.onmouseenter = () => hl(li.dataset.tidx); li.onmouseleave = () => { ring?.classList.remove("hl"); }; });
+  const segs2 = out.querySelector(".tmfring svg, .tmfbar");
+  const hl = (idx) => { if (!segs2) return; segs2.classList.toggle("hl", idx != null); segs2.querySelectorAll("[data-seg]").forEach((c) => c.classList.toggle("on", c.dataset.seg === String(idx))); };
+  out.querySelectorAll("li[data-tidx]").forEach((li) => { li.onmouseenter = () => hl(li.dataset.tidx); li.onmouseleave = () => hl(null); });
 }
 // the sliced file into the print archive (once per file), then print it or queue it with the chosen replacements
 async function tmfAct(b) {
@@ -8484,7 +8503,7 @@ function analyze3mf(file, onProg = () => {}, ctl = {}) {
 }
 // only .3mf files; iOS greys out unknown types, so it keeps the broad list and the name is checked instead
 if (!(/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))) $("#tmffile").accept = ".3mf,model/3mf";
-$("#tmfremove").onclick = () => { tmf = null; tmfFile = null; tmfPick = {}; tmfCopies = 1; $("#tmfname").textContent = ""; drawTmf(); };
+$("#tmfremove").onclick = () => { tmfShot.v3d?.dispose(); tmfShot = {}; tmf = null; tmfFile = null; tmfPick = {}; tmfCopies = 1; $("#tmfname").textContent = ""; drawTmf(); };
 let tmfCtl = null;
 $("#tmffile").onchange = () => { const f = $("#tmffile").files[0]; $("#tmffile").value = ""; if (f) tmfOpen(f); };
 async function tmfOpen(f) {
@@ -8502,6 +8521,7 @@ async function tmfOpen(f) {
       txt.textContent = ph === "upload" ? L("Uploading {0} … {1} %", f.name, Math.round(x * 100)) : L("Analyzing {0} … {1} %", f.name, Math.round(x * 100));
     }, ctl);
     if (tmfCtl !== ctl) return;
+    tmfShot.v3d?.dispose(); tmfShot = {};
     tmf = data; tmfFile = f; tmfPick = {}; tmfCopies = 1; nameEl.textContent = f.name; drawTmf();
   } catch (e) {
     if (tmfCtl !== ctl) return;

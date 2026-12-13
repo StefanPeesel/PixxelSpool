@@ -4458,6 +4458,34 @@ button.altchip:hover { border-color: var(--accent); }
 .tmfother { display: block; margin-top: 4px; }
 .tmfother[open] { display: flex; }
 .tmfact { margin-top: 12px; justify-content: flex-end; }
+/* the picture (or 3D, or the ring) on the left, the figures on the right, the filaments below */
+.dlg.listdlg:has(> #tmf) { width: min(880px, calc(100vw - 48px)); }
+.tmfhero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 20px; align-items: start; margin: 14px 0 4px; }
+.tmfhero.noshot { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.tmfhero > .tmfring { width: 160px; height: 160px; }
+.tmfhero > .pshot { margin: 0; aspect-ratio: 1; align-items: center; justify-content: center; }
+.tmfhero > .pshot img { width: 100%; max-width: none; }
+.tmfhero > .pshot.is3d { aspect-ratio: auto; }
+.tmfhero > .pshot .v3d { aspect-ratio: 1; }
+.tmfright { display: grid; gap: 10px; min-width: 0; }
+.tmfright .rpline { margin: 0; }
+.tmfright .dtiles, .tmfright .qstep { margin: 0; }
+.tmfright .dtiles:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tmfuse .dfoot { display: grid; gap: 6px; }
+.tmfbar { display: flex; gap: 2px; height: 8px; margin-top: 4px; border-radius: 99px; overflow: hidden; }
+.tmfbar i { min-width: 4px; transition: opacity .15s; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent); }
+.tmfbar.hl i:not(.on) { opacity: .25; }
+#tmfout .rsec { margin: 16px 0 2px; font-size: 14px; color: var(--quiet); font-weight: 600; }
+.tmflist .tmfidx { font-size: 12px; color: var(--quiet); font-weight: 600; }
+.tmfslice { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; font-size: 14px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent); text-wrap: pretty; }
+.tmfslice > span:first-child { color: var(--accent); font-weight: 700; }
+@media (max-width: 640px) {
+  .tmfhero { grid-template-columns: 1fr; gap: 14px; }
+  .tmfhero > .pshot { width: min(100%, 300px); justify-self: center; }
+  .tmfhero.noshot { grid-template-columns: 1fr; justify-items: center; }
+  .tmfhero.noshot .tmfright { justify-self: stretch; }
+}
 .tmfslice { margin-top: 10px; }
 @media (max-width: 560px) {
   .tmfhead { flex-direction: column; align-items: stretch; }

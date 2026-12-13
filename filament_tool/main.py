@@ -1819,11 +1819,8 @@ async def archive_upload(request: Request, name: str = ""):
 @app.post("/api/archive/checked/{token}")
 async def archive_checked(token: str, name: str = ""):
     """The print file just checked (3MF check) into the print archive, without uploading it again."""
-    with _tmf_lock:
-        kept = _tmf_kept.get(token)
-    if not kept:
-        raise logic.InventoryError("Load the file again")
-    return await _archive_blob(kept[1], name)
+    f = _tmf_file(token)
+    return await _archive_blob(await asyncio.to_thread(f.read_bytes), name)
 
 
 async def _archive_blob(blob: bytes, name: str) -> dict:
@@ -3096,8 +3093,16 @@ _tmf_one = threading.Lock()         # ARC-5: one analysis at a time (memory); th
 _TMF_GONE = 20                      # s without a look at a job: its page is gone, it makes room when another one waits
 
 
-_tmf_kept: dict = {}         # token -> (time, sliced print file just checked), for a while
+_tmf_kept: dict = {}         # token -> (time, file): the sliced print file just checked, on disk for a while
 _TMF_KEEP_S, _TMF_KEEP_N = 3600, 3
+_TMF_DIR = db.DATA_DIR / "3mf-check"     # with its 3D preview beside it (toolpath.cached_path)
+
+
+def _tmf_drop(tok: str) -> None:
+    t = _tmf_kept.pop(tok, None)
+    if t:
+        for f in _TMF_DIR.glob(f"{tok}.*"):
+            f.unlink(missing_ok=True)
 
 
 def _tmf_keep(blob: bytes) -> str:
@@ -3105,12 +3110,81 @@ def _tmf_keep(blob: bytes) -> str:
         now = time.time()
         for k, (t, _) in list(_tmf_kept.items()):
             if now - t > _TMF_KEEP_S:
-                _tmf_kept.pop(k, None)
+                _tmf_drop(k)
         while len(_tmf_kept) >= _TMF_KEEP_N:
-            _tmf_kept.pop(min(_tmf_kept, key=lambda k: _tmf_kept[k][0]))
+            _tmf_drop(min(_tmf_kept, key=lambda k: _tmf_kept[k][0]))
+        if not _tmf_kept and _TMF_DIR.is_dir():       # left over from before a restart
+            for f in _TMF_DIR.iterdir():
+                f.unlink(missing_ok=True)
         tok = secrets.token_hex(8)
-        _tmf_kept[tok] = (now, blob)
+        _TMF_DIR.mkdir(parents=True, exist_ok=True)
+        f = _TMF_DIR / f"{tok}.3mf"
+        f.write_bytes(blob)
+        _tmf_kept[tok] = (now, f)
         return tok
+
+
+def _tmf_file(tok: str):
+    with _tmf_lock:
+        kept = _tmf_kept.get(tok) if re.fullmatch(r"[0-9a-f]{16}", tok or "") else None
+    if not kept or not kept[1].exists():
+        raise logic.InventoryError("Load the file again")
+    return kept[1]
+
+
+@app.get("/api/3mf/kept/{tok}/thumb")
+def threemf_kept_thumb(tok: str, plate: int = 1, big: int = 1):
+    """The plate picture of the print file just checked (3MF check), as in the print archive."""
+    import zipfile
+    from fastapi.responses import Response
+    try:
+        with zipfile.ZipFile(_tmf_file(tok)) as z:
+            png = bambu.plate_pngs(z, plate or 1)
+    except (OSError, zipfile.BadZipFile, EOFError, ValueError):
+        png = (None, None)
+    data = png[0] if big or not png[1] else png[1]
+    if not data:
+        return JSONResponse({"detail": "No picture"}, status_code=404)
+    return Response(data, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.get("/api/3mf/kept/{tok}/toolpath")
+def threemf_kept_toolpath(tok: str, plate: int = 1, gz: int = 0, detail: str = "std"):
+    """The 3D preview of a plate of the print file just checked (as /api/archive/{sha}/toolpath)."""
+    import gzip
+    import zipfile
+    import zlib
+    from fastapi.responses import Response
+    from . import toolpath
+    try:
+        data = toolpath.cached(_tmf_file(tok), plate or 1, detail)
+    except (KeyError, OSError):
+        raise logic.InventoryError("The print file has no paths for this plate")
+    except (zipfile.BadZipFile, zlib.error, EOFError):
+        raise logic.InventoryError("The print file is damaged")
+    return Response(data if gz else gzip.decompress(data), media_type="application/octet-stream",
+                    headers={"Cache-Control": "no-cache"})
+
+
+def _tmf_extra(res: dict, blob: bytes) -> None:
+    """For the picture of the check: a sliced file names its plates (time, grams; picture and 3D come from the kept
+    file), a project file brings the slicer's plate picture along (small, as a data URL)."""
+    import base64
+    import io
+    import zipfile
+    if not res:
+        return
+    try:
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            if res.get("sliced"):
+                res["plates"] = [{k: p.get(k) for k in ("plate", "grams", "minutes")} for p in archive.describe(z).get("plates") or []]
+            else:
+                big, small = bambu.plate_pngs(z, 1)
+                png = big if big and len(big) < 600_000 else small
+                if png:
+                    res["thumb"] = "data:image/png;base64," + base64.b64encode(png).decode()
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile, EOFError):
+        pass
 
 
 def _tmf_run(job: dict, blob: bytes) -> None:
@@ -3134,6 +3208,7 @@ def _tmf_run(job: dict, blob: bytes) -> None:
             _tmf_one.release()
         if (job["result"] or {}).get("sliced"):     # "Add to queue" / "Print now" take it from here: no second upload
             job["result"]["keep"] = _tmf_keep(blob)
+        _tmf_extra(job["result"], blob)
     except threemf.Cancelled:
         job["error"] = "Cancelled"
     except threemf.ThreeMFError as e:
