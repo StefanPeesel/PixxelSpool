@@ -11616,7 +11616,7 @@ const TOUR = [
   { sel: ["#panel"], title: "Place a spool", text: "It all starts here: place a spool on the reader. PixxelSpool recognizes it and shows you where it belongs." },
   { sel: ["header .search"], title: "Search", text: "Type a color, number, line or place, and you instantly see where the matching spool is." },
   { sel: ["#cabs .slot", "#cabs"], row: true, title: "Your storage", text: "Every field is a place in your storage. Tap one to store a spool without a reader or to look at it." },
-  { sel: ["#burger", "#nav"], title: "Menu", text: "Switch here between Storage, Print, Catalog, Statistics and Options." },
+  { sel: ["#burger", "#nav", "#tabbar"], title: "Menu", text: "Switch here between Storage, Print, Catalog, Statistics and Options." },
   { sel: ["#stats", "#bell"], multi: true, title: "Status and notices", text: "The status shows reader, printer and Home Assistant. The bell collects notices, for example when a spool is almost empty." },
 ];
 let tour = null;
@@ -11672,10 +11672,11 @@ function tourGo(d) {
   const st = TOUR[i], b = tour.box;
   b.querySelector(".tourtip b").textContent = L(st.title);
   b.querySelector(".tourtip p").textContent = L(st.text);
-  b.querySelector(".tourdots").innerHTML = TOUR.map((_, k) => `<i class="${k === i ? "on" : ""}"></i>`).join("");
+  const shown = TOUR.map((s, k) => k).filter((k) => tourTarget(TOUR[k])), last = i === shown[shown.length - 1];   // dots only for parts this layout shows
+  b.querySelector(".tourdots").innerHTML = shown.map((k) => `<i class="${k === i ? "on" : ""}"></i>`).join("");
   b.querySelector(".tourskip").textContent = L("Skip");
-  b.querySelector(".tourskip").hidden = i === TOUR.length - 1;
-  b.querySelector(".tournext").textContent = i === TOUR.length - 1 ? L("Finished") : L("Next");
+  b.querySelector(".tourskip").hidden = last;
+  b.querySelector(".tournext").textContent = last ? L("Finished") : L("Next");
   const el = tourTarget(st), r = el.getBoundingClientRect(), head = tourHead(el);
   if (r.height > innerHeight - head - 24) scrollBy({ top: r.top - head - 16, behavior: "smooth" });      // taller than the page: from its top
   else if (r.top < head || r.bottom > innerHeight) el.scrollIntoView({ block: "center", behavior: "smooth" });
