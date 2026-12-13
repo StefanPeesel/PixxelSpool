@@ -2845,6 +2845,67 @@ def ha_sync():
     return {k: v for k, v in _ha.state.items() if k != "sensors"}
 
 
+# ---------------------------------------------------------------- the Home Assistant integration (pixxelspool-hacs)
+
+def _ha_spool(sp: Optional[dict], lang: str) -> Optional[dict]:
+    """A spool as the integration shows it."""
+    if not sp:
+        return None
+    color = (sp.get("name_de") if lang == "de" else sp.get("name_en")) or sp.get("color_name") or ""
+    pct = sp.get("remain_pct")
+    full = float(sp.get("weight_g") or sp.get("net_g") or 0) or None
+    return {"id": sp.get("id"), "name": " ".join(x for x in (sp.get("line"), color) if x), "line": sp.get("line"),
+            "color_name": color, "hex": sp.get("hex"), "bambu_no": sp.get("bambu_no"), "remain_pct": pct,
+            "remain_g": round(full * pct / 100) if full and pct is not None else None, "slot": sp.get("slot_id")}
+
+
+@app.get("/api/ha/state")
+def ha_state():
+    """Everything the Home Assistant integration shows, in one answer (it asks every 30 s and when something changed)."""
+    from . import __version__
+    st, lang = settings.load(), settings.lang()
+    ov = overview()
+    stats = ov.get("stats") or {}
+    q = _queue_view()
+    with db.session() as conn:
+        shop = insights.all_insights(conn)["shopping"]
+    nm = lambda p: " ".join(x for x in (p.get("line"), (p.get("name_de") if lang == "de" else p.get("name_en")) or p.get("color_name")) if x)
+    buy = [{"name": nm(p), "hex": p.get("hex"), "why": "below_min"} for p in shop.get("below_min") or []] \
+        + [{"name": nm(p), "hex": p.get("hex"), "why": "low"} for p in shop.get("low") or []]
+    cards = {c["id"]: c for c in printer_status()["printers"]}
+    jobs = {j.get("printer"): j for j in ov.get("jobs") or []}
+    printers = []
+    for qp in q["printers"]:
+        pid, c = qp["id"], cards.get(qp["id"]) or {}
+        trays = [t for t in ov.get("ams") or [] if t.get("printer") == pid]
+        slots = [{"key": str(t.get("entity") or "").split(":", 1)[-1], "name": t.get("name"), "external": not t.get("ams"),
+                  "type": t.get("type") if t.get("type") not in (None, "", "Empty") else None, "color": (t.get("color") or "")[:7] or None,
+                  "active": bool(t.get("active")), "spool": _ha_spool(t.get("spool"), lang)} for t in trays]
+        cur = next((x for x in slots if x["active"]), None)
+        nxt = next((e for e in q["entries"] if e["id"] == qp.get("next")), None)
+        job = jobs.get(pid) or {}
+        short = [{"slot": r["slot"], "need_g": r["need_g"], "have_g": r["have_g"], "spool": (_ha_spool(r.get("spool"), lang) or {}).get("name")}
+                 for r in job.get("rows") or [] if r.get("state") == "short"] if job.get("active") else []
+        printers.append({"id": pid, "name": qp["name"], "model": qp["model"], "connected": bool(c.get("connected")),
+                         "state": c.get("state") or ("offline" if not c.get("connected") else "idle"), "progress": c.get("progress"),
+                         "remaining_min": c.get("remaining_min"), "job": c.get("name") or None, "layer": c.get("layer"), "layers": c.get("layers"),
+                         "light": c.get("light"), "speed": (c.get("ctl") or {}).get("speed"), "locked": bool(c.get("locked")),
+                         "plug": c.get("plug"), "current": cur, "slots": slots, "short": short,
+                         "ready": bool(nxt and nxt.get("ready") == pid),
+                         "next": {"id": nxt["id"], "name": nxt["name"], "plate": nxt.get("plate"), "grams": nxt.get("grams"),
+                                  "minutes": nxt.get("minutes")} if nxt else None})
+    return {"version": __version__, "advanced": bool(st.get("lan_control")), "currency": st.get("currency") or "EUR",
+            "stock": {"spools": stats.get("spools"), "slots": stats.get("cabinet_slots"), "used": stats.get("cabinet_used"),
+                      "free": max(0, (stats.get("cabinet_slots") or 0) - (stats.get("cabinet_used") or 0)),
+                      "overflow": stats.get("overflow"), "in_ams": stats.get("in_ams"), "unscanned": stats.get("unscanned")},
+            "today": {"grams": (ov.get("used_today") or {}).get("grams"), "cost": (ov.get("used_today") or {}).get("cost"),
+                      "prints": ov.get("prints_today")},
+            "shopping": buy,
+            "queue": [{"id": e["id"], "name": e["name"], "plate": e.get("plate"), "printer": e.get("printer"),
+                       "ready": e.get("ready"), "grams": e.get("grams"), "minutes": e.get("minutes")} for e in q["entries"]],
+            "printers": printers}
+
+
 @app.get("/api/ha/switches")
 def ha_switches():
     """Switches from Home Assistant (plugs first) for assigning a plug to a printer."""
