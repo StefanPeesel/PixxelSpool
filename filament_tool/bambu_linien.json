@@ -1,6 +1,6 @@
 {
  "as_of": "2026-12-13",
- "source": "Bambu Lab EU store (/de), regular prices without sales, 13.12.2026",
+ "source": "Bambu Lab EU store (/de), regular prices without sales, 1 kg spool where sold, 13.12.2026",
  "currency": "EUR",
  "order": [
   "PLA Basic",
@@ -529,7 +529,7 @@
    "dia": "0.03"
   },
   "PA6-CF": {
-   "uvp": 44.99,
+   "uvp": 82.99,
    "ams": "external",
    "n02": "no",
    "steel": "norec",
@@ -590,7 +590,7 @@
    "dia": "0.03"
   },
   "PAHT-CF": {
-   "uvp": 53.99,
+   "uvp": 101.99,
    "ams": "nolite",
    "n02": "no",
    "steel": "norec",
@@ -668,7 +668,7 @@
    "dia": "0.03"
   },
   "PET-CF": {
-   "uvp": 48.99,
+   "uvp": 90.99,
    "ams": "external_all",
    "n02": "no",
    "steel": "norec",
@@ -1007,7 +1007,8 @@
      "de": "Unübertroffene Leistung bei hohen Temperaturen",
      "es": "Rendimiento inigualable a altas temperaturas"
     }
-   ]
+   ],
+   "weight": "075"
   },
   "PPS-CF": {
    "uvp": 133.99,
@@ -1046,7 +1047,8 @@
      "de": "Extrem niedrige Wasseraufnahme",
      "es": "Absorción de agua extremadamente baja"
     }
-   ]
+   ],
+   "weight": "075"
   },
   "PVA": {
    "uvp": 41.99,

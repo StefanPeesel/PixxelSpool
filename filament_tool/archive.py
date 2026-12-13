@@ -194,15 +194,23 @@ def intact(sha: str) -> bool:
 def listing() -> list:
     """All archived files, last printed first: sha, name, size, model, plates, added, used and how often they were
     printed (recorded prints linked to them)."""
-    counts = {}
+    counts, who = {}, {}
     with db.session() as conn:
         for r in conn.execute("SELECT archive, COUNT(*) AS n, MAX(ts) AS last FROM prints WHERE archive IS NOT NULL GROUP BY archive"):
             counts[r["archive"]] = (r["n"], r["last"])
+        # the archive view: the printers it was printed on (last first) and the cost of the last print with a price
+        for r in conn.execute("SELECT archive, printer, cost FROM prints WHERE archive IS NOT NULL ORDER BY ts DESC"):
+            w = who.setdefault(r["archive"], {"printers": [], "cost": None})
+            if r["printer"] and r["printer"] not in w["printers"]:
+                w["printers"].append(r["printer"])
+            if w["cost"] is None and r["cost"] is not None:
+                w["cost"] = r["cost"]
     out = []
     for f, m in _files():
         sha = f.stem
         n, last = counts.get(sha, (0, None))
-        out.append({**m, "sha": sha, "prints": n, "last": last})
+        w = who.get(sha) or {"printers": [], "cost": None}
+        out.append({**m, "sha": sha, "prints": n, "last": last, "printers": w["printers"], "cost": w["cost"]})
     out.sort(key=lambda x: x.get("used") or x.get("added") or "", reverse=True)
     return out
 

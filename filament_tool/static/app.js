@@ -1492,7 +1492,8 @@ $("#hmsquiet").onchange = async () => { await saveSettings({ hms_quiet: $("#hmsq
 // advanced control: switched on only after the user knows what LAN-only mode costs
 $("#lanctl").onchange = async () => {
   const on = $("#lanctl").checked;
-  if (on && !await askConfirm(`${esc(L("This only works when your printer runs in LAN-only mode with developer mode (on the printer: Settings › LAN only, then developer mode). In this mode you can no longer control the printer with the Bambu Handy app or through the cloud. Bambu Studio and PixxelSpool keep working in your network. For that, add the printer in Bambu Studio with its IP address and access code (the printer shows both)."))}</p>
+  if (on && !await askConfirm(`${esc(L("This only works when your printer runs in LAN-only mode with developer mode. In this mode you can no longer control the printer with the Bambu Handy app or through the cloud. Bambu Studio and PixxelSpool keep working in your network. For that, add the printer in Bambu Studio with its IP address and access code (the printer shows both)."))}</p>
+    <p>${advPathLines()}</p>
     <p class="liab">${esc(L("PixxelSpool then sends commands straight to your printer: temperatures, fans, axes, loading and unloading. Bambu does not officially support this. Use at your own risk; we accept no liability for damage to the printer, accessories or prints."))}`,
     { html: true, title: L("Turn on advanced control?"), ok: L("Turn on") })) { $("#lanctl").checked = false; return; }
   await saveSettings({ lan_control: on }); await loadPrinter();
@@ -1504,7 +1505,7 @@ function drawLanPrinters() {
   box.hidden = SET().lan_control !== true || !ps.length;
   if (box.hidden) return;
   const st = (p) => !p.connected ? ["off", L("Not connected")] : p.locked ? ["warn", L("Developer mode off")] : ["ok", L("Can be controlled")];
-  box.innerHTML = ps.map((p) => { const [k, t] = st(p); return `<div class="optrow"><span>${esc(p.printer_name || p.model || p.id)}${k === "warn" ? `<small class="ohint">${esc(L("To control it, on the printer: Settings › LAN only, then developer mode."))}</small>` : ""}</span><span class="lanst ${k}">${esc(t)}</span></div>`; }).join("");
+  box.innerHTML = ps.map((p) => { const [k, t] = st(p); return `<div class="optrow"><span>${esc(p.printer_name || p.model || p.id)}${k === "warn" ? `<small class="ohint">${esc(L("To control it, on the printer: {0}, then developer mode.", advPath(p.model)))}</small>` : ""}</span><span class="lanst ${k}">${esc(t)}</span></div>`; }).join("");
 }
 $("#exthide").onchange = async () => { await saveSettings({ show_ext: !$("#exthide").checked }); drawAms(); drawPrinter(); };
 $("#jobdoneh").onchange = async () => { await saveSettings({ job_done_h: +$("#jobdoneh").value }); };
@@ -1612,6 +1613,7 @@ function lineNotes(i) {
   else ok(i.dia ? L("Diameter: 1.75 mm ± {0} mm", tol(i.dia)) : L("Diameter: 1.75 mm"));
   if (i.weight === "05") ok(L("Only as a 0.5 kg spool"));
   if (i.weight === "05_1") ok(L("As a 0.5 kg and a 1 kg spool"));
+  if (i.weight === "075") ok(L("Only as a 0.75 kg spool"));
   if (i.only === "h3c") warn(L("Only for the Bambu Lab H3C and P3C"));
   if (i.only === "x1e") warn(L("Only for the X1E and H2 series"));
   if (i.ams === "all") ok(L("Works with all AMS units"));
@@ -9691,23 +9693,63 @@ async function loadArchive() {
   drawArchive(); drawPrintBtns();
   if ($("#arcuse")) $("#arcuse").textContent = arcData ? L("{0} of {1} used", fmtSize(arcData.bytes), fmtSize(arcData.limit)) : "";
 }
+// the archive view, built like Statistics › Prints: tiles on top, a printer filter and a search, the files as cards
+// (big picture, printer, colors, grams, time, cost of the last print, how often and when printed), last printed first
+let arcPrn = "", arcQ = "";
+const arcWhen = (f) => String(f.last || f.used || f.added || "");
+function arcCard(f) {
+  const pl = f.plates || [], grams = pl.reduce((a, x) => a + (x.grams || 0), 0), mins = pl.reduce((a, x) => a + (x.minutes || 0), 0);
+  const cols = [...new Set(pl.flatMap((x) => (x.filaments || []).map((fe) => String(fe.color || "").toUpperCase())).filter((c) => /^#[0-9A-F]{6}$/.test(c)))];
+  const who = [...new Set([(f.printers || [])[0], String(f.model || "").replace(/^Bambu Lab /, "")].filter(Boolean))].join(" · ");
+  const facts = [grams ? gkg(grams) : "", mins ? fmtMin(mins) : "", f.cost != null ? money(f.cost) : "", pl.length > 1 ? Lp(pl.length, "{0} plate", "{0} plates") : ""].filter(Boolean);
+  const stem = fileStem(f.name);
+  return `<div class="arccard" data-arc="${esc(f.sha)}" role="button" tabindex="0" aria-label="${esc(stem)}">
+    <span class="arcpic"><img src="api/archive/${esc(f.sha)}/thumb?big=1" loading="lazy" alt=""></span>
+    <span class="arcbody"><b class="arcname">${esc(stem)}</b>${who ? `<span class="sub">${esc(who)}</span>` : ""}
+      ${cols.length ? `<span class="arcdots">${cols.slice(0, 8).map((c) => sw(c)).join("")}${cols.length > 8 ? `<span class="sub">+${cols.length - 8}</span>` : ""}</span>` : ""}
+      ${facts.length ? `<span class="arcfacts">${facts.map((x) => `<span>${esc(x)}</span>`).join("")}</span>` : ""}
+      <span class="sub arcwhen">${esc([f.prints ? Lp(f.prints, "printed once", "printed {0} times") : L("Not printed yet"), dateShort(arcWhen(f))].filter(Boolean).join(" · "))}</span></span></div>`;
+}
+function drawArcGrid() {
+  const box = $("#arclist"), grid = box?.querySelector(".arcgrid"); if (!grid) return;
+  const q = arcQ.trim().toLowerCase();
+  const fs = (arcData?.files || []).filter((f) => (!arcPrn || (f.printers || []).includes(arcPrn))
+    && (!q || [fileStem(f.name), f.model, ...(f.printers || []), ...(f.plates || []).flatMap((x) => (x.filaments || []).map((fe) => fe.type))].join(" ").toLowerCase().includes(q)))
+    .sort((a, b) => arcWhen(b).localeCompare(arcWhen(a)));
+  grid.innerHTML = fs.map(arcCard).join("") || `<p class="sub">${esc(L("Nothing found."))}</p>`;
+  // ARC-11: a file without a plate picture gets an empty frame, not a broken image
+  grid.querySelectorAll(".arcpic img").forEach((i) => (i.onerror = () => { const f = i.closest(".arcpic"); f.classList.add("none"); f.innerHTML = icon("file"); }));
+  grid.querySelectorAll("[data-arc]").forEach((c) => (c.onclick = c.onkeydown = (e) => {
+    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault(); printAgain(c.dataset.arc);
+  }));
+}
 function drawArchive() {
   const box = $("#arclist"); if (!box) return;
   const d = arcData, fs = d?.files || [];
-  box.innerHTML = fs.map((f) => {
-    const pl = f.plates || [];
-    const sub = [String(f.model || "").replace(/^Bambu Lab /, ""), pl.length > 1 ? Lp(pl.length, "{0} plate", "{0} plates") : pl[0] ? gkg(pl[0].grams) : "",
-      f.prints ? Lp(f.prints, "printed once", "printed {0} times") : "", dateShort(f.last || f.used)].filter(Boolean).map(esc).join(" · ");
-    return `<li class="prow" data-arc="${esc(f.sha)}" tabindex="0"><img class="pthumb" src="api/archive/${esc(f.sha)}/thumb" loading="lazy" alt=""><span class="grow">${esc(fileStem(f.name))}<span class="sub">${sub}</span></span>${CHEV}</li>`;
-  }).join("") || `<li class="sub">${esc(d?.on === false ? L("Keeping print files is off (Options › Printer).") : L("No print files yet: PixxelSpool keeps the file of every print from now on."))}</li>`;
-  $("#arcnote").textContent = d && fs.length ? `${Lp(d.count, "{0} file", "{0} files")} · ${L("{0} of {1} used", fmtSize(d.bytes), fmtSize(d.limit))}` : "";
+  $("#arcnote").textContent = "";
   $("#arcclear").closest(".actions").hidden = !fs.length;
-  // ARC-11: a file without a plate picture gets the empty frame of the print rows, not a broken image
-  box.querySelectorAll("img.pthumb").forEach((i) => (i.onerror = () => i.replaceWith(Object.assign(document.createElement("span"), { className: "pthumb none" }))));
-  box.querySelectorAll("[data-arc]").forEach((li) => (li.onclick = li.onkeydown = (e) => {
-    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
-    e.preventDefault(); printAgain(li.dataset.arc);
+  if (!fs.length) { box.innerHTML = `<p class="sub">${esc(d?.on === false ? L("Keeping print files is off (Options › Printer).") : L("No print files yet: PixxelSpool keeps the file of every print from now on."))}</p>`; return; }
+  const prns = [...new Set(fs.flatMap((f) => f.printers || []))].sort((a, b) => a.localeCompare(b));
+  if (arcPrn && !prns.includes(arcPrn)) arcPrn = "";
+  const tot = fs.reduce((a, f) => a + (f.prints || 0), 0), top = [...fs].sort((a, b) => (b.prints || 0) - (a.prints || 0) || arcWhen(b).localeCompare(arcWhen(a)))[0];
+  const pct = d.limit ? Math.min(100, 100 * d.bytes / d.limit) : 0;
+  box.innerHTML = `<div class="kpis arckpis">
+      <div class="kpi"><span class="sub">${L("Files")}</span><b>${d.count ?? fs.length}</b></div>
+      <div class="kpi"><span class="sub">${L("Storage used")}</span><b>${esc(fmtSize(d.bytes))}</b><span class="sub">${esc(L("of {0}", fmtSize(d.limit)))}<span class="arcmeter" aria-hidden="true"><i class="${pct > 90 ? "rbad" : pct > 75 ? "rwarn" : ""}" style="width:${pct.toFixed(1)}%"></i></span></span></div>
+      <div class="kpi"><span class="sub">${L("Prints")}</span><b>${tot}</b><span class="sub">${L("from archived files")}</span></div>
+      <div class="kpi"><span class="sub">${L("Most printed")}</span>${top?.prints ? `<b class="arctop" title="${esc(fileStem(top.name))}">${esc(fileStem(top.name))}</b><span class="sub">${esc(Lp(top.prints, "printed once", "printed {0} times"))}</span>` : "<b>–</b>"}</div>
+    </div>
+    <div class="arcbar">${prns.length > 1 ? `<span class="seg on-always" role="radiogroup" aria-label="${esc(L("Printer"))}">${["", ...prns].map((p) => `<button type="button" class="${arcPrn === p ? "on" : ""}" role="radio" aria-checked="${arcPrn === p}" data-arcprn="${esc(p)}">${esc(p || L("All printers"))}</button>`).join("")}</span>` : ""}
+      <label class="arcsearch">${icon("search")}<input type="search" data-arcq value="${esc(arcQ)}" placeholder="${esc(L("Search"))}" aria-label="${esc(L("Search"))}" autocomplete="off"></label></div>
+    <div class="arcgrid"></div>`;
+  box.querySelectorAll("[data-arcprn]").forEach((b) => (b.onclick = () => {
+    arcPrn = b.dataset.arcprn;
+    box.querySelectorAll("[data-arcprn]").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", String(x === b)); });
+    drawArcGrid();
   }));
+  box.querySelector("[data-arcq]").oninput = (e) => { arcQ = e.target.value; drawArcGrid(); };
+  drawArcGrid();
 }
 async function emptyArchive() {
   if (!await askConfirm(L("Remove all print files from the archive? Your prints and their pictures stay."), { ok: L("Empty archive"), danger: true })) return;
@@ -9926,10 +9968,11 @@ async function printAgain(sha, pre = {}) {
     slots: {}, level: true, lapse: false, empty: false };
   const name = fileStem(plan.name);
   let closed = false;
-  const pr = ask(`<div class="reprint">${shot3d(name, "")}<div data-rpbody></div><p class="sub dnote" data-rpmsg role="status" hidden></p></div>`,
+  // as the print card of the history: the picture (or 3D) big on the left, the info on the right
+  const pr = ask(`<div class="reprint">${shot3d(name, "")}<div class="rpinfo"><div data-rpbody></div><p class="sub dnote" data-rpmsg role="status" hidden></p></div></div>`,
     { block: true, title: name, ok: L("Start print"), cls: "reprintdlg", extra: [{ label: L("Download"), value: "dl" }, { label: L("Remove"), value: "rm", danger: true }], before: () => send() });
   const dlg = [...document.querySelectorAll(".reprintdlg")].pop(), body = dlg.querySelector("[data-rpbody]"), okBtn = dlg.querySelector("[data-dok]");
-  const pl = () => plates.find((x) => x.plate === st.plate), prn = () => plan.printers.find((x) => x.id === st.printer);
+  const pl = () => plates.find((x) => x.plate === st.plate), prn = () => plan.printers.find((x) => x.id === st.printer && !x.why);   // WZ: a printer without advanced control can be chosen, it then shows advancedMissingCard
   const ready = () => { okBtn.disabled = st.busy || !prn() || !st.empty || (pl()?.filaments || []).some((fe) => st.slots[fe.id] === "" || st.slots[fe.id] == null); };
   const slotOf = (p, gid) => p?.slots.find((x) => String(x.gid) === String(gid));
   // ARC-2: the same material as the server takes it (archive._same_type): PLA fits PLA Matte, PLA Matte not PLA Silk
@@ -9976,16 +10019,31 @@ async function printAgain(sha, pre = {}) {
     // ARC-4: the reason of the printer the file was sliced for, not of the first one
     const fit = plan.printers.find((x) => x.why !== "Sliced for another printer model") || plan.printers[0];
     const why = !plan.printers.length ? L("No printer is set up.") : !p ? tr(fit.why) : "";
-    body.innerHTML = `<p class="sub">${esc([String(plan.model || "").replace(/^Bambu Lab /, ""), plate ? gkg(plate.grams) : "", plate?.minutes ? fmtMin(plate.minutes) : ""].filter(Boolean).join(" · "))}</p>
-      ${plan.printers.length > 1 ? `<div class="optrow"><span>${L("Printer")}</span><select data-rp="printer">${plan.printers.map((x) => `<option value="${esc(x.id)}"${x.why ? " disabled" : ""}${x.id === (st.printer || fit.id) ? " selected" : ""}>${esc(x.name)}${x.why ? " – " + esc(tr(x.why)) : ""}</option>`).join("")}</select></div>` : ""}
-      ${plates.length > 1 ? `<div class="optrow"><span>${L("Plate")}</span><select data-rp="plate">${plates.map((x) => `<option value="${x.plate}"${x.plate === st.plate ? " selected" : ""}>${esc(L("Plate {0}", x.plate))} · ${esc(gkg(x.grams))}</option>`).join("")}</select></div>` : ""}
+    // the archived file: cost of its last print, how often and when (from the archive list, when it is loaded)
+    const arc = (arcData?.files || []).find((x) => x.sha === sha);
+    const sel = (label, html) => `<div class="drow rpsel"><dt>${label}</dt><dd>${html}</dd></div>`;
+    // AR-HOOK advanced control: the printer cannot print yet (e.g. advanced control / developer mode missing).
+    // advancedMissingCard(printer, ctx) – from the advanced-control guide, when it exists – may return its own card
+    // (HTML) for that printer; without it (or when it gives "") the reason stays a note as before. Start print stays off.
+    const blocked = !p && plan.printers.length ? plan.printers.find((x) => x.id === st.printer) || fit : null;
+    const adv = blocked && typeof advancedMissingCard === "function" ? advancedMissingCard(blocked, { sha, plan, dlg, okBtn }) || "" : "";
+    body.innerHTML = `<p class="sub rpline">${esc([String(plan.model || "").replace(/^Bambu Lab /, ""), arc?.prints ? Lp(arc.prints, "printed once", "printed {0} times") : "", arc?.last ? dateShort(arc.last) : ""].filter(Boolean).join(" · "))}</p>
+      ${detTiles(detTile(L("Usage"), plate ? gkg(plate.grams) : "–", { foot: plate?.minutes ? esc(fmtMin(plate.minutes)) : "" }),
+        detTile(L("Costs"), arc?.cost != null ? money(arc.cost) : "–", { foot: arc?.cost != null ? esc(L("Last print")) : "" }))}
+      ${detList([
+        plan.printers.length > 1 ? sel(L("Printer"), `<select data-rp="printer" aria-label="${esc(L("Printer"))}">${plan.printers.map((x) => `<option value="${esc(x.id)}"${x.why && !advBlocked(x) ? " disabled" : ""}${x.id === (st.printer || fit.id) ? " selected" : ""}>${esc(x.name)}${x.why && !advBlocked(x) ? " – " + esc(tr(x.why)) : ""}</option>`).join("")}</select>`)
+          : plan.printers.length ? detRow(L("Printer"), esc(plan.printers[0].name)) : "",
+        plates.length > 1 ? sel(L("Plate"), `<select data-rp="plate" aria-label="${esc(L("Plate"))}">${plates.map((x) => `<option value="${x.plate}"${x.plate === st.plate ? " selected" : ""}>${esc(L("Plate {0}", x.plate))} · ${esc(gkg(x.grams))}</option>`).join("")}</select>`) : "",
+      ])}
       ${!why && plan.model && !p.model ? `<p class="sub dnote">${esc(L("PixxelSpool does not know the model of this printer: check that the file was sliced for it."))}</p>` : ""}
-      ${why ? `<p class="sub dnote">${esc(why)}</p>` : `<h4 class="rsec">${L("Filaments")}</h4>
-      ${(plate?.filaments || []).map((fe) => `<div class="optrow rpfil">${sw(fe.color)}<span class="rpname">${esc(fe.type)} <span class="sub">${esc(gkg(fe.grams))}</span></span><span data-rpsw="${fe.id}">${slotSw(p, st.slots[fe.id])}</span>
-        <select data-rpslot="${fe.id}" aria-label="${esc(L("Slot"))}"><option value="">${L("Choose slot")}</option>${p.slots.map((s) => `<option value="${s.gid}"${String(st.slots[fe.id]) === String(s.gid) ? " selected" : ""}>${esc(tr(s.name))} · ${esc(s.label || s.type)}${!sameType(fe.type, s.type) ? " – " + esc(L("other material")) : ""}</option>`).join("")}</select></div>`).join("")}
-      <div class="optrow"><span>${L("Bed leveling")}</span><label class="tgl"><input type="checkbox" role="switch" data-rp="level"${st.level ? " checked" : ""} aria-label="${esc(L("Bed leveling"))}"><span class="tglui" aria-hidden="true"></span></label></div>
-      <div class="optrow"><span>${L("Timelapse")}</span><label class="tgl"><input type="checkbox" role="switch" data-rp="lapse"${st.lapse ? " checked" : ""} aria-label="${esc(L("Timelapse"))}"><span class="tglui" aria-hidden="true"></span></label></div>
-      <label class="check"><input type="checkbox" data-rp="empty"${st.empty ? " checked" : ""}> ${L("The build plate is empty")}</label>`}`;
+      ${why ? adv || `<p class="sub dnote">${esc(why)}</p>` : `<h4 class="rsec">${L("Filaments")}</h4>
+      <dl class="dlist rpfils">${(plate?.filaments || []).map((fe) => `<div class="drow rpfil"><dt>${sw(fe.color)}<span class="rpname">${esc(fe.type)} <span class="sub">${esc(gkg(fe.grams))}</span></span></dt><dd><span data-rpsw="${fe.id}">${slotSw(p, st.slots[fe.id])}</span>
+        <select data-rpslot="${fe.id}" aria-label="${esc(L("Slot"))}"><option value="">${L("Choose slot")}</option>${p.slots.map((s) => `<option value="${s.gid}"${String(st.slots[fe.id]) === String(s.gid) ? " selected" : ""}>${esc(tr(s.name))} · ${esc(s.label || s.type)}${!sameType(fe.type, s.type) ? " – " + esc(L("other material")) : ""}</option>`).join("")}</select></dd></div>`).join("")}</dl>
+      ${detList([
+        `<div class="drow tglrow"><label class="tgl"><input type="checkbox" role="switch" data-rp="level"${st.level ? " checked" : ""} aria-label="${esc(L("Bed leveling"))}"><span class="tglui" aria-hidden="true"></span>${L("Bed leveling")}</label></div>`,
+        `<div class="drow tglrow"><label class="tgl"><input type="checkbox" role="switch" data-rp="lapse"${st.lapse ? " checked" : ""} aria-label="${esc(L("Timelapse"))}"><span class="tglui" aria-hidden="true"></span>${L("Timelapse")}</label></div>`,
+      ])}
+      <label class="check rpempty"><input type="checkbox" data-rp="empty"${st.empty ? " checked" : ""}> ${L("The build plate is empty")}</label>`}`;
     ready();
   };
   body.onchange = (e) => {
@@ -11027,6 +11085,115 @@ function showTestScan(tag, err) {
     <p class="sub">✓ ${L("Reader works. Serial number {0}…", esc(String(tag.tray_uid || "").slice(0, 12)))}</p>`;
 }
 
+// ------------------------------------------------------------ advanced control: wizard step, guide, card (WZ)
+// what the printer settings are called and where they are: Bambu Lab wiki, "How to enable Developer Mode" and
+// "How to enable LAN Mode" (wiki.bambulab.com/en/knowledge-sharing/…); what LAN-only mode and developer mode cost:
+// the same pages and "Third-party Integration with Bambu Lab Products" (wiki.bambulab.com/en/software/third-party-integration)
+const ADV_WHY = ["Turn on advanced control in the options first", "The printer allows this only in LAN-only mode with developer mode"];
+const advBlocked = (x) => ADV_WHY.includes(x?.why);      // only advanced control is missing: the printer can be chosen
+const ADV_WIKI = "https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode";
+const ADV_ICO = '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>';
+// the wiki's groups: A series, P series (P1P/P1S), and "H2 series/P2S" with the X series (same screens); others: the wiki
+const advGroup = (m) => {
+  m = String(m || "").replace(/^Bambu Lab\s*/i, "").trim();
+  return !m ? "" : /^A1( mini)?$/i.test(m) ? "a" : /^P1[PS]$/i.test(m) ? "p1" : /^(X1( Carbon|C|E)?|H2[DSC]( Pro)?|P2S)$/i.test(m) ? "hx" : "other";
+};
+// a printer as PixxelSpool knows it (id, or a printer / plan entry of the print archive)
+function advPrinter(x) {
+  const ps = printerData?.printers || [], id = typeof x === "string" ? x : x?.id, p = id ? ps.find((q) => q.id === id) : null;
+  if (p) return { id: p.id, name: p.printer_name || p.model || p.id, model: p.model || "", locked: !!p.locked, connected: !!p.connected };
+  return x && typeof x === "object" ? { id: x.id, name: x.name || x.model || "", model: x.model || "", locked: x.why === ADV_WHY[1] } : null;
+}
+// only what advanced control really unlocks (lanCtl / _ctl_printer): the light and everything else work without it
+const advGains = () => [L("Print files from the print archive again"), L("Pause, resume or cancel a print and change its speed"),
+  L("Set temperatures and fans, move the axes and extrude"), L("AMS: load and unload, read a slot again, tell the printer which spool is in it, start and stop drying")];
+const advCosts = () => [
+  [L("LAN-only mode"), L("The Bambu Handy app no longer works with this printer, prints can't be started from outside your home network and Bambu Lab's print history is not available.")],
+  [L("Developer mode"), L("The printer no longer connects to Bambu Cloud. Bambu Lab's authorization check is off: every program in your home network that knows the printer's access code can control it.")],
+  [L("At your own risk"), L("The printer shows a risk notice you have to accept. Bambu Lab means this mode for advanced users who take care of the printer's security themselves.")]];
+const advWiki = () => `<p class="sub advsrc">${esc(L("Source:"))} <a href="${ADV_WIKI}" target="_blank" rel="noopener">Bambu Lab Wiki</a></p>`;
+function advWizBody() {
+  const on = SET().lan_control === true, ok = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  return `<h4 class="advh">${esc(L("What PixxelSpool can do with it"))}</h4>
+    <ul class="wizpoints advgain">${advGains().map((t) => `<li>${ok}<span>${esc(t)}</span></li>`).join("")}</ul>
+    <h4 class="advh">${esc(L("What it costs"))}</h4>
+    <ul class="wizpoints">${advCosts().map(([b, t]) => `<li><b>${esc(b)}</b><span>${esc(t)}</span></li>`).join("")}</ul>
+    ${advWiki()}
+    ${on ? `<p class="advon">${ok}${esc(L("Advanced control is on."))}</p>` : ""}
+    <div class="actions advact"><button type="button" data-advguide>${esc(L("Show me how"))}</button></div>`;
+}
+// where LAN-only mode is on the printer (wiki, see above), for the risk question behind the option and its printer list
+const advPath = (m) => ({ a: "Settings › LAN Only Mode", p1: "Settings › WLAN › LAN Only Mode", hx: "Settings › LAN Only" })[advGroup(m)] || L("Settings › LAN Only (on some models under WLAN)");
+function advPathLines() {
+  const ps = printerData?.printers || [], by = new Map();
+  ps.forEach((p) => { const k = advPath(p.model); by.set(k, [...(by.get(k) || []), p.model || p.printer_name || p.id]); });
+  if (by.size < 2) return esc(L("On the printer: {0}, then developer mode.", [...by.keys()][0] || advPath("")));
+  const sep = ", ";
+  return [...by].map(([k, ms]) => esc(L("{0}: {1}, then developer mode.", [...new Set(ms)].join(sep), k))).join("<br>");
+}
+// the guide: per printer model where LAN-only mode and developer mode are on the printer, then the option here
+const ADV_STEPS = {
+  a: () => [L("On the printer screen tap Settings and scroll to “LAN Only Mode” (page 3)."), L("Turn on “LAN Only Mode”. The switch turns green."),
+    L("Turn on “Developer Mode”, read the notice, tick the confirmation and tap “Enable”.")],
+  p1: () => [L("On the printer open Settings › WLAN."), L("Select “LAN Only Mode” and confirm with “Yes”. It then shows ON."),
+    L("Scroll down to “Developer Mode”, select it and read the notice to the end, then select “Enable”. It then shows ON.")],
+  hx: () => [L("On the printer screen open Settings on the left, then Settings › “LAN Only”."), L("Turn on LAN Only mode. Whether you also turn on LAN mode liveview is up to you."),
+    L("Turn on “Developer Mode”, read the notice and risk warning, tick the confirmation and tap “Enable Developer Mode”. The switch turns green.")],
+  other: () => [L("On the printer open the settings and look for “LAN Only” (on some models under WLAN)."), L("Turn on LAN Only mode, then “Developer Mode”, and accept the notice.")],
+};
+const ADV_MODELS = [["a", "A1 / A1 mini"], ["p1", "P1P / P1S"], ["hx", "X1 / H2 / P2S"], ["other", ""]];
+async function showAdvancedGuide(printer) {
+  const ps = printerData?.printers || [];
+  const p = advPrinter(printer) || (ps.length === 1 ? advPrinter(ps[0].id) : null);
+  const st = { g: advGroup(p?.model) || (!p && ps.length ? advGroup(ps[0].model) : "") || "", go: false };
+  const inWiz = () => { try { return wiz.open; } catch (e) { return false; } };
+  const steps = () => {
+    const on = SET().lan_control === true, n = (i, t) => `<li><span class="bhn">${i}</span><div><p>${t}</p></div></li>`;
+    const prn = st.g ? (ADV_STEPS[st.g] || ADV_STEPS.other)() : [];
+    const studio = L("Bambu Studio: connect the printer again with its access code (Device › printer list). The printer shows the code where you turned on LAN Only mode.");
+    const opt = on ? `<p class="advon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>${esc(L("Advanced control is on."))}</p>${p?.locked ? `<p class="sub">${esc(L("{0} still refuses commands: check developer mode on the printer.", p.name))}</p>` : ""}`
+      : `<p>${esc(L("Options › Printer › Advanced control: turn it on and confirm."))}</p><div class="actions"><button type="button" class="primary" data-advopt>${esc(inWiz() ? L("Turn on advanced control") : L("Open this option"))}</button></div>`;
+    return !st.g ? `<p class="sub">${esc(L("Choose your printer model first."))}</p>` : `<h4>${esc(L("On the printer"))}</h4>
+      <ol class="phsteps">${prn.map((t, i) => n(i + 1, esc(t))).join("")}${st.g === "other" ? `<li class="advwiki"><span class="bhn">i</span><div><p>${esc(L("The exact steps for each model are in Bambu Lab's guide:"))} <a href="${ADV_WIKI}" target="_blank" rel="noopener">Bambu Lab Wiki</a></p></div></li>` : ""}${n(prn.length + 1, esc(studio))}</ol>
+      <h4>${esc(L("In PixxelSpool"))}</h4><ol class="phsteps"><li><span class="bhn">${prn.length + 2}</span><div>${opt}</div></li></ol>`;
+  };
+  const pick = `<label class="optrow advmodel"><span>${esc(p ? p.name : L("Printer model"))}</span><select data-advm aria-label="${esc(L("Printer model"))}">
+    ${st.g ? "" : `<option value="">${esc(L("Choose"))}</option>`}${ADV_MODELS.map(([k, t]) => `<option value="${k}"${k === st.g ? " selected" : ""}>${esc(t || L("Other model"))}</option>`).join("")}</select></label>`;
+  const pr = ask(`<div class="advguide"><p class="sub">${esc(L("Advanced control needs LAN-only mode and developer mode on the printer."))}</p>${pick}<div data-advsteps>${steps()}</div>${advWiki()}</div>`,
+    { block: true, title: L("Turn on advanced control"), cls: "advguidedlg", ok: L("Close"), noCancel: true });
+  const dlg = [...document.querySelectorAll(".advguidedlg")].pop();
+  dlg.querySelector("[data-advm]").onchange = (e) => { st.g = e.target.value; dlg.querySelector("[data-advsteps]").innerHTML = steps(); };
+  dlg.addEventListener("click", (e) => { if (e.target.closest("[data-advopt]")) { st.go = true; dlg.querySelector("[data-dok]").click(); } });
+  await pr;
+  if (!st.go) return;
+  if (inWiz()) {      // the switch itself, with its question about the risks (#lanctl)
+    $("#lanctl").checked = true; await $("#lanctl").onchange();
+    if ($("#wizadv")) $("#wizadv").innerHTML = advWizBody();
+    wizSync(); return;
+  }
+  // from a dialog (print archive): close it, then the option, highlighted
+  document.querySelectorAll(".dlgwrap [data-dc]").forEach((b) => b.click());
+  if (typeof closePrintSheet === "function") closePrintSheet();
+  openOpt("lanctl");
+  const row = $("#lanctl").closest(".optrow");
+  row.scrollIntoView({ block: "center" }); row.classList.remove("advflash"); void row.offsetWidth; row.classList.add("advflash");
+}
+// the print archive's file dialog when the chosen printer has no advanced control: a calm card instead of "Start print"
+// (called by the dialog for the chosen printer that cannot print; ctx: {sha, plan, dlg, okBtn}, not needed here)
+function advancedMissingCard(printer, ctx = {}) {
+  const why = printer && typeof printer === "object" && "why" in printer ? printer.why : null;
+  const p = advPrinter(printer), off = !!p && (why != null ? ADV_WHY.includes(why) : !lanCtl(p.id));
+  if (!off) return "";      // "Start print" is hidden while the card shows (style.css: :has(.advcard))
+  const locked = SET().lan_control === true || why === ADV_WHY[1];
+  return `<div class="advcard" role="note"><span class="advico" aria-hidden="true"><svg viewBox="0 0 24 24">${ADV_ICO}</svg></span><div>
+    <b>${esc(L("Printing again needs the advanced control"))}</b>
+    <p class="sub">${esc(locked ? L("{0} is not in LAN-only mode with developer mode yet.", p.name) : L("With it PixxelSpool sends the file to {0} and starts the print. It is off for now.", p.name))}</p>
+    <button type="button" class="small" data-advguide="${esc(p.id || "")}">${esc(L("How to turn it on"))}</button></div></div>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-advguide]"); if (!b) return;
+  e.preventDefault(); showAdvancedGuide(b.dataset.advguide || undefined);
+});
 // ------------------------------------------------------------ setup wizard
 const wiz = { open: false, i: 0, dir: 1, homes: new Map(), introStop: null };
 const WIZICON = {   // stroke icons for the step headers
@@ -11036,6 +11203,7 @@ const WIZICON = {   // stroke icons for the step headers
   ha: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M12 12a2.5 2.5 0 0 0 0 5"/>',
   privacy: '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
   phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 18.5h3"/>',
+  adv: ADV_ICO,
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/>',
 };
 const wizHead = (ico, title, text) => `<div class="wizicon"><svg viewBox="0 0 24 24" aria-hidden="true">${WIZICON[ico]}</svg></div>
@@ -11105,6 +11273,9 @@ const WIZ = [
   { title: "Printer", borrow: "#bambutool", enter: () => loadBambuCfg(),
     ready: () => overview?.bambu?.status === "connected" || !!printerData?.printers?.some((p) => p.connected),
     intro: () => wizHead("printer", L("Connect your printer"), L("Connect your Bambu Lab printer: PixxelSpool then sees which spool is in which AMS slot, how much is left and whether it's enough for the running print.")) },
+  // advanced control (optional): what it adds, what LAN-only and developer mode cost; "Later" goes on (advWizBody)
+  { title: "Advanced control", tall: true, get next() { return SET().lan_control === true ? "Next" : "Later"; },
+    html: () => `${wizHead("adv", L("Advanced control (optional)"), L("With it PixxelSpool can also control your printer, not only watch it. Everything else works without it."))}<div id="wizadv">${advWizBody()}</div>` },
   { title: "Home Assistant", borrow: "#hatool", enter: () => { loadHaCfg(); loadSensors(); },
     // "Next" once connected or address and token are entered; it connects and saves the sensors (no separate save)
     ready: () => overview?.ha?.status === "connected" || !!haCfg?.managed || !!($("#haUrl").value.trim() && $("#haToken").value.trim()),

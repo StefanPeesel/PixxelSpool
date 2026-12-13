@@ -281,7 +281,7 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
         <section>
           <h4>LAN mode</h4>
           <div class="optcard">
-            <div class="optrow"><span>Advanced control<small class="ohint">Only for printers in LAN-only mode with developer mode. PixxelSpool can then do more, e.g. read AMS slots again. The Bambu Handy app and the cloud don't work in this mode.</small></span><label class="tgl"><input type="checkbox" role="switch" id="lanctl" aria-label="Advanced control"><span class="tglui" aria-hidden="true"></span></label></div>
+            <div class="optrow"><span>Advanced control<small class="ohint">Only for printers in LAN-only mode with developer mode. PixxelSpool can then do more, e.g. read AMS slots again. The Bambu Handy app and the cloud don't work in this mode.</small><button type="button" class="linkbtn advlink" data-advguide>How to turn it on</button></span><label class="tgl"><input type="checkbox" role="switch" id="lanctl" aria-label="Advanced control"><span class="tglui" aria-hidden="true"></span></label></div>
             <div id="lanprn" class="lanprn" hidden></div>
           </div>
         </section>
@@ -556,7 +556,7 @@ fit();addEventListener("resize",fit);addEventListener("load",()=>{fit();setTimeo
     <div class="tool" id="arctool">
       <h3>Print archive</h3>
       <p class="sub">The files of your prints: print them again or open them in Bambu Studio.</p>
-      <ul id="arclist" class="shop prints"></ul>
+      <div id="arclist" class="arcview"></div>
       <p class="sub" id="arcnote"></p>
       <div class="actions"><button class="small" id="arcclear">Empty archive</button></div>
     </div>

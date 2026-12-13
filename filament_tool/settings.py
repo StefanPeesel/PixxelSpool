@@ -701,7 +701,7 @@ def save(patch: dict) -> dict:
         if "setup_done" in patch:
             cur["setup_done"] = bool(patch["setup_done"])
         if isinstance(patch.get("shop_prices"), str):
-            cur["shop_prices"] = patch["shop_prices"][:10]
+            cur["shop_prices"] = patch["shop_prices"][:16]
         if isinstance(patch.get("shop_list"), list):
             clean, seen = [], set()
             for e in patch["shop_list"]:

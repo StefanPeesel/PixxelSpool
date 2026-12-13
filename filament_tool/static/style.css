@@ -3224,7 +3224,63 @@ body:not(.rail):not(.railicons) header #stats .statsbody { transform-origin: 56p
 /* 1.1: print page. Project, 3MF and picture open as windows from buttons; no job = a small status tile */
 #print > #project, #print > #tmf, #print > #imgpick, #print > #arctool { display: none !important; }
 /* print archive: the list, "Print again" */
-#arclist .grow .sub { display: block; }
+/* print archive, built like Statistics › Prints: tiles, printer filter and search, the files as cards (phones: one
+   column, picture left); "Print again" like the print card of the history: picture left, tiles and lists right */
+.dlg.listdlg:has(> #arctool) { width: min(1080px, calc(100vw - 48px)); }
+.arckpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 900px) { .arckpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.arckpis .kpi { background: color-mix(in srgb, var(--ink) 5%, transparent); border: 0; min-width: 0; }
+.arckpis .arctop { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.arcmeter { display: block; height: 4px; margin-top: 6px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.arcmeter i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.arcmeter i.rwarn { background: var(--warn); }
+.arcmeter i.rbad { background: var(--bad); }
+.arcbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 12px; }
+.arcbar .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.arcbar .seg button { white-space: nowrap; }
+.arcsearch { position: relative; flex: 1 1 220px; display: flex; align-items: center; min-width: 0; }
+.arcsearch .icon { position: absolute; left: 11px; width: 17px; height: 17px; color: var(--quiet); pointer-events: none; }
+.arcsearch input { width: 100%; min-width: 0; padding-left: 36px; }
+.arcgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.arcgrid > p { grid-column: 1 / -1; margin: 4px 0; }
+.arccard { display: flex; flex-direction: column; min-width: 0; border-radius: 14px; overflow: hidden; cursor: pointer;
+  background: color-mix(in srgb, var(--ink) 4%, transparent); border: 1px solid transparent; transition: background-color .15s, border-color .15s; }
+.arccard:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); border-color: var(--line); }
+.arccard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.arcpic { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; aspect-ratio: 4 / 3; overflow: hidden; background: var(--empty); }
+.arcpic img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.arcpic.none .icon { width: 34px; height: 34px; color: var(--quiet); opacity: .6; }
+.arcbody { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 12px; min-width: 0; }
+.arcname { font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+.arcbody > .sub { font-size: 12px; }
+.arcdots { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 2px; }
+.arcdots .swatch { width: 16px; height: 16px; }
+.arcfacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.arcfacts span { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 600px) {
+  .arckpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .arcgrid { grid-template-columns: 1fr; gap: 8px; }
+  .arccard { flex-direction: row; }
+  .arcpic { flex: 0 0 108px; width: 108px; aspect-ratio: auto; min-height: 108px; }
+  .arcbody { padding: 10px 12px; }
+}
+.reprint .rpline { margin: 0 0 10px; }
+.reprint .dtiles { margin-bottom: 10px; }
+.reprint .rpsel > dd select { max-width: 100%; min-width: 0; }
+.reprint .rpfils .drow > dt { color: var(--ink); flex: 1 1 auto; }
+.reprint .rpfils .drow > dd { flex: 0 1 62%; }
+.reprint .rpfils .drow > dd select { max-width: 100%; }
+.reprint .rsec { margin: 4px 0 6px; font-size: 14px; }
+.reprint .rpempty { display: flex; gap: 10px; align-items: center; margin: 0; padding: 10px 12px; border-radius: 14px; font-weight: 600;
+  background: color-mix(in srgb, var(--warn) 13%, transparent); }
+.reprint .rpempty:has(input:checked) { background: color-mix(in srgb, var(--good) 13%, transparent); }
+@media (min-width: 1000px) {
+  .dlg.askdlg.reprintdlg { width: min(940px, calc(100vw - 80px)); }
+  .reprint { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(320px, 1fr); gap: 22px; align-items: start; }
+  .reprint .pshot { position: sticky; top: 0; margin: 0; justify-content: center; min-height: 280px; }
+  .reprintdlg .reprint .pshot img { max-width: none; }
+  .reprint .pshot .v3d { aspect-ratio: 1; max-height: 70vh; }
+}
 .reprint .pshot { margin: 0 0 8px; }
 .pshot:has(.v3dbtn) { position: relative; flex-direction: column; align-items: center; }
 .pshot.is3d img { display: none; }
@@ -4336,3 +4392,33 @@ button.slotctl.busy svg { animation: rereadspin 1s linear infinite; }
 .swzoom .swshare { font: inherit; padding: 8px 16px; }
 /* "Assign spool" under the name of the unknown spool, in line with its text */
 .ams li .what .assignbtn { display: block; margin: 6px 0 0; }
+/* advanced control (WZ): the wizard step, the guide, the card in the print archive's file dialog */
+.advh { margin: 18px 0 6px; font-size: 13px; font-weight: 600; color: var(--quiet); }
+.wizpoints.advgain { gap: 0; padding: 6px 0; border-radius: 16px; background: var(--wiz-chip); }
+.wizpoints.advgain li { flex-direction: row; align-items: flex-start; gap: 10px; padding: 7px 14px; background: none; border-radius: 0; }
+.wizpoints.advgain li span { color: var(--ink); }
+.advgain svg, .advon svg { flex: none; width: 18px; height: 18px; margin-top: 1px; fill: none; stroke: var(--good); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.advsrc { margin: 10px 0 0; font-size: 12.5px; }
+.advsrc a, .advguide a { color: var(--accent); }
+.advon { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-weight: 600; }
+.advact { margin-top: 14px; }
+.advguide > .sub:first-child { margin-top: 0; }
+.advguide .advmodel { display: flex; align-items: center; gap: 12px; margin: 6px 0 4px; padding: 10px 12px; border-radius: 14px; background: var(--wiz-chip); }
+.advguide .advmodel > span { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.advguide .advmodel select { flex: 0 1 auto; min-width: 0; max-width: 60%; }
+.advguide h4 { margin: 16px 0 2px; font-size: 13px; font-weight: 600; color: var(--quiet); }
+.advguide .phsteps { margin: 0; }
+.advguide .phsteps > li { padding: 10px 0; }
+.advguide .phsteps p { margin: 0; line-height: 1.45; }
+.advguide .phsteps .actions { margin: 10px 0 2px; }
+.advguide .phsteps .advon { margin: 0; }
+.advguide .advwiki > .bhn { background: var(--quiet); }
+.advcard { display: flex; gap: 12px; align-items: flex-start; margin: 10px 0 4px; padding: 14px; border-radius: 16px; background: var(--wiz-chip); border: 1px solid var(--line); }
+.advcard .advico { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--card); color: var(--accent); }
+.advcard .advico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
+.advcard b { display: block; }
+.advcard .sub { margin: 4px 0 10px; font-size: 13.5px; line-height: 1.45; }
+.reprintdlg:has(.advcard) [data-dok] { display: none; }
+.optrow .advlink { display: block; padding: 4px 0 0; font-size: 12px; text-align: left; }
+@keyframes advflash { 0%, 100% { background: transparent; } 30%, 70% { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
+.optrow.advflash { animation: advflash 1.8s ease 2; border-radius: 12px; }

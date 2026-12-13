@@ -168,21 +168,34 @@ def price_list(conn: sqlite3.Connection) -> list:
         "GROUP BY l.id ORDER BY l.brand IS NOT NULL, l.name")]
 
 
-# Standard prices of Bambu Lab lines: one spool (with spool, the smallest size the store sells) at the regular price
-# of the Bambu Lab EU store (/de, not a sale price), euro incl. German VAT, as of SHOP_PRICES_AS_OF. Same values as
-# "uvp" in bambu_linien.json. Filled in once for lines without a price; users change them under Statistics.
-SHOP_PRICES_AS_OF = "2026-12-13"
+# Standard prices of Bambu Lab lines: one spool with spool at the regular price of the Bambu Lab EU store (/de, not a
+# sale price), euro incl. German VAT, as of SHOP_PRICES_AS_OF (".2" = second table of that day). The 1 kg spool where
+# the store sells one; lines only sold smaller get that weight as net_g on catalog import (bambu_linien.json "weight":
+# "05" = 0.5 kg, "075" = 0.75 kg), so the price per kg is right. Same values as "uvp" in bambu_linien.json (PETG HF is
+# no longer sold: its last known price). Filled in once for lines without a price; users change them under Statistics.
+SHOP_PRICES_AS_OF = "2026-12-13.2"
 SHOP_PRICES = {
     "PLA Basic": 19.99, "PLA Matte": 19.99, "PETG HF": 25.99, "PETG Translucent": 19.99, "ABS": 19.99,
     "PLA Silk+": 19.99, "PLA Translucent": 19.99, "PLA Wood": 27.99, "PLA Sparkle": 27.99, "PLA Marble": 27.99,
     "PLA Metal": 27.99, "PLA Galaxy": 27.99, "PLA Glow": 27.99, "PLA Aero": 47.99, "PLA-CF": 29.99,
     "PETG-CF": 35.99, "ABS-GF": 31.99, "ASA": 24.99, "ASA-CF": 38.99, "ASA Aero": 51.99, "PC": 42.99,
-    "PC FR": 56.99, "PA6-CF": 44.99, "PA6-GF": 62.99, "PAHT-CF": 53.99, "PET-CF": 48.99, "PPA-CF": 155.99,
+    "PC FR": 56.99, "PA6-CF": 82.99, "PA6-GF": 62.99, "PAHT-CF": 101.99, "PET-CF": 90.99, "PPA-CF": 155.99,
     "TPU for AMS": 39.99, "TPU 95A HF": 34.99, "TPU 85A": 47.99, "TPU 90A": 43.99, "Support for PLA": 25.99,
+    "PETG Basic": 18.99, "PETG Matte": 18.99, "PLA Pure": 21.99, "PLA Tough+": 26.99, "PLA Palette": 19.99,
+    "PLA Basic Gradient": 27.99, "PLA Silk Multi-Color": 27.99, "TPU 75A (2.85mm)": 51.99, "PPS-CF": 133.99,
+    "PVA": 41.99, "Support for PLA/PETG": 36.99, "Support for ABS": 16.99, "Support for PA/PET": 41.99,
 }
 # Earlier standard prices (as of -> prices). A line that still has the one its installation got was never changed by
 # the user and moves to the new one once (euro only); a price the user typed, and the spools' own prices, stay.
 OLD_SHOP_PRICES = {
+    "2026-12-13": {
+        "PLA Basic": 19.99, "PLA Matte": 19.99, "PETG HF": 25.99, "PETG Translucent": 19.99, "ABS": 19.99,
+        "PLA Silk+": 19.99, "PLA Translucent": 19.99, "PLA Wood": 27.99, "PLA Sparkle": 27.99, "PLA Marble": 27.99,
+        "PLA Metal": 27.99, "PLA Galaxy": 27.99, "PLA Glow": 27.99, "PLA Aero": 47.99, "PLA-CF": 29.99,
+        "PETG-CF": 35.99, "ABS-GF": 31.99, "ASA": 24.99, "ASA-CF": 38.99, "ASA Aero": 51.99, "PC": 42.99,
+        "PC FR": 56.99, "PA6-CF": 44.99, "PA6-GF": 62.99, "PAHT-CF": 53.99, "PET-CF": 48.99, "PPA-CF": 155.99,
+        "TPU for AMS": 39.99, "TPU 95A HF": 34.99, "TPU 85A": 47.99, "TPU 90A": 43.99, "Support for PLA": 25.99,
+    },
     "2026-11": {
         "PLA Basic": 25.99, "PLA Matte": 25.99, "PETG HF": 25.99, "PETG Translucent": 25.99, "ABS": 25.99,
         "PLA Silk+": 25.99, "PLA Translucent": 27.99, "PLA Wood": 27.99, "PLA Sparkle": 27.99, "PLA Marble": 27.99,
