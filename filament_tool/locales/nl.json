@@ -3420,6 +3420,7 @@
  "“Dry zone” is now “What goes in here?”. Taken over from you: {0}.": "“Droogzone” wordt “Wat komt hier in?”. Van jou overgenomen: {0}.",
  "“Sort” suggests an order and guides you spool by spool. Locked slots wait for their color.": "“Sorteren” stelt een volgorde voor en leidt je spoel voor spoel. Vergrendelde plekken wachten op hun kleur.",
  "“Today” bar": "Balk “Vandaag”",
+ "“on” must be true or false": "„on” moet true of false zijn",
  "“{0}” still holds {1} spools. Move them to another slot or check them out first, then the storage can be deleted.": "In “{0}” liggen nog {1} spoelen. Leg ze eerst op een andere plek of markeer ze als leeg, dan kan de opslag worden verwijderd.",
  "“{0}” then takes one spool per color, but holds several of {1}. Tidying up puts the further ones into the reserve.": "„{0}” neemt dan één spoel per kleur, maar heeft er meerdere van {1}. Opruimen legt de andere in de reserve.",
  "“{1}”: {0} spool is of a material it no longer takes. It stays there until you move it.": "„{1}”: {0} spoel is van een materiaal dat hier niet meer in hoort. Hij blijft liggen tot je hem verplaatst.",

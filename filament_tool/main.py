@@ -3948,17 +3948,30 @@ def camera_stream(printer: str = "", hd: int = 0, raw: int = 0):
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
+def _onoff(v) -> bool:
+    """"on" of a request from outside (the Home Assistant integration, scripts): true/false, 1/0 or "on"/"off".
+    Anything else is an error: the text "off" must never switch something on."""
+    if isinstance(v, bool):
+        return v
+    if v in (0, 1):
+        return bool(v)
+    if isinstance(v, str) and v.strip().lower() in ("on", "off", "true", "false"):
+        return v.strip().lower() in ("on", "true")
+    raise logic.InventoryError("“on” must be true or false")
+
+
 @app.post("/api/printer/light")
 def printer_light(payload: dict = Body(...)):
     """Switch a printer's chamber light: {"on": true|false, "printer": id}."""
     t = _printers.get(_pid(payload.get("printer") or ""))
     if not t:
         raise logic.InventoryError("Printer is not connected")
+    on = _onoff(payload.get("on"))
     try:
-        t.set_light(bool(payload.get("on")))
+        t.set_light(on)
     except ValueError as e:
         raise logic.InventoryError(str(e))
-    return {"ok": True, "light": "on" if payload.get("on") else "off"}
+    return {"ok": True, "light": "on" if on else "off"}
 
 
 @app.post("/api/printer/plug")
@@ -3969,7 +3982,7 @@ def printer_plug(payload: dict = Body(...)):
     ent = (settings.load().get("plugs") or {}).get(pid)
     if not ent:
         raise logic.InventoryError("No plug for this printer")
-    on = bool(payload.get("on"))
+    on = _onoff(payload.get("on"))
     t = _printers.get(pid)
     if not on and not payload.get("force") and t and t.state.get("status") == "connected" \
             and bambu.job(t.snapshot())["state"] in ("prepare", "running", "pause", "slicing"):

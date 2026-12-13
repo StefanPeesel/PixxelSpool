@@ -3420,6 +3420,7 @@
  "“Dry zone” is now “What goes in here?”. Taken over from you: {0}.": "« Zone sèche » devient « Qu'est-ce qui va ici ? ». Repris de ta part : {0}.",
  "“Sort” suggests an order and guides you spool by spool. Locked slots wait for their color.": "« Trier » propose un ordre et te guide bobine par bobine. Les emplacements verrouillés attendent leur couleur.",
  "“Today” bar": "Barre « Aujourd'hui »",
+ "“on” must be true or false": "« on » doit être true ou false",
  "“{0}” still holds {1} spools. Move them to another slot or check them out first, then the storage can be deleted.": "« {0} » contient encore {1} bobines. Place-les d'abord sur un autre emplacement ou marque-les comme vides, puis le stockage pourra être supprimé.",
  "“{0}” then takes one spool per color, but holds several of {1}. Tidying up puts the further ones into the reserve.": "« {0} » ne prendra qu'une bobine par couleur, mais en contient plusieurs de {1}. Le rangement met les autres dans la réserve.",
  "“{1}”: {0} spool is of a material it no longer takes. It stays there until you move it.": "« {1} » : {0} bobine est d'une matière qu'il ne prend plus. Elle reste là jusqu'à ce que tu la déplaces.",

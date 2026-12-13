@@ -3420,6 +3420,7 @@
  "“Dry zone” is now “What goes in here?”. Taken over from you: {0}.": "Aus „Trockenzone“ wird „Was kommt hier rein?“. Von dir übernommen: {0}.",
  "“Sort” suggests an order and guides you spool by spool. Locked slots wait for their color.": "„Sortieren“ schlägt eine Ordnung vor und führt dich Rolle für Rolle. Gesperrte Plätze warten auf ihre Farbe.",
  "“Today” bar": "Leiste „Heute“",
+ "“on” must be true or false": "„on“ muss true oder false sein",
  "“{0}” still holds {1} spools. Move them to another slot or check them out first, then the storage can be deleted.": "In „{0}“ liegen noch {1} Rollen. Leg sie erst auf einen anderen Platz oder markiere sie als leer, dann lässt sich das Lager löschen.",
  "“{0}” then takes one spool per color, but holds several of {1}. Tidying up puts the further ones into the reserve.": "„{0}“ nimmt dann nur eine Rolle pro Farbe, hat aber mehrere von {1}. Aufräumen legt die weiteren in die Reserve.",
  "“{1}”: {0} spool is of a material it no longer takes. It stays there until you move it.": "„{1}“: {0} Rolle ist aus einem Material, das hier nicht mehr hinein soll. Sie bleibt liegen, bis du sie verschiebst.",
