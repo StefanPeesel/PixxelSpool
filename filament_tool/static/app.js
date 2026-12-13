@@ -10439,7 +10439,11 @@ function drawQueue() {
   };
   box.onclick = async (e) => {
     const rb = e.target.closest("[data-qrefresh]");
-    if (rb) { rb.classList.add("spin"); await Promise.all([loadQueue(), new Promise((r) => setTimeout(r, 400))]); return; }
+    if (rb) {      // the queue may keep this button when it draws anew: take the spinning off it (and off a new one)
+      if (rb.classList.contains("spin")) return;
+      rb.classList.add("spin"); await Promise.all([loadQueue(), new Promise((r) => setTimeout(r, 500))]);
+      rb.classList.remove("spin"); $("#pqueue [data-qrefresh]")?.classList.remove("spin"); return;
+    }
     const b = e.target.closest("[data-qa]"), li = e.target.closest("[data-q]");
     if (!b || !li || b.tagName === "SELECT") return;
     const id = +li.dataset.q, en = queueData.entries.find((x) => x.id === id); if (!en) return;

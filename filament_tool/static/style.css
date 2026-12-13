@@ -4518,7 +4518,8 @@ button.altchip:hover { border-color: var(--accent); }
 .qcard.qdropfile { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .vpcer { display: block; margin: 8px 0 4px; padding: 16px; border: 2px dashed var(--line); border-radius: 14px; text-align: center; cursor: pointer; color: var(--muted); }
 .vpcer:hover, .vpcer.over { border-color: var(--accent); color: var(--accent); }
-.qhead .qrefresh { margin-left: auto; }
-.qhead .qrefresh svg { width: 16px; height: 16px; }
+.qhead .qrefresh { margin-left: auto; width: 34px; height: 34px; min-width: 34px; min-height: 34px; padding: 0; border-radius: 50%;
+  display: inline-grid; place-items: center; flex: none; }
+.qhead .qrefresh svg { width: 16px; height: 16px; display: block; }
 .qhead .qrefresh.spin svg { animation: verspin .7s linear infinite; }
 .qhead .qrefresh + .filebtn { margin-left: 0; }
