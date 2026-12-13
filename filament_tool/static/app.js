@@ -9198,14 +9198,17 @@ function drawPrinter() {
   el.querySelectorAll("[data-plug]").forEach((pb) => (pb.onclick = async (e) => {
     e.stopPropagation();
     const p = list.find((x) => x.id === pb.dataset.plug), on = p.plug?.state !== "on";
-    let force = false;
-    if (!on && PACTIVE.includes(p.state)) {
-      if (!await ask(L("{0} is printing. Switch its plug off anyway? The print will be lost.", p.printer_name), { warn: true, title: L("Switch plug off"), ok: L("Switch off") })) return;
-      force = true;
-    }
     pb.disabled = true;
-    try { await api("api/printer/plug", { method: "POST", body: { printer: p.id, on, force } }); p.plug.state = on ? "on" : "off"; drawPrinter(); setTimeout(loadPrinter, 3000); }
-    catch (err) { toast(err.message); pb.disabled = false; }
+    const send = (force) => api("api/printer/plug", { method: "POST", body: { printer: p.id, on, force } });
+    try {
+      // the server knows whether it prints: only then it asks back, and off goes through after a yes
+      await send(false).catch(async (err) => {
+        if (err.message !== tr("The printer is printing")) throw err;
+        if (!await ask(L("{0} is printing. Switch its plug off anyway? The print will be lost.", p.printer_name), { warn: true, title: L("Switch plug off"), ok: L("Switch off") })) throw null;
+        return send(true);
+      });
+      p.plug.state = on ? "on" : "off"; drawPrinter(); setTimeout(loadPrinter, 3000);
+    } catch (err) { if (err) toast(err.message); pb.disabled = false; }
   }));
   el.querySelectorAll(".pcheck li[data-spool]").forEach((li) => (li.onclick = async () => showSpool(await api(`api/spools/${li.dataset.spool}`))));
   // the × on a finished or failed print: hidden until the next print starts (the server remembers it)

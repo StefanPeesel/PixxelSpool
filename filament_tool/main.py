@@ -2924,7 +2924,10 @@ def ha_state():
         gone = [r for r in logic.used_up(conn, 10) if (r.get("emptied_at") or r.get("updated_at") or "") >= time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))]
     nm = lambda p: " ".join(x for x in (p.get("line"), (p.get("name_de") if lang == "de" else p.get("name_en")) or p.get("color_name")) if x)
     buy = [{"name": nm(p), "hex": p.get("hex"), "why": "below_min"} for p in shop.get("below_min") or []] \
-        + [{"name": nm(p), "hex": p.get("hex"), "why": "low"} for p in shop.get("low") or []]
+        + [{"name": nm(p), "hex": p.get("hex"), "why": "low"} for p in shop.get("low") or []] \
+        + [{"name": nm(p), "hex": p.get("hex"), "why": "used_up"} for p in shop.get("used_up") or []] \
+        + [{"name": nm(p), "hex": p.get("hex"), "why": "ordered" if p.get("state") == "ordered" else "noted", "qty": p.get("qty")}
+           for p in shop.get("noted") or []]       # on the shopping list by hand (Shop › Shopping list)
     cards = {c["id"]: c for c in printer_status()["printers"]}
     jobs = {j.get("printer"): j for j in ov.get("jobs") or []}
     printers = []
@@ -3844,8 +3847,11 @@ _cameras: dict = {}       # printer id -> camera.Camera, created on first use
 
 
 def _pid(printer: str) -> str:
-    """Printer id from a request parameter; empty means the first printer."""
-    return printer if printer in _printers else next(iter(_printers), "")
+    """Printer id from a request parameter; empty means the first printer (pages from before several printers). An id
+    that is not known gives "" (no printer), never another printer: a command must not reach the wrong one."""
+    if not printer:
+        return next(iter(_printers), "")
+    return printer if printer in _printers else ""
 
 
 def _cam(pid: str) -> camera.Camera:
