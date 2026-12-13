@@ -58,13 +58,14 @@ def describe(z: zipfile.ZipFile) -> dict:
     sliced plate its grams, minutes and filaments (id, type, color, grams). No plates: not a sliced print file."""
     import xml.etree.ElementTree as ET
     from . import threemf
-    model, count, fids, noz = "", 0, [], []
+    model, count, fids, noz, costs = "", 0, [], [], []
     try:
         st = threemf._settings(z)
         model = str(st.get("printer_model") or "")
         noz = [n["diameter"] for n in threemf._nozzles(st) if n.get("diameter")]     # print queue: the nozzle it was sliced for
         count = min(MAX_FILAMENTS, len(st.get("filament_colour") or st.get("filament_type") or []))
         fids = st.get("filament_ids") if isinstance(st.get("filament_ids"), list) else []
+        costs = threemf._lst(st.get("filament_cost"))      # price per kg set in the slicer: the last guess for the costs
     except (KeyError, ValueError, zipfile.BadZipFile, AttributeError):
         pass
     plates = []
@@ -85,6 +86,9 @@ def describe(z: zipfile.ZipFile) -> dict:
                     fid = idx.get(x["id"]) or (fids[x["id"] - 1] if x["id"] <= len(fids) else "")
                     if isinstance(fid, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,24}", fid):
                         x["fid"] = fid
+                    ck = _f(costs[x["id"] - 1]) if x["id"] <= len(costs) else None
+                    if ck and 0 < ck < 10000:
+                        x["cost_kg"] = ck
                 sec = _f(meta.get("prediction"))
                 plates.append({"plate": int(meta["index"]), "grams": round(_f(meta.get("weight")) or sum(x["grams"] for x in fils), 1),
                                "minutes": round(sec / 60) if sec else None, "filaments": fils})
@@ -164,23 +168,34 @@ def path(sha: str) -> Optional[Path]:
 def meta(sha: str) -> Optional[dict]:
     f = path(sha)
     m = _read_meta(f) if f else None
-    if m and "nozzles" not in m:
+    if m and ("nozzles" not in m or ("costs_read" not in m and m.get("plates"))):
         m = _add_nozzles(f, m)
     return {**m, "sha": sha} if m else None
 
 
 def _add_nozzles(f: Path, m: dict) -> dict:
-    """Files archived before the print queue knew nozzles: read the nozzle(s) the file was sliced for once and keep
-    them with the file (an empty list when it does not say, so it is not read again)."""
+    """Files archived before the print queue knew nozzles and the slicer's prices: read them once and keep them with
+    the file (also when the file does not say, so it is not read again)."""
     from . import threemf
+    noz, costs = [], []
     try:
         with zipfile.ZipFile(f) as z:
-            noz = [n["diameter"] for n in threemf._nozzles(threemf._settings(z)) if n.get("diameter")]
+            st = threemf._settings(z)
+            noz = [n["diameter"] for n in threemf._nozzles(st) if n.get("diameter")]
+            costs = threemf._lst(st.get("filament_cost"))
     except (OSError, KeyError, ValueError, zipfile.BadZipFile, AttributeError):
-        noz = []
+        pass
     with _lock:
         cur = _read_meta(f) or m
-        cur["nozzles"] = noz
+        if "nozzles" not in cur:
+            cur["nozzles"] = noz
+        for p in cur.get("plates") or []:
+            for x in p.get("filaments") or []:
+                i = int(x.get("id") or 0)
+                ck = _f(costs[i - 1]) if 0 < i <= len(costs) else None
+                if ck and 0 < ck < 10000 and "cost_kg" not in x:
+                    x["cost_kg"] = ck
+        cur["costs_read"] = True
         _write_meta(f, cur)
     return cur
 

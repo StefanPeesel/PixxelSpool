@@ -8456,7 +8456,11 @@ async function tmfAct(b) {
   const prefer = { ...tmfPick };
   loadArchive();
   if (b.dataset.tact === "print") return printAgain(tmfArc.meta.sha, { prefer });
-  return queueAdd(tmfArc.meta, { prefer, copies: tmfCopies });
+  // the copies are chosen here already: straight into the queue (the next free fitting printer; the queue row can
+  // change it), no second window asking the same
+  const plate = (tmfArc.meta.plates || [])[0]?.plate || 1;
+  await qSave(api("api/queue", { method: "POST", body: { sha: tmfArc.meta.sha, plate, printer: "", copies: tmfCopies, prefer } }),
+    tmfCopies > 1 ? L("{0} copies added to the queue", tmfCopies) : L("Added to the queue"));
 }
 // a file as the request body (no JSON): print files, invoices
 async function postFile(url, file) {
@@ -10391,6 +10395,7 @@ function fileCost(fils, spoolFor = () => null) {
         pg = own ? perG(own) : prod.line_price != null ? prod.line_price / (prod.net_g || FULL_G) : null;
       }
     }
+    if (pg == null && fe.cost_kg > 0) pg = fe.cost_kg / 1000;      // the price set in the slicer, as "Check 3MF" does
     if (pg != null) { cost += pg * (fe.grams || 0); known++; }
   }
   return known ? { cost, all: known === (fils || []).length } : null;
