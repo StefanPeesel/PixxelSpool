@@ -1595,28 +1595,30 @@ $("#vpinfo").addEventListener("change", (e) => { if (e.target.closest("#vpcer"))
 $("#vpinfo").addEventListener("dragover", (e) => { const z = e.target.closest("#vpcer"); if (z) { e.preventDefault(); z.classList.add("over"); } });
 $("#vpinfo").addEventListener("dragleave", (e) => e.target.closest("#vpcer")?.classList.remove("over"));
 $("#vpinfo").addEventListener("drop", (e) => { const z = e.target.closest("#vpcer"); if (!z) return; e.preventDefault(); z.classList.remove("over"); vpCombine(e.dataTransfer.files[0]); });
-// ------------------------------------------------------------ button at the printer (habuttons.py)
-let habData = null, habPrinters = [], habPoll = null;
+// ------------------------------------------------------------ button at the printer (habuttons.py): in each printer of Options › Printer
+let habData = null, habPoll = null;
 async function loadHab() {
-  try { [habData, habPrinters] = await Promise.all([api("api/habuttons"), api("api/queue").then((q) => q.printers)]); } catch { return; }
+  try { habData = await api("api/habuttons"); } catch { return; }
   drawHab();
 }
 function drawHab() {
-  const box = $("#habinfo"); if (!box || !habData) return;
-  const d = habData;
-  const rows = habPrinters.map((p) => {
-    const b = d.buttons.find((x) => x.printer === p.id), learning = d.learning.includes(p.id);
+  const d = habData, rows = document.querySelectorAll("#bbList [data-habfor]");
+  rows.forEach((row) => {
+    row.hidden = !d || SET().ha_on === false;
+    if (row.hidden) return;
+    const pid = row.dataset.habfor, b = d.buttons.find((x) => x.printer === pid), learning = d.learning.includes(pid);
     const what = learning ? `<b class="hablearn">${esc(L("Press the button now …"))}</b>`
-      : b ? esc(b.name ? `${b.name} · ${b.label}` : b.label) : `<span class="muted">${esc(L("No button"))}</span>`;
+      : b ? esc(b.name ? `${b.name} · ${b.label}` : b.label)
+      : esc(L("A wireless button that Home Assistant knows (Zigbee, Hue, Matter …) starts the next print of the queue on its printer. Pressing it says: the build plate is empty."));
+    const err = b && !d.connected && d.error ? `<small class="ohint warn">${esc(L("No connection to Home Assistant: {0}", d.error))}</small>` : "";
     const act = learning ? `<button class="small" data-habstop>${esc(L("Cancel"))}</button>`
-      : `<button class="small" data-hablearn="${esc(p.id)}">${esc(b ? L("Teach another") : L("Teach a button"))}</button>`
-        + (b ? `<button class="small ghost" data-habdel="${esc(p.id)}">${esc(L("Remove"))}</button>` : "");
-    return `<div class="optrow habrow"><span>${esc(p.name)}<small class="ohint">${what}</small></span><div class="habact">${act}</div></div>`;
-  }).join("");
-  const err = d.buttons.length && !d.connected && d.error ? `<p class="warn">${esc(L("No connection to Home Assistant: {0}", d.error))}</p>` : "";
-  box.innerHTML = (rows || `<p class="muted">${esc(L("No printer connected"))}</p>`) + err;
+      : `<button class="small" data-hablearn="${esc(pid)}">${esc(b ? L("Teach another") : L("Teach a button"))}</button>`
+        + (b ? `<button class="small ghost" data-habdel="${esc(pid)}">${esc(L("Remove"))}</button>` : "");
+    const html = `<span><span class="habtitle">${esc(L("Button at the printer"))} <span class="badge">${esc(L("test"))}</span></span><small class="ohint">${what}</small>${err}</span><div class="habact">${act}</div>`;
+    if (row._h !== html) { row._h = html; row.innerHTML = html; }
+  });
   clearTimeout(habPoll);
-  if (d.learning.length) habPoll = setTimeout(async () => {
+  if (d?.learning.length) habPoll = setTimeout(async () => {
     const had = d.learning[0];
     try { habData = await api("api/habuttons"); } catch { return; }
     if (!habData.learning.length && habData.buttons.some((x) => x.printer === had)) toast(L("Button taught"));
@@ -1624,15 +1626,15 @@ function drawHab() {
     drawHab();
   }, 1500);
 }
-$("#habinfo").onclick = async (ev) => {
-  const t = ev.target.closest("button"); if (!t) return;
+$("#bbList").addEventListener("click", async (ev) => {
+  const t = ev.target.closest("[data-habfor] button"); if (!t) return;
   try {
     if (t.dataset.hablearn) habData = await api("api/habuttons/learn", { method: "POST", body: { printer: t.dataset.hablearn } });
     else if ("habstop" in t.dataset) habData = await api("api/habuttons/stop", { method: "POST", body: {} });
     else if (t.dataset.habdel) habData = await api("api/habuttons/" + encodeURIComponent(t.dataset.habdel), { method: "DELETE" });
     drawHab();
   } catch (e) { toast(e.message); }
-};
+});
 async function saveVp(body) {
   try { vpData = await api("api/vprinter", { method: "PUT", body }); drawVp(); }
   catch (e) { toast(e.message); }
@@ -11502,8 +11504,10 @@ function drawBambuCfg() {
   $("#bbList").innerHTML = ps.map((p) => `<li data-pid="${esc(p.id)}"><details class="ordrow"${bbOpen.has(p.id) ? " open" : ""}><summary><span class="bbpic">${printerPic(p)}</span><span><b>${esc(p.name)}</b>${p.model && p.model !== p.name ? ` <span class="sub">${esc(p.model)}</span>` : ""}
       <small class="ohint">${esc(bbStatus(p))} · ${esc(p.ip)}</small></span>${CHEV}</summary>
       <div class="ordbody"><label class="ordline tgl"><span>${L("Use this printer")}</span><input type="checkbox" role="switch" data-bbon ${p.on ? "checked" : ""}><span class="tglui" aria-hidden="true"></span></label>
+      <div class="ordline habline nowiz" data-habfor="${esc(p.id)}" hidden></div>
       <div class="actions"><button class="small" data-bbedit>${L("Edit")}</button><button class="small" data-bbpic>${L("Change picture")}</button>${p.image ? `<button class="small" data-bbstd>${L("Standard picture")}</button>` : ""}<button class="small danger" data-bbdel>${L("Remove")}</button></div></div></details></li>`).join("");
   $("#bbList").hidden = !ps.length;
+  drawHab();
   $("#bbList").querySelectorAll("li").forEach((li) => {
     const p = ps.find((x) => x.id === li.dataset.pid);
     li.querySelector("details").addEventListener("toggle", (e) => e.target.open ? bbOpen.add(p.id) : bbOpen.delete(p.id));
