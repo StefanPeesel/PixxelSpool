@@ -10,18 +10,20 @@ Der englische Changelog ist [CHANGELOG.md](CHANGELOG.md).
 
 ## [1.3.1-alpha.1] – 2026-12-13
 
-**Das ist die Alpha von 1.3.1.** Drucken direkt aus PixxelSpool: eine Druckwarteschlange, „3MF prüfen“ mit Bild, 3D und
-Kosten, die Kopplung mit Home Assistant samt eigener Integration und ein virtueller Drucker für Bambu Studio. Rollen,
-Lager und Einstellungen bleiben, vor dem Update macht PixxelSpool selbst eine Sicherung. Nach einer Woche folgt die Beta
-mit den Korrekturen, die bis dahin anfallen.
+**Das ist die Alpha von 1.3.1.** Die große Neuerung: **PixxelSpool in Home Assistant**, mit eigener Integration.
+Dazu Drucken direkt aus PixxelSpool: eine Druckwarteschlange, „3MF prüfen“ mit Bild, 3D und Kosten und ein virtueller
+Drucker für Bambu Studio. Rollen, Lager und Einstellungen bleiben, vor dem Update macht PixxelSpool selbst eine
+Sicherung. Nach einer Woche folgt die Beta mit den Korrekturen, die bis dahin anfallen.
+
+### Im Mittelpunkt: Home Assistant
+- **PixxelSpool-Integration für Home Assistant (über HACS):** Druckerstatus, Rollen, AMS-Plätze, Lager und Kosten als Entitäten, Ereignisse für deine Automationen. In HACS als benutzerdefiniertes Repository installieren (`pixxelhoff/pixxelspool-hacs`) und mit einem 6-stelligen Code aus Optionen › Home Assistant koppeln; sie bekommt einen eigenen Schlüssel. Warteschlange, „Nächsten Druck starten“ und Druckersteuerung nur mit erweiterter Steuerung.
+- **Optionen › Home Assistant neu aufgeteilt:** „Home Assistant → PixxelSpool“ und „PixxelSpool → Home Assistant“; Entitäten lassen sich einzeln ein- und ausschalten.
+- **„Nächster Druck“-Knopf:** ein Funkknopf aus Home Assistant startet beim jeweiligen Drucker den nächsten Druck der Warteschlange. Anlernen in Optionen › Drucker. Nur drücken, wenn die Druckplatte leer ist.
+- **Steckdose je Drucker:** eine Steckdose aus Home Assistant dem Drucker zuordnen und in der Druckerkarte neben dem Licht schalten (danke an @mohoel).
 
 ### Neu
 - **Druckwarteschlange:** Druckdateien sammeln, die Anzahl wählen und nacheinander drucken. PixxelSpool sagt, auf welchem Drucker ein Druck passt, und wenn keiner passt, warum (Modell oder Düse); Düsen im Hotend-Magazin des H2C zählen mit. Du bestätigst jeden Start. Drucken aus der Warteschlange braucht die erweiterte Steuerung.
 - **3MF prüfen neu:** Datei hineinziehen und sehen, was der Druck braucht: Bild oder 3D-Ansicht, Verbrauch, Kosten, Druckzeit, was davon im Lager ist, Drucker und Düse. Mit Stückzahl direkt in die Warteschlange. Die Startansicht erklärt, was mit Projektdateien (.3mf) und geslicten Dateien (.gcode.3mf) passiert.
-- **„Nächster Druck“-Knopf:** ein Funkknopf aus Home Assistant startet beim jeweiligen Drucker den nächsten Druck der Warteschlange. Anlernen in Optionen › Drucker. Nur drücken, wenn die Druckplatte leer ist.
-- **Steckdose je Drucker:** eine Steckdose aus Home Assistant dem Drucker zuordnen und in der Druckerkarte neben dem Licht schalten (danke an @mohoel).
-- **Kopplung mit Home Assistant:** mit einem 6-stelligen Code aus den Optionen; die Integration bekommt einen eigenen Schlüssel. Optionen › Home Assistant ist aufgeteilt in „Home Assistant → PixxelSpool“ und „PixxelSpool → Home Assistant“; Entitäten lassen sich einzeln ein- und ausschalten.
-- **PixxelSpool-Integration für Home Assistant (über HACS):** Druckerstatus, Rollen, AMS-Plätze, Lager und Kosten als Entitäten, Ereignisse für Automationen. Warteschlange, „Nächsten Druck starten“ und Druckersteuerung nur mit erweiterter Steuerung.
 - **Virtueller Drucker (α Alpha, nichts für Einsteiger):** PixxelSpool erscheint in Bambu Studio als Drucker, je Modell deiner Drucker einer („PS: Warteschlange“). Was du daran sendest, landet in der Warteschlange statt gedruckt zu werden. Dafür ersetzt du einmal eine Zertifikatsdatei in Bambu Studio; die Anleitung für macOS und Windows steht in Optionen › Drucker, das Original bewahrt PixxelSpool auf. Einfacher geht es ohne Eingriff über „3MF prüfen“.
 - **Neue Druckermodelle (H3C, P3C):** ein einmaliger Hinweis, dass sie mit PixxelSpool noch nicht getestet sind, mit Knopf für eine Mail an uns.
 

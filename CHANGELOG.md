@@ -10,18 +10,20 @@ The German changelog is [CHANGELOG.de.md](CHANGELOG.de.md).
 
 ## [1.3.1-alpha.1] – 2026-12-13
 
-**This is the alpha of 1.3.1.** Printing straight from PixxelSpool: a print queue, "Check 3MF" with picture, 3D and
-cost, pairing with Home Assistant with an integration of its own, and a virtual printer for Bambu Studio. Your spools,
-storages and settings stay; PixxelSpool makes a backup by itself before the update. The beta follows after a week, with
-the fixes needed by then.
+**This is the alpha of 1.3.1.** The big new thing: **PixxelSpool in Home Assistant**, with an integration of its own.
+Besides that, printing straight from PixxelSpool: a print queue, "Check 3MF" with picture, 3D and cost, and a virtual
+printer for Bambu Studio. Your spools, storages and settings stay; PixxelSpool makes a backup by itself before the
+update. The beta follows after a week, with the fixes needed by then.
+
+### Highlight: Home Assistant
+- **PixxelSpool integration for Home Assistant (via HACS):** printer status, spools, AMS slots, storage and costs as entities, events for your automations. Install it in HACS as a custom repository (`pixxelhoff/pixxelspool-hacs`) and pair it with a 6-digit code from Options › Home Assistant; it gets a key of its own. Queue, "Start next print" and printer control only with the advanced control.
+- **Options › Home Assistant split up:** "Home Assistant → PixxelSpool" and "PixxelSpool → Home Assistant"; entities can be turned on and off one by one.
+- **"Next print" button:** a wireless button from Home Assistant starts the next print of the queue on its printer. Teach it under Options › Printer. Only press it when the build plate is empty.
+- **Plug per printer:** assign a plug from Home Assistant to a printer and switch it in the printer card next to the light (thanks @mohoel).
 
 ### Added
 - **Print queue:** collect print files, choose how many copies and print them one after the other. PixxelSpool tells you which printer a print fits and, when none does, why (model or nozzle); nozzles in the H2C's hotend rack count too. You confirm every start. Printing from the queue needs the advanced control.
 - **Check 3MF reworked:** drop a file and see what the print needs: picture or 3D view, usage, cost, print time, what of it is in your storage, printer and nozzle. Straight into the queue with the number of copies. The start view explains what happens with project files (.3mf) and sliced files (.gcode.3mf).
-- **"Next print" button:** a wireless button from Home Assistant starts the next print of the queue on its printer. Teach it under Options › Printer. Only press it when the build plate is empty.
-- **Plug per printer:** assign a plug from Home Assistant to a printer and switch it in the printer card next to the light (thanks @mohoel).
-- **Pairing with Home Assistant:** with a 6-digit code from the options; the integration gets a key of its own. Options › Home Assistant is split into "Home Assistant → PixxelSpool" and "PixxelSpool → Home Assistant"; entities can be turned on and off one by one.
-- **PixxelSpool integration for Home Assistant (via HACS):** printer status, spools, AMS slots, storage and costs as entities, events for automations. Queue, "Start next print" and printer control only with the advanced control.
 - **Virtual printer (α alpha, not for beginners):** PixxelSpool shows up in Bambu Studio as a printer, one per model of your printers ("PS: Queue"). What you send to it goes into the queue instead of being printed. For this you replace a certificate file in Bambu Studio once; the steps for macOS and Windows are under Options › Printer, and PixxelSpool keeps the original. Easier and without any change: "Check 3MF".
 - **New printer models (H3C, P3C):** a one-time note that they have not been tested with PixxelSpool yet, with a button to email us.
 
