@@ -28,7 +28,7 @@ from . import settings, insights
 from . import db, jobnames, logic
 from .reader import ReaderThread
 from .homeassistant import HAThread
-from . import archive, auth, bambu, brands, camera, habuttons, hms, host, logs, notices, offsite, printqueue, push, remote, stats, updater, vprinter
+from . import anycubic, archive, auth, bambu, brands, camera, habuttons, hms, host, logs, notices, offsite, printqueue, push, remote, stats, updater, vprinter
 from . import halink, wireless_reader
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -653,7 +653,9 @@ def _sync_printers(reload: str = "") -> None:
             _cameras.pop(pid, None)
     for pid in ids:
         if pid not in _printers:
-            t = (bambu.MockPrinter if MOCK else bambu.BambuThread)(pid, _bambu_changed)
+            cls = anycubic.AnycubicThread if (bambu.get(pid) or {}).get("type") == "anycubic" \
+                else (bambu.MockPrinter if MOCK else bambu.BambuThread)
+            t = cls(pid, _bambu_changed)
             t.start()
             _printers[pid] = t
         elif pid == reload:
@@ -4189,8 +4191,13 @@ def bambu_config_get():
 def bambu_config_put(payload: dict = Body(...)):
     """Add a printer (no "id") or change one: {"id"?, "name", "ip", "serial", "code"}. The connection is tested first."""
     try:
-        res = bambu.save_printer(payload.get("id") or None, payload.get("name") or "", payload.get("ip"),
-                                 payload.get("serial"), payload.get("code"), test=not MOCK)
+        if str(payload.get("serial") or "").strip().lower().startswith("sensor."):
+            # Anycubic with ACE box through Home Assistant: the ACE entity is entered in the serial number field
+            res = anycubic.save_printer(payload.get("id") or None, payload.get("name") or "", payload.get("serial"),
+                                        test=not MOCK)
+        else:
+            res = bambu.save_printer(payload.get("id") or None, payload.get("name") or "", payload.get("ip"),
+                                     payload.get("serial"), payload.get("code"), test=not MOCK)
     except ValueError as e:
         raise logic.InventoryError(str(e))
     _cameras.pop(res["id"], None)
