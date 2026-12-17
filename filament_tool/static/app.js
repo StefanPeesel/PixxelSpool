@@ -9253,6 +9253,25 @@ const loudMsgs = (p) => (p.messages || []).filter((m) => !m.quiet);
 const msgCls = (p) => { const ls = loudMsgs(p).map((m) => m.level); return ls.includes("bad") ? "bad" : ls.includes("warn") ? "warn" : ls.length ? "info" : ""; };
 // a finished or failed print that is hidden (its × or after "Show finished prints") no longer colours the card
 function pcls(p) { return (p.state === "failed" && !p.job_done_old) || msgCls(p) === "bad" ? "bad" : p.state === "pause" || msgCls(p) === "warn" ? "warn" : p.state === "running" ? "ok" : ""; }
+// Anycubic with ACE (through Home Assistant): print control, drying, link to the camera in Home Assistant
+function anyCtl(p) {
+  if (p.brand !== "anycubic" || !p.connected) return "";
+  const run = PACTIVE.includes(p.state), btn = (act, label, on) => `<button class="small" data-anyctl="${act}" data-pr="${esc(p.id)}"${on ? "" : " disabled"}>${esc(label)}</button>`;
+  return `<div class="pinfo anyctl"><div class="actions">${btn("pause", L("Pause"), run && p.state !== "pause")}${btn("resume", L("Resume"), p.state === "pause")}${btn("stop", L("Cancel print"), run)}</div>
+    <div class="actions">${btn("dry", L("Start drying"), true)}${btn("dry_stop", L("Stop drying"), true)}</div>
+    ${p.dry_left ? `<p class="sub">${esc(L("Drying: {0} min left", Math.round(p.dry_left)))}</p>` : ""}
+    ${p.ha_url ? `<p class="sub"><a href="${esc(p.ha_url)}" target="_blank" rel="noopener">${esc(L("Camera: open Home Assistant"))}</a> · ${esc(L("the cloud camera only runs in the browser"))}</p>` : ""}</div>`;
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-anyctl]"); if (!b) return;
+  const act = b.dataset.anyctl, pr = b.dataset.pr;
+  const q = { stop: L("Cancel the running print?"), dry: L("Start drying in the ACE? Temperature and time come from the material of the first spool."), dry_stop: L("Stop drying?") }[act];
+  if (q && !(await ask(q, { danger: act === "stop", ok: L("Yes") }))) return;
+  b.disabled = true;
+  try { await api("api/anycubic/ctl", { method: "POST", body: { printer: pr, action: act } }); toast(L("Sent")); setTimeout(loadPrinter, 2500); }
+  catch (err) { toast(err.message); }
+  b.disabled = false;
+});
 function pfull(p) {
   const active = PACTIVE.includes(p.state);
   const areas = { "Motion system": L("Motion system"), "Mainboard / network": L("Mainboard / network"), AMS: "AMS", Toolhead: L("Toolhead"),
@@ -9388,7 +9407,7 @@ function drawPrinter() {
     const plug = pg ? `<button class="plight pplug ${pgOn ? "on" : ""}" data-plug="${esc(p.id)}"${pgOff ? " disabled" : ""} title="${esc(pgOff ? L("Plug not reachable") : L(pgOn ? "Switch plug off" : "Switch plug on"))} · ${esc(pg.name)}" aria-pressed="${pgOn}">${PLUG_SVG}<span class="vh">${L("Plug")}</span></button>` : "";
     return `<div class="pcard ${isOpen ? "open" : ""} ${p.connected ? "" : "off"}" data-pid="${esc(p.id)}">
       <div class="phead ${p.connected ? "fold" : ""}">${printerPic(p)}<div class="grow"><b>${title}</b><div>${pill}</div></div>${plug}${light}${p.connected ? `<span class="chev">›</span>` : ""}</div>
-      ${isOpen ? `<div class="pcamslot"></div><div class="pinfo">${pfull(p)}</div>` : pmini(p) + pams(p, false)}</div>`;
+      ${isOpen ? `<div class="pcamslot"></div><div class="pinfo">${pfull(p)}</div>${anyCtl(p)}` : pmini(p) + pams(p, false)}</div>`;
   }).join("");
   const slot = el.querySelector(".pcard.open .pcamslot");
   if (!big) { if (slot) slot.append(tg, box); else el.append(tg, box); } else if (slot) slot.append(tg); else el.append(tg);

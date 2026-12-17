@@ -30,6 +30,16 @@ STATES = {
 }
 
 
+CALLS = []
+PRE = "buro_anycubic_kobra_3"
+STATES.update({
+    f"button.{PRE}_druck_pausieren": {"state": "unknown"},
+    f"button.{PRE}_ace_pro_trocknung_starten": {"state": "unknown"},
+    f"number.{PRE}_ace_pro_trocknungsdauer": {"state": "360", "attributes": {"min": 10, "max": 1440}},
+    f"number.{PRE}_ace_pro_trocknungstemperatur": {"state": "45", "attributes": {"min": 35, "max": 55}},
+})
+
+
 class FakeHA(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("/api/", 1)[-1]
@@ -43,6 +53,14 @@ class FakeHA(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        CALLS.append((self.path.split("/api/services/", 1)[-1], json.loads(self.rfile.read(n) or b"{}")))
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"[]")
 
     def log_message(self, *a):
         pass
@@ -59,6 +77,20 @@ class Anycubic(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.srv.shutdown()
+
+    def test_control(self):
+        del CALLS[:]
+        anycubic.control(ACE, "pause", {})
+        self.assertEqual(CALLS[-1], ("button/press", {"entity_id": f"button.{PRE}_druck_pausieren"}))
+        with self.assertRaises(ValueError):       # no such button in Home Assistant
+            anycubic.control(ACE, "stop", {})
+        del CALLS[:]
+        anycubic.control(ACE, "dry", {"material": "PETG"})
+        sets = {c[1]["entity_id"].rsplit("_", 1)[-1]: c[1]["value"] for c in CALLS if c[0] == "number/set_value"}
+        self.assertLessEqual(sets["trocknungstemperatur"], 55)
+        self.assertGreaterEqual(sets["trocknungstemperatur"], 35)
+        self.assertEqual(CALLS[-1][0], "button/press")
+        self.assertTrue(CALLS[-1][1]["entity_id"].endswith("trocknung_starten"))
 
     def test_prefix(self):
         self.assertEqual(anycubic.prefix_of(ACE), "buro_anycubic_kobra_3")

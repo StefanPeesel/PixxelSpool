@@ -37,6 +37,7 @@ SUFFIXES = {
     "job": ("druckauftrag", "print_job", "current_job", "job_name"),
     "layer": ("aktuelle_schicht", "current_layer"),
     "layers": ("schichten_gesamt", "total_layers"),
+    "dry_left": ("ace_pro_trocknung_restzeit", "ace_pro_drying_remaining_time", "ace_pro_drying_time_remaining"),
     "need_g": ("benotigtes_filament_fur_auftrag", "required_filament_for_job", "filament_required_for_job"),
 }
 # state of the print status entity -> gcode_state of a Bambu report
@@ -61,6 +62,29 @@ def _api(path: str, timeout: float = 8):
     except urllib.error.HTTPError as e:
         raise ValueError("Token rejected by Home Assistant" if e.code == 401 else f"Home Assistant responds with {e.code}")
     except (urllib.error.URLError, OSError, ValueError) as e:
+        raise ValueError(f"Home Assistant not reachable ({getattr(e, 'reason', e)})")
+
+
+def _call(domain: str, service: str, data: dict) -> None:
+    """Call a Home Assistant service (button.press, number.set_value)."""
+    cfg = homeassistant.load_config()
+    if not cfg:
+        raise ValueError("Home Assistant is not set up yet (Options › Home Assistant)")
+    body = json.dumps(data).encode("utf-8")
+    if cfg.get("managed"):
+        from . import supervisor
+        status, _ = supervisor.request("POST", f"/core/api/services/{domain}/{service}", data, timeout=10)
+        if status not in (200, 201):
+            raise ValueError(f"Home Assistant responds with {status}")
+        return
+    req = urllib.request.Request(cfg["url"].rstrip("/") + f"/api/services/{domain}/{service}", data=body, method="POST",
+                                 headers={"Authorization": "Bearer " + cfg["token"], "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            r.read()
+    except urllib.error.HTTPError as e:
+        raise ValueError("Token rejected by Home Assistant" if e.code == 401 else f"Home Assistant responds with {e.code}")
+    except (urllib.error.URLError, OSError) as e:
         raise ValueError(f"Home Assistant not reachable ({getattr(e, 'reason', e)})")
 
 
@@ -266,10 +290,61 @@ def save_printer(pid: Optional[str], name: str, entity: str, test: bool = True) 
     return {"id": pid, "summary": summary}
 
 
+# ---------------------------------------------------------------- control (buttons and numbers of hass-anycubic)
+# entity name parts after the prefix, in the language of Home Assistant (German as seen, English as a guess)
+CONTROLS = {
+    "pause": ("button", ("druck_pausieren", "pause_print")),
+    "resume": ("button", ("druck_fortsetzen", "resume_print")),
+    "stop": ("button", ("druck_abbrechen", "cancel_print")),
+    "dry": ("button", ("ace_pro_trocknung_starten", "ace_pro_start_drying", "ace_pro_drying_start")),
+    "dry_stop": ("button", ("ace_pro_trocknen_stoppen", "ace_pro_stop_drying", "ace_pro_drying_stop")),
+    "dry_temp": ("number", ("ace_pro_trocknungstemperatur", "ace_pro_drying_temperature")),
+    "dry_time": ("number", ("ace_pro_trocknungsdauer", "ace_pro_drying_duration")),
+}
+
+
+def control_entity(entity: str, what: str) -> str:
+    """The entity id of a control for the printer whose ACE entity is given; the first name that exists."""
+    domain, names = CONTROLS[what]
+    pre = prefix_of(entity)
+    for n in names:
+        eid = f"{domain}.{pre}_{n}"
+        if _state(eid) is not None:
+            return eid
+    raise ValueError("Home Assistant has no entity %s.%s_%s" % (domain, pre, names[0]))
+
+
+def control(entity: str, action: str, a: dict) -> dict:
+    """pause / resume / stop / dry {material} / dry_stop. Drying takes temperature and time of the material's preset,
+    kept inside what the ACE accepts (the limits of its number entities)."""
+    if action in ("pause", "resume", "stop", "dry_stop"):
+        _call("button", "press", {"entity_id": control_entity(entity, action)})
+        return {"ok": True}
+    if action == "dry":
+        pre = bambu.dry_preset(str(a.get("material") or "PLA"), False)
+        for what, val in (("dry_temp", pre["temp"]), ("dry_time", pre["hours"] * 60)):
+            eid = control_entity(entity, what)
+            at = (_state(eid) or {}).get("attributes") or {}
+            lo, hi = _num(at.get("min")), _num(at.get("max"))
+            val = max(lo, val) if lo is not None else val
+            val = min(hi, val) if hi is not None else val
+            _call("number", "set_value", {"entity_id": eid, "value": val})
+        _call("button", "press", {"entity_id": control_entity(entity, "dry")})
+        return {"ok": True, "temp": _num((_state(control_entity(entity, "dry_temp")) or {}).get("state"))}
+    raise ValueError("Invalid request")
+
+
+def ha_link() -> str:
+    """Address of Home Assistant for the camera link (never the token)."""
+    cfg = homeassistant.load_config() or {}
+    return "" if cfg.get("managed") else (cfg.get("url") or "")
+
+
 # ---------------------------------------------------------------- thread
 class AnycubicThread(bambu.BambuThread):
     """Polls Home Assistant instead of holding an MQTT connection; everything else is the Bambu thread's work."""
 
+    dry_left = None
     slots: dict = {}      # slot number (1-4) -> {"sku", "type", "hex"} of the last poll (for auto_assign)
 
     def run(self) -> None:
@@ -302,6 +377,7 @@ class AnycubicThread(bambu.BambuThread):
             with self._lock:
                 self.raw = rep
                 self.slots = slot_meta(data)
+                self.dry_left = _num(data["vals"].get("dry_left"))
             self.fresh = True
             self._status("connected", "Home Assistant")
             self._changed()
@@ -311,7 +387,11 @@ class AnycubicThread(bambu.BambuThread):
         pass
 
     def control(self, action: str, a: dict) -> dict:
-        raise ValueError("Not available for Anycubic printers")
+        cfg = bambu.get(self.pid) or {}
+        if action == "dry" and not a.get("material"):     # the material of the first loaded spool
+            a = dict(a, material=next((m["type"] for _, m in sorted(self.slots.items())
+                                       if m.get("type")), "PLA"))
+        return control(cfg.get("ha_entity", ""), action, a)
 
     def set_light(self, on: bool) -> None:
         raise ValueError("Not available for Anycubic printers")

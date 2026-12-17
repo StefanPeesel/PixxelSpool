@@ -4517,6 +4517,20 @@ def _ctl_answer(r: dict) -> dict:
     return {"ok": True}
 
 
+@app.post("/api/anycubic/ctl")
+def anycubic_ctl(payload: dict = Body(...)):
+    """Anycubic with ACE (through Home Assistant): {"printer", "action": pause|resume|stop|dry|dry_stop, "material"?}.
+    Needs the advanced control option (and its password), like every command to a printer."""
+    _adv_check()
+    t = _printers.get(_pid(payload.get("printer") or ""))
+    if not isinstance(t, anycubic.AnycubicThread):
+        raise logic.InventoryError("Not an Anycubic printer")
+    try:
+        return t.control(str(payload.get("action") or ""), payload)
+    except (ValueError, KeyError) as e:
+        raise logic.InventoryError(str(e))
+
+
 @app.post("/api/printer/move")
 def printer_move(payload: dict = Body(...)):
     """Move an axis (advanced control): {"printer": id, "axis": "X" | "Y" | "Z" (default, the bed), "step": -10 | -1 | 1 | 10}
@@ -4589,7 +4603,8 @@ def printer_image_delete(pid: str):
 
 def _printer_card(pid: str, t) -> dict:
     head = {"id": pid, "printer_name": bambu.name_of(pid), "status": t.state.get("status", "off"), "detail": t.state.get("detail", ""),
-            "image": bambu.image_version(pid), "brand": "anycubic" if (bambu.get(pid) or {}).get("type") == "anycubic" else "bambu"}
+            "image": bambu.image_version(pid), "brand": "anycubic" if (bambu.get(pid) or {}).get("type") == "anycubic" else "bambu",
+            **({"ha_url": anycubic.ha_link(), "dry_left": getattr(t, "dry_left", None)} if (bambu.get(pid) or {}).get("type") == "anycubic" else {})}
     plug = ((_ha.state.get("plugs") if _ha else None) or {}).get(pid)
     if plug:        # its plug in Home Assistant: switchable also while the printer is off
         head["plug"] = plug
