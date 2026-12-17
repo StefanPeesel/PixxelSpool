@@ -4581,7 +4581,7 @@ def printer_image_delete(pid: str):
 
 def _printer_card(pid: str, t) -> dict:
     head = {"id": pid, "printer_name": bambu.name_of(pid), "status": t.state.get("status", "off"), "detail": t.state.get("detail", ""),
-            "image": bambu.image_version(pid)}
+            "image": bambu.image_version(pid), "brand": "anycubic" if (bambu.get(pid) or {}).get("type") == "anycubic" else "bambu"}
     plug = ((_ha.state.get("plugs") if _ha else None) or {}).get(pid)
     if plug:        # its plug in Home Assistant: switchable also while the printer is off
         head["plug"] = plug
