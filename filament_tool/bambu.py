@@ -75,6 +75,8 @@ def printers() -> list:
 def get(pid: str) -> Optional[dict]:
     """One complete printer configuration, or None."""
     p = next((p for p in _read() if p["id"] == pid), None)
+    if p and p.get("type") == "anycubic":       # Anycubic via Home Assistant (anycubic.py): no address or code
+        return p if p.get("ha_entity") else None
     return p if p and p.get("ip") and p.get("serial") and p.get("code") else None
 
 
@@ -98,6 +100,7 @@ def public_config() -> dict:
     """For the UI – without access codes."""
     return {"printers": [{"id": p["id"], "name": p["name"], "ip": p.get("ip") or "", "serial": p.get("serial") or "",
                           "has_code": bool(p.get("code")), "on": bool(p.get("on")), "model": model_name(p.get("serial") or ""),
+                          "type": p.get("type") or "bambu", "ha_entity": p.get("ha_entity") or "",
                           "image": image_version(p["id"])}
                          for p in _read()]}
 
