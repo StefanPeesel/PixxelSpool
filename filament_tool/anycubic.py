@@ -163,6 +163,70 @@ def to_report(data: dict) -> dict:
     return {"print": pr}
 
 
+def slot_meta(data: dict) -> dict:
+    """{slot number: {"sku", "type", "hex"}} of the loaded ACE slots (what identifies a spool: the ACE sends no tag id)."""
+    out = {}
+    for s in ((data.get("ace") or {}).get("attributes") or {}).get("spool_info") or []:
+        if isinstance(s, dict) and s.get("spool_loaded"):
+            hx = (s.get("color_hex") or "").lstrip("#").upper()
+            out[int(_num(s.get("slot"), 0))] = {"sku": (s.get("sku") or "").strip(), "type": (s.get("material_type") or "").strip(),
+                                                "hex": ("#" + hx) if re.fullmatch(r"[0-9A-F]{6}", hx) else ""}
+    return out
+
+
+# ---------------------------------------------------------------- stock: spool per article number + colour
+BRAND = "Anycubic"
+
+
+def _product(conn, meta: dict) -> int:
+    """The product of this article number and colour; created (in the line "Anycubic <material>") when new."""
+    sku, hx, typ = meta["sku"], meta["hex"], meta["type"] or "PLA"
+    r = conn.execute("SELECT p.id FROM products p JOIN lines l ON l.id = p.line_id WHERE l.brand = ? AND p.sku = ? "
+                     "AND lower(COALESCE(p.hex, '')) = lower(?)", (BRAND, sku, hx)).fetchone() if sku else \
+        conn.execute("SELECT p.id FROM products p JOIN lines l ON l.id = p.line_id WHERE l.brand = ? AND l.name = ? "
+                     "AND lower(COALESCE(p.hex, '')) = lower(?) AND p.sku IS NULL", (BRAND, f"{BRAND} {typ}", hx)).fetchone()
+    if r:
+        return r["id"]
+    from . import db
+    line = f"{BRAND} {typ}"
+    ln = conn.execute("SELECT id FROM lines WHERE name = ?", (line,)).fetchone()
+    if ln:
+        lid = ln["id"]
+    else:
+        lid = conn.execute("INSERT INTO lines (brand, name, zone) VALUES (?, ?, ?)", (BRAND, line, db.DEFAULT_ZONE)).lastrowid
+    name = f"{hx or '?'}" + (f" ({sku})" if sku else "")
+    return conn.execute("INSERT INTO products (line_id, color_name, name_de, name_en, hex, sku, in_catalog) VALUES (?, ?, ?, ?, ?, ?, 0)",
+                        (lid, name, name, name, hx or None, sku or None)).lastrowid
+
+
+def auto_assign(conn, view: list, slots: dict) -> list:
+    """For every occupied ACE slot without a spool: take a stored spool of the same article number and colour, or make
+    one (new combination), and put it in the slot as assigned by PixxelSpool. Returns the assigned spools."""
+    from . import logic, spoolman
+    out = []
+    for t in view:
+        if not (t.get("assignable") and str(t.get("name", "")).startswith("AMS ") and logic._no_tag_tray(t)) or t.get("reading"):
+            continue
+        m = re.search(r"Slot (\d+)$", str(t.get("name", "")))
+        meta = slots.get(int(m.group(1))) if m else None
+        if not meta:
+            continue
+        pid = _product(conn, meta)
+        r = conn.execute("SELECT id FROM spools WHERE product_id = ? AND status != 'empty' AND ams_slot IS NULL "
+                         "ORDER BY (slot_id IS NULL), id LIMIT 1", (pid,)).fetchone()
+        if r:
+            sid = r["id"]
+        else:
+            slot, in_cab = spoolman._place(conn, pid, "auto")
+            sid = conn.execute("INSERT INTO spools (product_id, slot_id, in_cabinet, not_ordered, note) VALUES (?, ?, ?, 1, ?)",
+                               (pid, slot, in_cab, "Anycubic ACE " + meta["sku"])).lastrowid
+            logic.log(conn, sid, "import", "Anycubic ACE")
+        sp = logic.assign_ams(conn, t, sid)
+        conn.execute("UPDATE spools SET ams_auto = 1 WHERE id = ?", (sid,))
+        out.append(sp)
+    return out
+
+
 # ---------------------------------------------------------------- configuration
 def is_anycubic(cfg: Optional[dict]) -> bool:
     return bool(cfg) and cfg.get("type") == "anycubic"
@@ -206,6 +270,8 @@ def save_printer(pid: Optional[str], name: str, entity: str, test: bool = True) 
 class AnycubicThread(bambu.BambuThread):
     """Polls Home Assistant instead of holding an MQTT connection; everything else is the Bambu thread's work."""
 
+    slots: dict = {}      # slot number (1-4) -> {"sku", "type", "hex"} of the last poll (for auto_assign)
+
     def run(self) -> None:
         while not self._stop:
             self._reload.clear()
@@ -231,9 +297,11 @@ class AnycubicThread(bambu.BambuThread):
     def _poll(self, cfg: dict) -> None:
         self._serial = ""
         while not self._stop and not self._reload.is_set():
-            rep = to_report(read(cfg["ha_entity"]))
+            data = read(cfg["ha_entity"])
+            rep = to_report(data)
             with self._lock:
                 self.raw = rep
+                self.slots = slot_meta(data)
             self.fresh = True
             self._status("connected", "Home Assistant")
             self._changed()

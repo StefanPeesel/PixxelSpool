@@ -92,6 +92,31 @@ class Anycubic(unittest.TestCase):
             anycubic.save_printer(None, "Other", ACE)
         self.assertEqual(bambu.public_config()["printers"][0]["type"], "anycubic")
 
+    def test_auto_assign(self):
+        from filament_tool import db, logic
+        db.init()
+        slots = anycubic.slot_meta(anycubic.read(ACE))
+        self.assertEqual(slots[1], {"sku": "AHYGDG-102", "type": "PLA Matte", "hex": "#68724D"})
+        rep = anycubic.to_report(anycubic.read(ACE))
+        view = [dict(t, printer="p1", assignable=True) for t in bambu.ha_trays(rep)]
+        for t in view:
+            t["name"] = t["name"]          # "AMS 1 · Slot n"
+        with db.session() as conn:
+            done = anycubic.auto_assign(conn, view, slots)
+            self.assertEqual(len(done), 3)       # slot 3 is empty
+            rows = conn.execute("SELECT s.status, s.ams_slot, s.ams_auto, l.name, p.sku, p.hex FROM spools s JOIN products p ON p.id = s.product_id "
+                                "JOIN lines l ON l.id = p.line_id WHERE l.brand = 'Anycubic' ORDER BY s.id").fetchall()
+            self.assertEqual([r["name"] for r in rows], ["Anycubic PLA Matte", "Anycubic PLA Matte", "Anycubic PETG"])
+            self.assertTrue(all(r["status"] == "in_use" and r["ams_auto"] == 1 for r in rows))
+            # the same slots again: nothing new is made
+            view2 = [dict(t, assignable=False) for t in view]
+            self.assertEqual(anycubic.auto_assign(conn, view2, slots), [])
+            # a spool taken out and put back: the stored spool of the same article number is used, none is made
+            conn.execute("UPDATE spools SET status = 'stored', ams_slot = NULL, printer_id = NULL, ams_bound = 0")
+            self.assertEqual(len(anycubic.auto_assign(conn, view, slots)), 3)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM spools s JOIN products p ON p.id = s.product_id "
+                                          "WHERE p.sku IS NOT NULL").fetchone()[0], 3)
+
     def test_thread(self):
         pid = bambu.printers()[0]["id"] if bambu.printers() else anycubic.save_printer(None, "K2", ACE)["id"]
         got = []

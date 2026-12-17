@@ -2569,6 +2569,14 @@ _untagged_seen: dict = {}   # printer -> AMS slots holding a spool without a Bam
 
 def _auto_assign(pid: str) -> None:
     view = [t for t in _ams_view(pid) if str(t.get("name", "")).startswith("AMS ")]
+    th = _printers.get(pid)
+    if isinstance(th, anycubic.AnycubicThread):
+        # an ACE sends no tag id: spools are told apart by article number and colour (anycubic.auto_assign)
+        with db.session() as conn:
+            done = anycubic.auto_assign(conn, view, th.slots)
+        if done:
+            broadcast({"type": "changed"})
+        return
     occ = {t["entity"] for t in view if logic._no_tag_tray(t) and not t.get("reading")}    # DRU-3: tag still being read
     before, _untagged_seen[pid] = _untagged_seen.get(pid), occ
     # only a slot that just filled up (not one whose spool was unassigned by hand)
